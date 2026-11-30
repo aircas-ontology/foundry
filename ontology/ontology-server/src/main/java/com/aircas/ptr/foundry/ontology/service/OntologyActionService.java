@@ -62,15 +62,30 @@ public interface OntologyActionService extends IService<OntologyAction> {
 
     /**
      * 主题新建时可选的已发布行为。
-     * <p>同时按对象编号和函数编号收窄：行为的算子 api 落在传入的函数里，且挂载对象与传入的对象有交集。
-     * 同一个行为被多个对象或函数命中时只返回一条。</p>
+     * <p>按属性、关系、对象、函数四个维度收窄：挂载对象与传入对象有交集，行为引用到传入属性之一，
+     * 行为绑定到传入关系之一，应用行为的算子 api 落在传入函数里；同时传的维度取交集。
+     * 四个维度至少传一个，对象不再必传。同一个行为被多个维度命中时只返回一条。</p>
      *
      * @param ontologySpaceId      对象空间 id
      * @param ontologyIdentifiers  对象编号（对象 uniqueIdentifier），可逗号分隔或重复传参
      * @param functionApis         函数编号（函数 api），可逗号分隔或重复传参
+     * @param propertyIdentifiers  属性编号（属性 uniqueIdentifier），可逗号分隔或重复传参
+     * @param linkIdentifiers      关系编号（关系 uniqueIdentifier），可逗号分隔或重复传参
      */
     List<OntologyActionInfoVO> listSelectableActions(Integer ontologySpaceId, List<String> ontologyIdentifiers,
-                                                     List<String> functionApis);
+                                                     List<String> functionApis, List<String> propertyIdentifiers,
+                                                     List<String> linkIdentifiers);
+
+    /**
+     * 反查引用了给定行为的行为树：主题创建时前端选完行为，用它的结果带出依赖这些行为的树。
+     * <p>行为按 id 或 api 定位，两者合并；树节点按行为 api 引用，命中任一即返回，并回传命中的行为 api。</p>
+     *
+     * @param ontologySpaceId 对象空间id
+     * @param actionIds       行为 id（ontology_action.id），可逗号分隔或重复传参
+     * @param actionApis      行为 api，可逗号分隔或重复传参
+     */
+    List<ActionTreeReferencingVO> listTreesReferencingActions(Integer ontologySpaceId, List<Long> actionIds,
+                                                              List<String> actionApis);
 
     OntologyActionDetailVO getActionByApi(Integer ontologySpaceId, String actionApi);
 

@@ -95,6 +95,10 @@ public class OntologyActionServiceImpl extends ServiceImpl<OntologyActionMapper,
     private static final String OBJECT_IDENTIFIER_CONTAINS =
             "strpos(',' || ontology_unique_identifier || ',', concat(',', {0}, ',')) > 0";
 
+    /** 引用属性列同口径匹配：行为保存时汇总了入参来源、写回、List 来源、基础函数与行为树黑板引用的属性 */
+    private static final String PROPERTY_IDENTIFIER_CONTAINS =
+            "strpos(',' || property_unique_identifier || ',', concat(',', {0}, ',')) > 0";
+
     /** 应用行为可绑定的算子类型：基础算子归入基础行为，函数编排不作为行为 */
     private static final List<FunctionTypeEnum> APPLICATION_FUNCTION_TYPES =
             Lists.newArrayList(FunctionTypeEnum.CUSTOMIZE, FunctionTypeEnum.EXTERNAL, FunctionTypeEnum.CONTAINER);
@@ -4653,34 +4657,68 @@ public class OntologyActionServiceImpl extends ServiceImpl<OntologyActionMapper,
 
     @Override
     public List<OntologyActionInfoVO> listSelectableActions(Integer ontologySpaceId, List<String> ontologyIdentifiers,
-                                                            List<String> functionApis) {
+                                                            List<String> functionApis, List<String> propertyIdentifiers,
+                                                            List<String> linkIdentifiers) {
         PreconditionUtils.checkNotNull(ontologySpaceId, "必须传对象空间id", HttpStatus.BAD_REQUEST);
         var objectIds = splitSelectionIds(ontologyIdentifiers);
         var apis = splitSelectionIds(functionApis);
-        // 对象编号是收窄条件：没选出对象时两类行为都没有命中的挂载对象
-        // 函数编号只收窄应用行为，基础行为本就不绑算子，不传函数编号照样可选
-        if (objectIds.isEmpty()) {
-            return List.of();
+        var propertyIds = splitSelectionIds(propertyIdentifiers);
+        var linkIds = splitSelectionIds(linkIdentifiers);
+        // 四个维度都为空时无从收窄，直接报错；任一维度有值即可查，传了的维度取交集
+        PreconditionUtils.checkArgument(!(objectIds.isEmpty() && apis.isEmpty()
+                        && propertyIds.isEmpty() && linkIds.isEmpty()),
+                "请至少传一个对象、属性、关系或函数编号", HttpStatus.BAD_REQUEST);
+        // 关系通过 action_link 绑定行为，先把命中的行为 id 捞出来，没有就整单为空
+        var linkedActionIds = new ArrayList<Long>();
+        if (!linkIds.isEmpty()) {
+            actionLinkMapper.selectList(new LambdaQueryWrapper<OntologyActionLink>()
+                            .in(OntologyActionLink::getOntologyLinkUniqueIdentifier, linkIds)
+                            .select(OntologyActionLink::getOntologyActionId))
+                    .stream()
+                    .map(OntologyActionLink::getOntologyActionId)
+                    .filter(Objects::nonNull)
+                    .distinct()
+                    .forEach(linkedActionIds::add);
+            if (linkedActionIds.isEmpty()) {
+                return List.of();
+            }
         }
         var wrapper = new LambdaQueryWrapper<OntologyAction>()
                 .eq(OntologyAction::getOntologySpaceId, ontologySpaceId)
                 .eq(OntologyAction::getStatus, ActionStatusEnum.PUBLISHED.getValue())
                 .and(kindOrFunction -> {
+                    // 函数编号只收窄应用行为，基础行为本就不绑算子，不传函数编号照样参与
                     kindOrFunction.eq(OntologyAction::getActionKind, ActionKindEnum.BASE);
                     if (!apis.isEmpty()) {
                         kindOrFunction.or().in(OntologyAction::getFunctionApi, apis);
                     }
                 })
-                .and(bound -> {
-                    for (int i = 0; i < objectIds.size(); i++) {
-                        if (i == 0) {
-                            bound.apply(OBJECT_IDENTIFIER_CONTAINS, objectIds.get(i));
-                        } else {
-                            bound.or().apply(OBJECT_IDENTIFIER_CONTAINS, objectIds.get(i));
-                        }
-                    }
-                })
                 .orderByDesc(OntologyAction::getId);
+        if (!objectIds.isEmpty()) {
+            wrapper.and(bound -> {
+                for (int i = 0; i < objectIds.size(); i++) {
+                    if (i == 0) {
+                        bound.apply(OBJECT_IDENTIFIER_CONTAINS, objectIds.get(i));
+                    } else {
+                        bound.or().apply(OBJECT_IDENTIFIER_CONTAINS, objectIds.get(i));
+                    }
+                }
+            });
+        }
+        if (!propertyIds.isEmpty()) {
+            wrapper.and(props -> {
+                for (int i = 0; i < propertyIds.size(); i++) {
+                    if (i == 0) {
+                        props.apply(PROPERTY_IDENTIFIER_CONTAINS, propertyIds.get(i));
+                    } else {
+                        props.or().apply(PROPERTY_IDENTIFIER_CONTAINS, propertyIds.get(i));
+                    }
+                }
+            });
+        }
+        if (!linkedActionIds.isEmpty()) {
+            wrapper.in(OntologyAction::getId, linkedActionIds);
+        }
         // 一个行为挂多个已选对象时条件会多次命中，按行为 id 只留一条
         Map<Long, OntologyAction> unique = new LinkedHashMap<>();
         for (var action : list(wrapper)) {
@@ -4711,6 +4749,49 @@ public class OntologyActionServiceImpl extends ServiceImpl<OntologyActionMapper,
                         .updateTime(v.getUpdateTime())
                         .build())
                 .collect(Collectors.toList());
+    }
+
+    @Override
+    public List<ActionTreeReferencingVO> listTreesReferencingActions(Integer ontologySpaceId, List<Long> actionIds,
+                                                                     List<String> actionApis) {
+        PreconditionUtils.checkNotNull(ontologySpaceId, "必须传对象空间id", HttpStatus.BAD_REQUEST);
+        var ids = CollectionUtils.isEmpty(actionIds) ? List.<Long>of()
+                : actionIds.stream().filter(Objects::nonNull).distinct().collect(Collectors.toList());
+        var apis = new LinkedHashSet<>(splitSelectionIds(actionApis));
+        if (!ids.isEmpty()) {
+            var selected = list(new LambdaQueryWrapper<OntologyAction>()
+                    .eq(OntologyAction::getOntologySpaceId, ontologySpaceId)
+                    .in(OntologyAction::getId, ids)
+                    .select(OntologyAction::getId, OntologyAction::getApi));
+            var foundIds = selected.stream().map(OntologyAction::getId).collect(Collectors.toSet());
+            var missing = ids.stream().filter(id -> !foundIds.contains(id))
+                    .map(String::valueOf).collect(Collectors.toList());
+            PreconditionUtils.checkArgument(missing.isEmpty(),
+                    "行为不存在：" + String.join("、", missing), HttpStatus.BAD_REQUEST);
+            selected.forEach(action -> apis.add(action.getApi()));
+        }
+        PreconditionUtils.checkArgument(!apis.isEmpty(), "请至少传一个行为 id 或行为 api", HttpStatus.BAD_REQUEST);
+        var trees = list(new LambdaQueryWrapper<OntologyAction>()
+                .eq(OntologyAction::getOntologySpaceId, ontologySpaceId)
+                .eq(OntologyAction::getActionKind, ActionKindEnum.TREE)
+                .orderByDesc(OntologyAction::getId));
+        var result = new ArrayList<ActionTreeReferencingVO>();
+        for (var tree : trees) {
+            var boundApis = collectTreeActionApis(readTreeDefinition(tree.getDefinition()).getRoots(), new HashSet<>());
+            var hit = apis.stream().filter(boundApis::contains).sorted().collect(Collectors.toList());
+            if (hit.isEmpty()) {
+                continue;
+            }
+            result.add(ActionTreeReferencingVO.builder()
+                    .id(tree.getId())
+                    .actionApi(tree.getApi())
+                    .displayName(tree.getDisplayName())
+                    .description(tree.getDescription())
+                    .status(tree.getStatus())
+                    .referencedActionApis(hit)
+                    .build());
+        }
+        return result;
     }
 
     /** 选择项支持重复传参，也支持逗号拼在同一个参数里；空白和重复编号丢掉 */
