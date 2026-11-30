@@ -6537,11 +6537,8 @@ public class OntologyActionServiceImpl extends ServiceImpl<OntologyActionMapper,
             var def = defByName.get(key);
             var owners = ownersByField.get(key);
             if (def != null) {
-                // 同名冲突：键既是顶层参数名、又是另一个入参的字段名，两种情况都能命中，不猜
-                PreconditionUtils.checkArgument(owners == null
-                                || owners.stream().allMatch(owner -> StringUtils.equals(owner, key)),
-                        "inputParams 里的[" + key + "]同时是入参[" + key + "]的参数名和入参 " + owners
-                                + " 的字段名，无法判断数据位置给哪个入参，请改传顶层入参名", HttpStatus.BAD_REQUEST);
+                // 精确命中顶层参数名就绑这个入参：同名字段另有「父参数名.字段路径」写法，
+                // 顶层名是它唯一的写法，不在这里和字段名二选一（否则同名标量入参永远给不了位置）
                 // 外部输入、固定值来源的入参不读实例，给位置没有数据可读：丢掉位置，值另有来源；
                 // 完全没有绑定行的入参保留，让执行前的参数校验照旧报"没有取对象属性的行"
                 if (def.getParamId() != null && boundParamIds.contains(def.getParamId())
