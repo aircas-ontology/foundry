@@ -1085,6 +1085,12 @@ public class OntologyPropertyServiceImpl extends ServiceImpl<OntologyPropertyMap
             log.warn("对象{}所有属性已关联数据源", ontologyIdentifier);
             return autoBindResult(0, totalBoundCount, Lists.newArrayList(), autoBindMessage(0, totalBoundCount, Lists.newArrayList()));
         }
+        // 关联数据源前必须有名称键（可以是主键id）：实体展示与CDC侧都依赖它，缺失时不允许绑定
+        var hasTitleKey = props.stream().anyMatch(p -> p.getIsTitleKey() != null && p.getIsTitleKey() == 1);
+        if (!hasTitleKey) {
+            throw new BusinessException("对象" + ontologyIdentifier + "未指定名称键属性，请先指定名称键（可以为主键"
+                    + pkColumnName + "）后再关联数据源", HttpStatus.BAD_REQUEST);
+        }
         // 处理未绑定数据源的属性
         var notBindPropsMap = notBindProps.stream().collect(Collectors.groupingBy(v -> v.getStorageGroup()));
         var pkDS = pk.get().getDatasourceId();

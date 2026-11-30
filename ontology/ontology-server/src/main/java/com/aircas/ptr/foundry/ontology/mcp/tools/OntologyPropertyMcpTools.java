@@ -398,6 +398,7 @@ public class OntologyPropertyMcpTools implements McpTools {
             当对象属性尚未绑定数据源、希望按属性 apiName 与实体表列名自动匹配绑定时使用。
             按存储分组定位实体表，列类型与属性类型冲突且实体表已有实例数据的属性不绑定、不改动该列；
             主键 id 列冲突时整单失败。
+            前置条件：对象必须已指定名称键（标题键）属性，名称键可以是主键 id；未指定时整单失败。
             返回 AutoBindDatasourceResultVO：boundCount（本次新关联属性数）、totalBoundCount（对象已关联数据源属性总数）、
             blockedItems（未关联明细：propertyApiName、propertyDisplayName、storageGroup、tableName、columnName、
             actualColumnType、expectedColumnType、reason）、message（可直接展示的结果提示）。
