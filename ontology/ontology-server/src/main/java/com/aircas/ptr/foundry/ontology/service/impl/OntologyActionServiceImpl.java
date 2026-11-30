@@ -5313,12 +5313,20 @@ public class OntologyActionServiceImpl extends ServiceImpl<OntologyActionMapper,
             }
             var positions = shape.getPositions();
             var elementStyle = shape.isCandidates()
-                    || (positions != null && (positions.size() > 1
+                    ? !allRowlessSingleCandidates(shape.getCandidates())
+                    : (positions != null && (positions.size() > 1
                     || (positions.size() == 1 && MapUtils.isNotEmpty(positions.get(0).getDataPrimaryKeys()))));
             PreconditionUtils.checkArgument(!elementStyle,
                     "入参[" + owner + "]按元素逐条给了数据位置，子表读取规则不会生效：规则只作用于按实例或按对象读取的入参，"
                             + "请去掉该入参的逐元素位置，或去掉它的读取规则", HttpStatus.BAD_REQUEST);
         });
+    }
+
+    /** 候选里每个都只给一个实例、没选子表行：按默认口径读整份列表，和 1D 的单位置写法同一口径，规则照样生效 */
+    private static boolean allRowlessSingleCandidates(List<List<ActionInstanceTargetParam>> candidates) {
+        return CollectionUtils.isNotEmpty(candidates) && candidates.stream().allMatch(candidate ->
+                candidate != null && candidate.size() == 1 && candidate.get(0) != null
+                        && MapUtils.isEmpty(candidate.get(0).getDataPrimaryKeys()));
     }
 
     private Map<String, Map<String, Map<String, ActionTestListReadRuleParam>>> normalizeListReadRules(
@@ -6297,6 +6305,14 @@ public class OntologyActionServiceImpl extends ServiceImpl<OntologyActionMapper,
                 var candidate = shape.getCandidates().get(0);
                 PreconditionUtils.checkArgument(CollectionUtils.isNotEmpty(candidate),
                         label + "的候选值不能是空列表", HttpStatus.BAD_REQUEST);
+                // 候选里只给一个实例、没选子表行：和 1D 的单位置写法同一口径，整份列表按该实例默认读；
+                // 「一个元素就是列表的一项，必须指定分组行主键」只在真的选了行时成立
+                if (candidate.size() == 1 && candidate.get(0) != null
+                        && MapUtils.isEmpty(candidate.get(0).getDataPrimaryKeys())) {
+                    checkInputTargetElement(label, candidate.get(0));
+                    single.put(paramName, candidate.get(0));
+                    return;
+                }
                 elements.put(paramName, listElementTargets(label, candidate));
                 return;
             }

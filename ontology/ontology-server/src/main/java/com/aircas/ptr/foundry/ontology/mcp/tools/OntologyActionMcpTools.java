@@ -296,6 +296,7 @@ public class OntologyActionMcpTools implements McpTools {
               值写成数组即批量测试：只选实例时各轴做笛卡尔积，选了非 main 分组的行时改为按下标配对成组，最多 50 组，逐组执行各自落库。
             - inputParams：入参名/绑定行字段名 -> 数据位置。非 LIST 入参写一维数组，每个元素 {"ontologyIdentifier":..,"entityPrimaryKey":..,"dataPrimaryKeys":{分组:行主键}} 是一个批量候选，多个才按 inputMode 展开；
               LIST 入参一维数组是这一次执行的列表元素（可来自不同对象/实例，一次执行不展开），要按候选展开就写二维数组（外层一个元素是一份完整列表），按 inputMode 展开；
+              二维候选里只有一个位置且没给 dataPrimaryKeys 时，这一组按该实例默认口径读整份列表（最近 10 行，配了 listReadRules 按规则）；
               命中时优先于 entityPrimaryKeys。
             - outputParams：出参 key -> 写回位置 {"entityPrimaryKey":..,"dataPrimaryKeys":{..}}，
               key 优先级：属性唯一标识 > 出参名.字段名（如 result.deviceId）> 出参字段名 > 顶层算子出参名；不支持数组。
