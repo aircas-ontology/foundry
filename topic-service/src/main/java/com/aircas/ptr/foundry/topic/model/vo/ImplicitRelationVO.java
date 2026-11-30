@@ -14,11 +14,14 @@ public class ImplicitRelationVO {
     @Schema(description = "编号")
     private Long id;
 
-    @Schema(description = "起始节点编号")
-    private String startNodeCode;
+    @Schema(description = "对象开始id")
+    private String ontologyFrom;
 
-    @Schema(description = "起始节点名称")
-    private String startNodeName;
+    @Schema(description = "实体开始id")
+    private String entityPrimaryKeyFrom;
+
+    @Schema(description = "开始实体名称")
+    private String displayNameFrom;
 
     @Schema(description = "所属空间")
     private String belongSpace;

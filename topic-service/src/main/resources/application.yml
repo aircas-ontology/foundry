@@ -32,6 +32,12 @@ management:
     elasticsearch:
       enabled: false
 
+ontology:
+  entity-link-url: http://172.16.18.58:37002/ontology/entity/link
+  login-url: http://172.16.18.58:37002/ontology/user/login
+  username: admin
+  password: a123456
+
 knife4j:
   enable: true
   setting:

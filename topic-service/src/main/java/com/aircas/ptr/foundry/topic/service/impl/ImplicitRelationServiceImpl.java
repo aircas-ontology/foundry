@@ -1,15 +1,21 @@
 package com.aircas.ptr.foundry.topic.service.impl;
 
 import com.aircas.ptr.foundry.common.util.PreconditionUtils;
+import com.aircas.ptr.foundry.topic.model.enums.ImplicitRelationCheckStatusEnum;
 import com.aircas.ptr.foundry.topic.model.enums.ImplicitRelationStatusEnum;
 import com.aircas.ptr.foundry.topic.model.param.ImplicitRelationCreateParam;
 import com.aircas.ptr.foundry.topic.model.param.ImplicitRelationQueryParam;
 import com.aircas.ptr.foundry.topic.model.param.ImplicitRelationUpdateParam;
 import com.aircas.ptr.foundry.topic.model.po.ImplicitRelation;
+import com.aircas.ptr.foundry.topic.model.po.ImplicitRelationCheck;
 import com.aircas.ptr.foundry.topic.model.vo.ImplicitRelationDetailVO;
 import com.aircas.ptr.foundry.topic.model.vo.ImplicitRelationVO;
 import com.aircas.ptr.foundry.topic.repository.ImplicitRelationMapper;
+import com.aircas.ptr.foundry.topic.service.ImplicitRelationCheckService;
 import com.aircas.ptr.foundry.topic.service.ImplicitRelationService;
+import com.aircas.ptr.foundry.topic.service.support.ImplicitRelationPathCollector;
+import com.aircas.ptr.foundry.topic.service.support.ImplicitRelationPathCollector.RelationHop;
+import com.aircas.ptr.foundry.topic.service.support.ImplicitRelationPathCollector.RelationPath;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
@@ -17,37 +23,95 @@ import com.baomidou.mybatisplus.spring.service.impl.ServiceImpl;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
+
+import jakarta.annotation.Resource;
+import java.util.List;
 
 @Service
 public class ImplicitRelationServiceImpl extends ServiceImpl<ImplicitRelationMapper, ImplicitRelation>
         implements ImplicitRelationService {
 
-    @Transactional
+    @Resource
+    private ImplicitRelationPathCollector implicitRelationPathCollector;
+
+    @Resource
+    private ImplicitRelationCheckService implicitRelationCheckService;
+
+    @Resource
+    private PlatformTransactionManager transactionManager;
+
     @Override
     public Long create(ImplicitRelationCreateParam param) {
-        ImplicitRelation relation = ImplicitRelation.builder()
-                .startNodeCode(param.getStartNodeCode().trim())
-                .startNodeName(param.getStartNodeName().trim())
-                .belongSpace(param.getBelongSpace().trim())
-                .relationType(param.getRelationType().trim())
-                .hopCount(param.getHopCount())
-                .implicitCount(param.getImplicitCount() == null ? 0 : param.getImplicitCount())
-                .progressStatus(param.getProgressStatus() == null
-                        ? ImplicitRelationStatusEnum.NOT_FOUND.getCode() : param.getProgressStatus())
-                .creator(blankToAdmin(param.getCreator()))
-                .updater(blankToAdmin(param.getUpdater()))
-                .build();
-        save(relation);
-        return relation.getId();
+        String ontologyFrom = param.getOntologyFrom().trim();
+        String entityPrimaryKeyFrom = param.getEntityPrimaryKeyFrom().trim();
+        String displayNameFrom = param.getDisplayNameFrom().trim();
+        List<RelationPath> paths = implicitRelationPathCollector.collect(
+                linkEntityKey(entityPrimaryKeyFrom), ontologyFrom, displayNameFrom, param.getHopCount());
+        Long id = new TransactionTemplate(transactionManager).execute(status -> {
+            ImplicitRelation relation = ImplicitRelation.builder()
+                    .ontologyFrom(ontologyFrom)
+                    .entityPrimaryKeyFrom(entityPrimaryKeyFrom)
+                    .displayNameFrom(displayNameFrom)
+                    .belongSpace(param.getBelongSpace().trim())
+                    .relationType(param.getRelationType().trim())
+                    .hopCount(param.getHopCount())
+                    .implicitCount(0)
+                    .progressStatus(ImplicitRelationStatusEnum.NOT_FOUND.getCode())
+                    .creator("admin")
+                    .updater("admin")
+                    .build();
+            save(relation);
+            saveChecks(relation.getId(), relation.getCreator(), ontologyFrom, entityPrimaryKeyFrom, displayNameFrom, paths);
+            return relation.getId();
+        });
+        return id;
+    }
+
+    private Object linkEntityKey(String entityPrimaryKey) {
+        if (entityPrimaryKey.matches("\\d+")) {
+            try {
+                return Long.valueOf(entityPrimaryKey);
+            } catch (NumberFormatException ex) {
+                return entityPrimaryKey;
+            }
+        }
+        return entityPrimaryKey;
+    }
+
+    private void saveChecks(Long implicitRelationId, String creator, String ontologyFrom,
+                            String entityPrimaryKeyFrom, String displayNameFrom, List<RelationPath> paths) {
+        if (paths.isEmpty()) {
+            return;
+        }
+        List<ImplicitRelationCheck> checks = paths.stream().map(path -> {
+            RelationHop last = path.hops().get(path.hops().size() - 1);
+            String relationChain = ImplicitRelationPathCollector.relationChain(displayNameFrom, path.hops());
+            return ImplicitRelationCheck.builder()
+                    .implicitRelationId(implicitRelationId)
+                    .ontologyFrom(ontologyFrom)
+                    .entityPrimaryKeyFrom(entityPrimaryKeyFrom)
+                    .displayNameFrom(displayNameFrom)
+                    .ontologyTo(last.ontologyTo())
+                    .entityPrimaryKeyTo(last.entityPrimaryKeyTo())
+                    .displayNameTo(last.displayNameTo())
+                    .relationChain(relationChain)
+                    .status(ImplicitRelationCheckStatusEnum.PENDING.getCode())
+                    .creator(creator)
+                    .build();
+        }).toList();
+        implicitRelationCheckService.saveBatch(checks);
     }
 
     @Transactional
     @Override
     public void update(ImplicitRelationUpdateParam param) {
         ImplicitRelation relation = requireRelation(param.getId());
-        relation.setStartNodeCode(param.getStartNodeCode().trim());
-        relation.setStartNodeName(param.getStartNodeName().trim());
+        relation.setOntologyFrom(param.getOntologyFrom().trim());
+        relation.setEntityPrimaryKeyFrom(param.getEntityPrimaryKeyFrom().trim());
+        relation.setDisplayNameFrom(StringUtils.trimToEmpty(param.getDisplayNameFrom()));
         relation.setBelongSpace(param.getBelongSpace().trim());
         relation.setRelationType(param.getRelationType().trim());
         relation.setHopCount(param.getHopCount());
@@ -66,7 +130,7 @@ public class ImplicitRelationServiceImpl extends ServiceImpl<ImplicitRelationMap
         String keyword = StringUtils.trimToEmpty(query.getKeyword());
         LambdaQueryWrapper<ImplicitRelation> wrapper = new LambdaQueryWrapper<ImplicitRelation>()
                 .and(StringUtils.isNotBlank(keyword), w -> w
-                        .like(ImplicitRelation::getStartNodeName, keyword)
+                        .like(ImplicitRelation::getDisplayNameFrom, keyword)
                         .or().like(ImplicitRelation::getRelationType, keyword)
                         .or().apply("cast(id as varchar) like {0}", "%" + keyword + "%"))
                 .orderByAsc(ImplicitRelation::getId);
@@ -101,8 +165,9 @@ public class ImplicitRelationServiceImpl extends ServiceImpl<ImplicitRelationMap
     private ImplicitRelationVO toVO(ImplicitRelation relation) {
         return ImplicitRelationVO.builder()
                 .id(relation.getId())
-                .startNodeCode(relation.getStartNodeCode())
-                .startNodeName(relation.getStartNodeName())
+                .ontologyFrom(relation.getOntologyFrom())
+                .entityPrimaryKeyFrom(relation.getEntityPrimaryKeyFrom())
+                .displayNameFrom(relation.getDisplayNameFrom())
                 .belongSpace(relation.getBelongSpace())
                 .relationType(relation.getRelationType())
                 .hopCount(relation.getHopCount())
@@ -115,8 +180,9 @@ public class ImplicitRelationServiceImpl extends ServiceImpl<ImplicitRelationMap
     private ImplicitRelationDetailVO toDetailVO(ImplicitRelation relation) {
         return ImplicitRelationDetailVO.builder()
                 .id(relation.getId())
-                .startNodeCode(relation.getStartNodeCode())
-                .startNodeName(relation.getStartNodeName())
+                .ontologyFrom(relation.getOntologyFrom())
+                .entityPrimaryKeyFrom(relation.getEntityPrimaryKeyFrom())
+                .displayNameFrom(relation.getDisplayNameFrom())
                 .belongSpace(relation.getBelongSpace())
                 .relationType(relation.getRelationType())
                 .hopCount(relation.getHopCount())
