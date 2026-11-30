@@ -44,11 +44,25 @@ public class CdcTaskInitServiceImpl implements CdcTaskInitService {
     @Value("${cdc.ontology-link-group}")
     private  String tableOntologyLinkGroup;
 
-    private static final String TASK_1_NAME = "entity-datasource-cdc";
+
+    @Value("${cdc.connector-task1-name:entity-datasource-cdc}")
+    private  String TASK_1_NAME;
+    @Value("${cdc.connector-task2-name:ontology-meta-cdc}")
+    private  String TASK_2_NAME;
+    @Value("${cdc.connector-task3-name:entity-space-cdc}")
+    private  String TASK_3_NAME;
+    @Value("${cdc.connector-task4-name:entity-property-cdc}")
+    private  String TASK_4_NAME;
+    @Value("${cdc.connector-task5-name:entity-link-group-cdc}")
+    private  String TASK_5_NAME;
+
+
+
+   /* private static final String TASK_1_NAME = "entity-datasource-cdc";
     private static final String TASK_2_NAME = "ontology-meta-cdc";
     private static final String TASK_3_NAME = "ontology-space-cdc";
     private static final String TASK_4_NAME="ontology-property-cdc";
-    private static final String TASK_5_NAME="ontology-link-group-cdc";
+    private static final String TASK_5_NAME="ontology-link-group-cdc";*/
 
 
     private final Map<String,String> publicationNameConfig=new HashMap<>();
@@ -122,7 +136,8 @@ public class CdcTaskInitServiceImpl implements CdcTaskInitService {
      *
      * @return Result<String> - 创建结果
      */
-    private Map<String, Object> createEntityDatasourceCdcConfig(String connectorName) {
+    private Map<String, Object>
+    createEntityDatasourceCdcConfig(String connectorName) {
         log.info("开始创建 CDC 连接器: {}", connectorName);
 
         // 构建连接器配置
