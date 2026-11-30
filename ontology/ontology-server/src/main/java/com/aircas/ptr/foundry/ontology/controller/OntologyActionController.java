@@ -269,6 +269,24 @@ public class OntologyActionController {
     }
 
 
+    @Operation(summary = "按行为分页查询执行日志",
+            description = "合并该行为的手动执行记录（MANUAL，按行为id记录）与该行为名下定时、规则调度产生的记录（TASK/RULE，按调度id记录），按记录id倒序。"
+                    + "行为树手动执行记录挂在树自身名下，传树 api 查")
+    @GetMapping("/log/list")
+    public RestResult<Page<ActionExecuteLogVO>> listExecuteLogs(@RequestParam(required = true, name = "ontologySpaceId") @Parameter(description = "对象空间id") Integer ontologySpaceId,
+                                                                @RequestParam(required = true, name = "actionApi") @Parameter(description = "行为api") String actionApi,
+                                                                @RequestParam(required = false, name = "type") @Parameter(description = "只查某类来源：MANUAL 手动执行 / TASK 定时调度 / RULE 规则调度，不传查全部") ActionSchedulingTypeEnum type,
+                                                                @RequestParam(required = false, name = "taskStatus") @Parameter(description = "执行状态过滤，可选") TaskStatusEnum taskStatus,
+                                                                @RequestParam(required = false, name = "beginTime") @DateTimeFormat(pattern = "yyyy-MM-dd HH:mm:ss") @Parameter(description = "触发时间起，yyyy-MM-dd HH:mm:ss，可选") Date beginTime,
+                                                                @RequestParam(required = false, name = "endTime") @DateTimeFormat(pattern = "yyyy-MM-dd HH:mm:ss") @Parameter(description = "触发时间止，yyyy-MM-dd HH:mm:ss，可选") Date endTime,
+                                                                @RequestParam(required = false, defaultValue = "1") Integer pageNum,
+                                                                @RequestParam(required = false, defaultValue = "10") Integer pageSize) {
+
+        Page<ActionExecuteLogVO> result = ontologyActionService.listExecuteLogs(ontologySpaceId, actionApi, type, taskStatus, beginTime, endTime, pageNum, pageSize);
+        return RestResult.ofData(result);
+    }
+
+
     @Operation(summary = "启动行为调度")
     @PostMapping("/scheduling/start/{type}/{id}")
     public RestResult startScheduling(@PathVariable(name = "type") ActionSchedulingTypeEnum type, @PathVariable(name = "id") Long id) {

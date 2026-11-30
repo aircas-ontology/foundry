@@ -187,4 +187,18 @@ public interface OntologyActionService extends IService<OntologyAction> {
 
     Page<SchedulingResultVO> getSchedulingResult(Long id, ActionSchedulingTypeEnum type, TaskStatusEnum taskStatus,
                                                  Date beginTime, Date endTime, Integer pageNum, Integer pageSize);
+
+    /**
+     * 按行为分页查询执行日志：手动执行（按行为id记录）+ 该行为名下定时、规则调度产生的记录（按调度id记录）合并后按记录id倒序。
+     *
+     * @param ontologySpaceId 对象空间id，行为在该空间内按 api 唯一定位
+     * @param actionApi       行为api
+     * @param type            只查某类来源时可传 MANUAL/TASK/RULE，不传查全部
+     * @param taskStatus      执行状态过滤，可选
+     * @param beginTime       触发时间起，可选
+     * @param endTime         触发时间止，可选
+     */
+    Page<ActionExecuteLogVO> listExecuteLogs(Integer ontologySpaceId, String actionApi, ActionSchedulingTypeEnum type,
+                                             TaskStatusEnum taskStatus, Date beginTime, Date endTime,
+                                             Integer pageNum, Integer pageSize);
 }

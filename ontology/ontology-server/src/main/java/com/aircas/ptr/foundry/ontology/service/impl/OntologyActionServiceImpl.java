@@ -130,6 +130,12 @@ public class OntologyActionServiceImpl extends ServiceImpl<OntologyActionMapper,
     private ActionHandleLogMapper actionHandleLogMapper;
 
     @Resource
+    private ActionHandleTaskMapper actionHandleTaskMapper;
+
+    @Resource
+    private ActionHandleRuleMapper actionHandleRuleMapper;
+
+    @Resource
     private ManualExecuteLogService manualExecuteLogService;
 
     @Resource
@@ -7866,6 +7872,101 @@ public class OntologyActionServiceImpl extends ServiceImpl<OntologyActionMapper,
         return new Page<SchedulingResultVO>(pageNum, pageSize)
                 .setTotal(pages.getTotal())
                 .setRecords(vo);
+    }
+
+    @Override
+    public Page<ActionExecuteLogVO> listExecuteLogs(Integer ontologySpaceId, String actionApi, ActionSchedulingTypeEnum type,
+                                                     TaskStatusEnum taskStatus, Date beginTime, Date endTime,
+                                                     Integer pageNum, Integer pageSize) {
+        var action = getOne(new LambdaQueryWrapper<OntologyAction>()
+                .select(OntologyAction::getId)
+                .eq(OntologyAction::getApi, actionApi)
+                .eq(OntologyAction::getOntologySpaceId, ontologySpaceId));
+        PreconditionUtils.checkArgument(action != null, "无效的action api", HttpStatus.BAD_REQUEST);
+
+        // 手动执行按行为id记日志；定时、规则调度按调度id记，需先按行为把名下调度找出来再合并查询
+        Map<Long, String> taskNames = type == null || type == ActionSchedulingTypeEnum.TASK
+                ? actionHandleTaskMapper.selectList(new LambdaQueryWrapper<ActionHandleTask>()
+                        .select(ActionHandleTask::getId, ActionHandleTask::getName)
+                        .eq(ActionHandleTask::getActionApi, actionApi)
+                        .eq(ActionHandleTask::getOntologySpaceId, ontologySpaceId))
+                .stream()
+                .collect(Collectors.toMap(ActionHandleTask::getId, t -> StringUtils.defaultString(t.getName())))
+                : Collections.emptyMap();
+        Map<Long, String> ruleNames = type == null || type == ActionSchedulingTypeEnum.RULE
+                ? actionHandleRuleMapper.selectList(new LambdaQueryWrapper<ActionHandleRule>()
+                        .select(ActionHandleRule::getId, ActionHandleRule::getName)
+                        .eq(ActionHandleRule::getActionApi, actionApi)
+                        .eq(ActionHandleRule::getOntologySpaceId, ontologySpaceId))
+                .stream()
+                .collect(Collectors.toMap(ActionHandleRule::getId, r -> StringUtils.defaultString(r.getName())))
+                : Collections.emptyMap();
+
+        var includeManual = type == null || type == ActionSchedulingTypeEnum.MANUAL;
+        var includeTask = !taskNames.isEmpty();
+        var includeRule = !ruleNames.isEmpty();
+        if (!includeManual && !includeTask && !includeRule) {
+            return new Page<>(pageNum, pageSize);
+        }
+
+        var logQuery = new LambdaQueryWrapper<ActionHandleLog>();
+        logQuery.and(scope -> {
+            if (includeManual) {
+                scope.nested(s -> s.eq(ActionHandleLog::getActionHandleType, ActionSchedulingTypeEnum.MANUAL)
+                        .eq(ActionHandleLog::getActionHandleId, action.getId()));
+            }
+            if (includeTask) {
+                if (includeManual) {
+                    scope.or();
+                }
+                scope.nested(s -> s.eq(ActionHandleLog::getActionHandleType, ActionSchedulingTypeEnum.TASK)
+                        .in(ActionHandleLog::getActionHandleId, taskNames.keySet()));
+            }
+            if (includeRule) {
+                if (includeManual || includeTask) {
+                    scope.or();
+                }
+                scope.nested(s -> s.eq(ActionHandleLog::getActionHandleType, ActionSchedulingTypeEnum.RULE)
+                        .in(ActionHandleLog::getActionHandleId, ruleNames.keySet()));
+            }
+        });
+        logQuery.eq(taskStatus != null, ActionHandleLog::getTaskStatus, taskStatus)
+                .ge(beginTime != null, ActionHandleLog::getTriggerTime, beginTime)
+                .le(endTime != null, ActionHandleLog::getTriggerTime, endTime);
+
+        var pageInfo = new Page<ActionHandleLog>(pageNum, pageSize).addOrder(OrderItem.desc("id"));
+        var pages = actionHandleLogMapper.selectPage(pageInfo, logQuery);
+        var records = pages.getRecords().stream()
+                .map(v -> ActionExecuteLogVO.builder()
+                        .id(v.getId())
+                        .actionHandleType(v.getActionHandleType())
+                        .actionHandleId(v.getActionHandleId())
+                        .schedulingName(schedulingNameOf(v, taskNames, ruleNames))
+                        .taskStatus(v.getTaskStatus())
+                        .msg(v.getMsg())
+                        .executeResult(v.getExecuteResult())
+                        .requestParam(v.getRequestParam())
+                        .triggerTime(v.getTriggerTime())
+                        .executeStartTime(v.getExecuteStartTime())
+                        .completeTime(v.getCompleteTime())
+                        .executorIp(v.getExecutorIp())
+                        .executorHost(v.getExecutorHost())
+                        .build())
+                .collect(Collectors.toList());
+
+        return new Page<ActionExecuteLogVO>(pageNum, pageSize)
+                .setTotal(pages.getTotal())
+                .setRecords(records);
+    }
+
+    private String schedulingNameOf(ActionHandleLog logRecord, Map<Long, String> taskNames, Map<Long, String> ruleNames) {
+        if (logRecord.getActionHandleType() == ActionSchedulingTypeEnum.TASK) {
+            return taskNames.get(logRecord.getActionHandleId());
+        }
+        if (logRecord.getActionHandleType() == ActionSchedulingTypeEnum.RULE) {
+            return ruleNames.get(logRecord.getActionHandleId());
+        }
+        return null;
     }
 
     /** 定稿规则校验：行为存在且绑算子、操作数完整、比较符合法、linkFlag/括号配对 */
