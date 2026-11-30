@@ -119,6 +119,7 @@ public class OntologyActionServiceImpl extends ServiceImpl<OntologyActionMapper,
     /** 批量行为测试可以传数组的字段，与 TestAxis#field 对应 */
     private static final String TEST_AXIS_FIELD_ENTITY_PRIMARY_KEYS = "entityPrimaryKeys";
     private static final String TEST_AXIS_FIELD_INPUT_PARAMS = "inputParams";
+    private static final String TEST_AXIS_FIELD_PARAMS = "params";
 
 
     @Resource
@@ -2856,7 +2857,7 @@ public class OntologyActionServiceImpl extends ServiceImpl<OntologyActionMapper,
                 .inputParams(toTestInputPositions(runtime.nodeInputParams(nodeId)))
                 .outputParams(runtime.nodeOutputParams(nodeId))
                 .linkEntityPrimaryKey(treeLinkEntityPrimaryKey(nodeId, bound, runtime))
-                .params(treeExternalParams(nodeId, bound, runtime))
+                .params(ActionExternalParamsParam.ofValues(treeExternalParams(nodeId, bound, runtime)))
                 .paramValueOverrides(overrides.isEmpty() ? null : overrides)
                 .resolvedInputs(resolvedInputs)
                 .build();
@@ -5078,7 +5079,8 @@ public class OntologyActionServiceImpl extends ServiceImpl<OntologyActionMapper,
         var listParams = listInputParamNames(invokeParam);
         // 外部输入参数必须给值：单值直跑与批量展开同样会拿 null 静默继续，统一在分支前校验
         var testActionPo = findTestAction(param.getOntologySpaceId(), param.getActionApi());
-        checkExternalParamsProvided(testActionPo, param.getParams());
+        // params 按组给值时逐组校验外部输入齐全，避免某组拿 null 静默执行
+        checkExternalParamFormsProvided(testActionPo, invokeParam);
         // 入参方向把某个字段写成数组就是批量测试：按 inputMode 展开成组合后逐组跑一遍
         var testAxes = collectTestAxes(invokeParam, listParams);
         if (testAxes.isEmpty()) {
@@ -5146,11 +5148,13 @@ public class OntologyActionServiceImpl extends ServiceImpl<OntologyActionMapper,
                         && MapUtils.isEmpty(param.getEntityPrimaryKeys())
                         && MapUtils.isEmpty(param.getInputParams()) && MapUtils.isEmpty(param.getOutputParams())
                         && param.getDataPrimaryKey() == null && param.getLinkEntityPrimaryKey() == null
-                        && param.getWriteBackEntityPrimaryKey() == null,
+                        && param.getWriteBackEntityPrimaryKey() == null
+                        && param.getParamGroups() == null,
                 "对象模式按实例和规则自动定位，不用再传 entityPrimaryKey、entityPrimaryKeys、inputParams、outputParams、"
-                        + "dataPrimaryKey、linkEntityPrimaryKey、writeBackEntityPrimaryKey：" + action.getApi(),
+                        + "dataPrimaryKey、linkEntityPrimaryKey、writeBackEntityPrimaryKey；外部输入按实例逐组共用同一个值，"
+                        + "params 也不要写成按组给值的数组：" + action.getApi(),
                 HttpStatus.BAD_REQUEST);
-        checkExternalParamsProvided(action, param.getParams());
+        checkExternalParamsProvided(action, externalParamsMap(param));
         var detail = getActionByApi(param.getOntologySpaceId(), param.getActionApi());
         var objects = objectModeObjects(action, detail);
         // 读取规则按绑定行归位：子级字段的键指到哪个对象、哪张子表就只管那张表，逐组共用同一份规则
@@ -5636,12 +5640,32 @@ public class OntologyActionServiceImpl extends ServiceImpl<OntologyActionMapper,
                 || (StringUtils.isNotEmpty(paramPath) && params.containsKey(owner + "." + paramPath));
     }
 
+    /** 执行侧要用的一份外部输入：params 按组给值时，展开后每组已写回单份写法 */
+    private static Map<String, Object> externalParamsMap(ActionInvokeParam param) {
+        return param.getParams() == null ? null : param.getParams().getValues();
+    }
+
+    /** params 按组给值时逐组校验外部输入齐全；单份写法校验这一份 */
+    private void checkExternalParamFormsProvided(OntologyAction action, ActionInvokeParam param) {
+        if (param.getParamGroups() == null) {
+            checkExternalParamsProvided(action, externalParamsMap(param));
+            return;
+        }
+        for (var group : param.getParamGroups()) {
+            checkExternalParamsProvided(action, group);
+        }
+    }
+
     /**
      * 对外请求转内部调用参数。
      * <p>按对象方向指定实例/行只有行为树在用（树级默认行主键），不放进对外的测试请求，
      * 所以这里必然留空。</p>
      */
     private ActionInvokeParam toInvokeParam(ActionTestParam param) {
+        var externalParams = param.getParams();
+        var groups = externalParams != null && externalParams.isGroups() ? externalParams.getGroups() : null;
+        // 一组一份但只给一份时等同单份写法，各处共用、不产生取值轴；空数组也留着，交给取值轴收集报错
+        var paramGroups = groups != null && (groups.size() > 1 || groups.isEmpty()) ? groups : null;
         return ActionInvokeParam.builder()
                 .ontologySpaceId(param.getOntologySpaceId())
                 .actionApi(param.getActionApi())
@@ -5652,7 +5676,9 @@ public class OntologyActionServiceImpl extends ServiceImpl<OntologyActionMapper,
                 .outputParams(param.getOutputParams())
                 .dataPrimaryKey(param.getDataPrimaryKey())
                 .linkEntityPrimaryKey(param.getLinkEntityPrimaryKey())
-                .params(param.getParams())
+                .params(groups != null && groups.size() == 1
+                        ? ActionExternalParamsParam.ofValues(groups.get(0)) : externalParams)
+                .paramGroups(paramGroups)
                 .inputMode(param.getInputMode())
                 .listReadRules(param.getListReadRules())
                 .build();
@@ -5728,7 +5754,7 @@ public class OntologyActionServiceImpl extends ServiceImpl<OntologyActionMapper,
         // 请求按对象传了实例就能认出是哪个挂载对象；只给对象级主键时沿用合并前的单值口径
         var result = runBasicFunctionAction(detail, requestActionObject(action, param),
                 param.getEntityPrimaryKey(), param.getEntityPrimaryKeys(), param.getWriteBackEntityPrimaryKey(),
-                param.getParams());
+                externalParamsMap(param));
         return testResult(action, "行为执行成功").setResult(jsonResult(result));
     }
 
@@ -5829,7 +5855,7 @@ public class OntologyActionServiceImpl extends ServiceImpl<OntologyActionMapper,
         // 挂了多个对象时请求里的实例能认出是哪个挂载对象；绑定行里有对象id时仍以绑定行为准
         executeParam.setOntologyUniqueIdentifier(requestActionObject(action, param));
         return testResult(action, runPropertyValueAction(action, detail.getMappingIns(), executeParam,
-                withParamOverrides(param.getParams(), param.getParamValueOverrides())));
+                withParamOverrides(externalParamsMap(param), param.getParamValueOverrides())));
     }
 
     /**
@@ -6210,7 +6236,7 @@ public class OntologyActionServiceImpl extends ServiceImpl<OntologyActionMapper,
         var executeParam = executeParamBuilder.build();
 
         var contextInfoDTO = entityService.initActionContextInfoDTO(executeParam);
-        contextInfoDTO.setExternalParams(param.getParams());
+        contextInfoDTO.setExternalParams(externalParamsMap(param));
         contextInfoDTO.setParamValueOverrides(param.getParamValueOverrides());
         // 行为树节点会传回填容器，执行侧把本次真正传给算子的入参写进去；对外测试不带
         contextInfoDTO.setResolvedInputs(param.getResolvedInputs());
@@ -6847,6 +6873,10 @@ public class OntologyActionServiceImpl extends ServiceImpl<OntologyActionMapper,
 
     /** 取值轴的显示名，批量结果里按它回显每组选中的取值 */
     private static String axisLabel(String field, String key, String subKey) {
+        if (TEST_AXIS_FIELD_PARAMS.equals(field)) {
+            // 一个轴就是一组参数取值，组合回显直接给出这一份参数
+            return TEST_AXIS_FIELD_PARAMS;
+        }
         if (TEST_AXIS_FIELD_ENTITY_PRIMARY_KEYS.equals(field)) {
             // 关系两端在请求里就是保留键 from、to，不用再冠字段名
             return TEST_LINK_FROM_KEY.equals(key) || TEST_LINK_TO_KEY.equals(key)
@@ -6861,11 +6891,12 @@ public class OntologyActionServiceImpl extends ServiceImpl<OntologyActionMapper,
     }
 
     /**
-     * 收集入参方向的候选值：只有 entityPrimaryKeys（含关系两端 from、to）和 inputParams 参与。
+     * 收集入参方向的候选值：entityPrimaryKeys（含关系两端 from、to）、params 按组给值和 inputParams 参与。
+     * <p>params 写成对象数组时一组一份参数取值，不少于两份才成轴，按 inputMode 与其它轴配对/相乘；
+     * 单份写法不受影响，对象里 LIST 参数的值本来就是数组，不参与展开。</p>
      * <p>inputParams 一维数组里，非 LIST 入参的每个元素是一个批量候选（多个才成轴），
      * LIST 入参的元素是这一次执行的那份列表（各元素可以各自指定对象和实例，一次执行，不展开）；
      * 二维数组只在 LIST 入参上用，外层每个元素是一份完整的列表候选，多个候选才成轴。
-     * params 不作为轴：LIST 类型入参的值本来就是数组，分不清是候选值还是参数本身。
      * 出参方向出现数组直接拦下，一次执行只能有一个写回位置。</p>
      */
     private List<TestAxis> collectTestAxes(ActionInvokeParam param, Set<String> listParams) {
@@ -6878,6 +6909,18 @@ public class OntologyActionServiceImpl extends ServiceImpl<OntologyActionMapper,
                 "dataPrimaryKey、linkEntityPrimaryKey 不支持传数组，批量测试请用 entityPrimaryKeys 或 inputParams 传候选值",
                 HttpStatus.BAD_REQUEST);
         checkOutputSideHasNoArray("outputParams", param.getOutputParams());
+        var paramGroups = param.getParamGroups();
+        if (paramGroups != null) {
+            PreconditionUtils.checkArgument(!paramGroups.isEmpty(),
+                    "params 按组给值至少要有一份参数对象", HttpStatus.BAD_REQUEST);
+            paramGroups.forEach(group -> PreconditionUtils.checkNotNull(group,
+                    "params 按组给值的数组里有 null，每个元素都要是一份参数对象", HttpStatus.BAD_REQUEST));
+            // 只给一份等同于单份写法，各处共用同一个值，不成轴
+            if (paramGroups.size() > 1) {
+                axes.add(new TestAxis(TEST_AXIS_FIELD_PARAMS, TEST_AXIS_FIELD_PARAMS, null,
+                        new ArrayList<>(paramGroups)));
+            }
+        }
         if (param.getEntityPrimaryKeys() != null) {
             param.getEntityPrimaryKeys().forEach((objectId, value) ->
                     addTestAxis(axes, TEST_AXIS_FIELD_ENTITY_PRIMARY_KEYS, objectId, null, value));
@@ -7215,6 +7258,7 @@ public class OntologyActionServiceImpl extends ServiceImpl<OntologyActionMapper,
                 .dataPrimaryKey(param.getDataPrimaryKey())
                 .linkEntityPrimaryKey(param.getLinkEntityPrimaryKey())
                 .params(param.getParams())
+                .paramGroups(param.getParamGroups())
                 .inputMode(param.getInputMode())
                 .listReadRules(param.getListReadRules())
                 .resolvedReadRules(param.getResolvedReadRules())
@@ -7249,10 +7293,14 @@ public class OntologyActionServiceImpl extends ServiceImpl<OntologyActionMapper,
                 .collect(Collectors.toCollection(ArrayList::new));
     }
 
+    @SuppressWarnings("unchecked")
     private void applyTestAxis(ActionInvokeParam param, TestAxis axis, Object value) {
         switch (axis.field()) {
             case TEST_AXIS_FIELD_ENTITY_PRIMARY_KEYS -> param.getEntityPrimaryKeys().put(axis.key(), value);
             case TEST_AXIS_FIELD_INPUT_PARAMS -> applyTestTargetAxis(param.getInputParams(), axis, value);
+            // 每组一份参数取值：落成单份写法，执行侧只认 params 一份
+            case TEST_AXIS_FIELD_PARAMS -> param.setParams(ActionExternalParamsParam.ofValues(
+                    new LinkedHashMap<>((Map<String, Object>) value)));
             default -> throw new BusinessException("未知的批量测试取值轴：" + axis.label(), HttpStatus.BAD_REQUEST);
         }
     }

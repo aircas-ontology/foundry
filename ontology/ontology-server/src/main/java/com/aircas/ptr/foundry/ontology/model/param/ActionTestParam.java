@@ -34,7 +34,7 @@ public class ActionTestParam {
             + "CARTESIAN 各取值轴的候选值自由组合 / GROUP 各轴按下标配对成组（候选值个数必须一致）/ "
             + "OBJECT 不选实例和行，遍历行为涉及对象下的全部实例（多个对象按笛卡尔积组合），子表按 listReadRules 读取。"
             + "出现候选值时必须指定：entityPrimaryKeys 的值是数组、非 LIST 入参的 inputParams 一维元素多于一个、"
-            + "LIST 入参的 inputParams 二维数组多于一个候选，这三种都是多组；"
+            + "LIST 入参的 inputParams 二维数组多于一个候选、params 写成的对象数组多于一份，这四种都是多组；"
             + "LIST 入参的 inputParams 一维数组是这次执行的列表元素，不算多组", example = "CARTESIAN")
     private ActionTestInputModeEnum inputMode;
 
@@ -100,8 +100,11 @@ public class ActionTestParam {
             + "键按整包参数名给值（对象给 JSON 对象、列表给数组），也可以按绑定行的字段路径全名给"
             + "（tracks.time、startPoint.latitude），全名键优先于同名的裸键；"
             + "基础函数的过滤条件声明了外部输入时，按条件的属性 apiName 在这里给值，IN 传数组、BETWEEN 传两个值的数组；"
-            + "数组值就是 LIST 参数本身的内容，不参与批量组合。多组测试共用同一个值，来源为外部输入的参数必须给值")
-    private Map<String, Object> params;
+            + "数组值就是 LIST 参数本身的内容，不参与批量组合。"
+            + "整个 params 也可以写成一维对象数组，数组里每个元素是一份完整的参数取值（参数名 -> 值）："
+            + "多组时按 inputMode 展开成多组（GROUP 每组取一份、按下标与其它取值轴配对；CARTESIAN 自由组合），"
+            + "只给一份时等同单份写法。外层是数组时每个元素都必须是对象")
+    private ActionExternalParamsParam params;
 
     @Schema(name = "listReadRules", description = "子表读取规则：子级字段 -> 读取行数与排序方式。键写成「父参数名.字段路径」"
             + "（如 tracks.time、startPoint.position.longitude），字段名只属于一个入参时也可裸写字段名；"

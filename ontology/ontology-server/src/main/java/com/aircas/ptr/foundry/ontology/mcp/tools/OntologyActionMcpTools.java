@@ -301,7 +301,8 @@ public class OntologyActionMcpTools implements McpTools {
             - outputParams：出参 key -> 写回位置 {"entityPrimaryKey":..,"dataPrimaryKeys":{..}}，
               key 优先级：属性唯一标识 > 出参名.字段名（如 result.deviceId）> 出参字段名 > 顶层算子出参名；不支持数组。
             - dataPrimaryKey：分组表行主键，属性值-修改/删除必填；linkEntityPrimaryKey：关系对端实体主键（兼容写法，建议用 from/to）。
-            - params：来源为外部输入的参数取值（参数名 -> 值），固定值不传。
+            - params：来源为外部输入的参数取值（参数名 -> 值），固定值不传。可写成对象，也可写成一维对象数组（一组一份参数取值，
+              多组按 inputMode 展开；只给一份等同于对象写法）；数组值本身是 LIST 参数的内容，不参与展开。
             示例：{"ontologySpaceId":156,"actionApi":"syncSpeed","entityPrimaryKey":1,"params":{"factor":2}}
             返回 ActionTestResultVO：actionApi、message 落库动作说明、result 执行结果（绑算子时；JSON 结果直接是对象，
             不需要再解析字符串）、cases 批量测试时逐组的执行结果与失败原因。

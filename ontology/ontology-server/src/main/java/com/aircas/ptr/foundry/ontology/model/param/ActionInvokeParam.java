@@ -5,6 +5,7 @@ import lombok.EqualsAndHashCode;
 import lombok.NoArgsConstructor;
 import lombok.experimental.SuperBuilder;
 
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -45,6 +46,12 @@ public class ActionInvokeParam extends ActionTestParam {
      * 属性、固定值、对象这些非外部输入来源的绑定行也按它覆盖，免得配了不生效。</p>
      */
     private Map<String, Object> paramValueOverrides;
+
+    /**
+     * 外部输入按组给值：请求里 params 写成一维对象数组时的各组参数，多组展开时逐组覆盖 params。
+     * <p>只有对外测试能提供；内部调用（行为树、规则调度）与对象模式都用一份共用的取值。</p>
+     */
+    private List<Map<String, Object>> paramGroups;
 
     /**
      * 本次执行真正解析出的入参：传入一个可变容器，执行侧把顶层入参名 -> 值回填进去，
