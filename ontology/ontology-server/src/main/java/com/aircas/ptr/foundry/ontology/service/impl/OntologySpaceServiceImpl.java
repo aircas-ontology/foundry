@@ -105,6 +105,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.Objects;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.stream.Stream;
 
 
@@ -602,7 +603,7 @@ public class OntologySpaceServiceImpl extends ServiceImpl<OntologySpaceMapper, O
                     ? (String) update.writes.get("displayName") : dbProperty.getDisplayName();
             String apiName = update != null && update.writes.containsKey("apiName")
                     ? (String) update.writes.get("apiName") : dbProperty.getApiName();
-            if (!propertyApiNames.computeIfAbsent(ownerUid, k -> new HashSet<>()).add(apiName)) {
+            if (!propertyApiNames.computeIfAbsent(ownerUid, k -> new TreeSet<>(String.CASE_INSENSITIVE_ORDER)).add(apiName)) {
                 addStructuralConflict(structuralConflicts, CONFLICT_TYPE_PROPERTY, dbProperty.getUniqueIdentifier(),
                         apiName, displayName, ownerUid, REASON_NAME_CONFLICT,
                         "属性 apiName 重复：" + apiName);
@@ -616,7 +617,7 @@ public class OntologySpaceServiceImpl extends ServiceImpl<OntologySpaceMapper, O
         for (var create : propertyCreates) {
             String ownerKey = create.ownerOntologyUid != null
                     ? create.ownerOntologyUid : newOntologyKeys.get(create.ownerOntology);
-            if (!propertyApiNames.computeIfAbsent(ownerKey, k -> new HashSet<>()).add(create.property.getApiName())) {
+            if (!propertyApiNames.computeIfAbsent(ownerKey, k -> new TreeSet<>(String.CASE_INSENSITIVE_ORDER)).add(create.property.getApiName())) {
                 addStructuralConflict(structuralConflicts, CONFLICT_TYPE_PROPERTY, null,
                         create.property.getApiName(), create.property.getDisplayName(),
                         create.ownerOntologyUid, REASON_NAME_CONFLICT,

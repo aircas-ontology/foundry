@@ -68,6 +68,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Queue;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -1408,6 +1409,24 @@ public class OntologyMetaServiceImpl extends ServiceImpl<OntologyMetaMapper, Ont
     }
 
     /**
+     * 导入文件里同一对象的属性 apiName 查重，不区分大小写：{@code name} 与 {@code NAME} 落库后
+     * CDC 侧会被当成同一列。放在建对象、建分类之前，整单失败并点名冲突属性，避免导一半才回滚。
+     */
+    private void validateImportedPropertyApiNames(String ontologyDisplayName, List<OntologyPropertyDTO> properties) {
+        if (CollectionUtils.isEmpty(properties)) {
+            return;
+        }
+        Map<String, String> seenApiNames = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+        for (var property : properties) {
+            String previous = seenApiNames.putIfAbsent(property.getApiName(), property.getApiName());
+            PreconditionUtils.checkArgument(previous == null,
+                    String.format("对象【%s】属性 apiName【%s】与【%s】重复（不区分大小写），同一对象内属性标识必须唯一",
+                            ontologyDisplayName, property.getApiName(), previous),
+                    HttpStatus.BAD_REQUEST);
+        }
+    }
+
+    /**
      * 导入单个对象到指定空间。
      *
      * @param targetSpaceId 目标空间 id，为 null 时按 {@code metadata.ontologySpaceName} 解析空间；
@@ -1420,6 +1439,8 @@ public class OntologyMetaServiceImpl extends ServiceImpl<OntologyMetaMapper, Ont
 
         var metaData = dto.getMetadata();
         PreconditionUtils.checkNotNull(metaData, "ontology meta data is null");
+        //属性 apiName 大小写不敏感查重：name 与 NAME 落库后 CDC 会当成同一列，必须建对象前拦住
+        validateImportedPropertyApiNames(metaData.getDisplayName(), dto.getProperties());
         //保存基本信息
         var space = targetSpaceId != null ? spaceService.getById(targetSpaceId)
                 : spaceService.getOne(new LambdaQueryWrapper<OntologySpace>()

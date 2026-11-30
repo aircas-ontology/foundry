@@ -318,7 +318,7 @@ public class OntologyPropertyServiceImpl extends ServiceImpl<OntologyPropertyMap
 
         var properties = list(new LambdaQueryWrapper<OntologyProperty>().eq(OntologyProperty::getOntologyUniqueIdentifier, ontologyId));
 
-        var apiNameSet = Sets.newHashSet();
+        var apiNameSet = Sets.newTreeSet(String.CASE_INSENSITIVE_ORDER);
         var datasourceSet = Sets.newHashSet();
         var hasTitleKey = false;
         var hasPrimaryKey = false;
@@ -1426,7 +1426,8 @@ public class OntologyPropertyServiceImpl extends ServiceImpl<OntologyPropertyMap
     }
 
     private void checkApiName(List<OntologyProperty> properties, String apiName) {
-        var apiNameProp = properties.stream().filter(v -> v.getApiName().equals(apiName)).findFirst();
+        // 不区分大小写：name 与 NAME 在 CDC 侧会被当成同一列，必须拦住
+        var apiNameProp = properties.stream().filter(v -> StringUtils.equalsIgnoreCase(v.getApiName(), apiName)).findFirst();
         PreconditionUtils.checkArgument(!apiNameProp.isPresent(), "属性apiName已存在:" + apiName, HttpStatus.BAD_REQUEST);
     }
 

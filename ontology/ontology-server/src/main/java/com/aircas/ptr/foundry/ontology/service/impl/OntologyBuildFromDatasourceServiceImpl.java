@@ -42,6 +42,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
@@ -317,7 +318,8 @@ public class OntologyBuildFromDatasourceServiceImpl implements OntologyBuildFrom
      */
     private void validateColumnNamesUnique(Map<String, OntologyBuildFromDatasourceParam.SelectedTable> tables,
                                            OntologyBuildFromDatasourceParam.SelectedTable master) {
-        Map<String, String> ownerTableByColumn = new LinkedHashMap<>();
+        // 属性 apiName 查重不区分大小写：name 与 NAME 在 CDC 侧会被当成同一列
+        Map<String, String> ownerTableByColumn = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
         for (var table : tables.values()) {
             for (var column : table.getColumns()) {
                 String columnName = column.getColumnName();
