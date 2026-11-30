@@ -1953,8 +1953,8 @@ public class EntityServiceImpl implements EntityService {
     /**
      * 校验 outputParams 的 key 是否指向该行为里真实存在的写属性出参绑定。
      * <p>出参写回的单位是「一条绑定行 = 一个属性」，不是「一个算子出参」，所以同一份返回体的几个字段
-     * 可以各写一个实例。key 的匹配优先级：属性唯一标识 &gt; 绑定行的出参字段名 &gt; 该行所属的顶层算子出参名；
-     * 字段名命中多条绑定又分属不同对象时不猜实例，要求改用属性唯一标识。</p>
+     * 可以各写一个实例。key 的匹配优先级：属性唯一标识 &gt; 出参名.字段名 &gt; 绑定行的出参字段名 &gt;
+     * 该行所属的顶层算子出参名；字段名命中多条绑定又分属不同对象时不猜实例，要求改用属性唯一标识。</p>
      * <p>写回目标是关系对端对象时照样按 key 指定的实例落库，不受 from/to 遍历影响：
      * 关系两端选哪颗实例只决定关系边和入参读取，出参写到哪里由这条 key 决定。</p>
      */
@@ -1998,18 +1998,34 @@ public class EntityServiceImpl implements EntityService {
         });
     }
 
-    /** 出参 key 与某条写属性绑定的匹配层级：3 属性唯一标识、2 出参字段名、1 顶层算子出参名、0 不匹配 */
+    /** 出参 key 与某条写属性绑定的匹配层级：4 属性唯一标识、3 出参名.字段名、2 出参字段名、1 顶层算子出参名、0 不匹配 */
     private int outputTargetTier(ActionParamMappingVO row, List<FunctionParameterVO> outputParams, String key) {
         if (StringUtils.isEmpty(key)) {
             return 0;
         }
         if (key.equals(row.getPropertyUniqueIdentifier())) {
+            return 4;
+        }
+        if (matchesQualifiedField(row, outputParams, key)) {
             return 3;
         }
         if (key.equals(row.getParameterName())) {
             return 2;
         }
         return key.equals(paramNameOf(outputParams, row.getFunctionParamId())) ? 1 : 0;
+    }
+
+    /** 「出参名.字段名」：与入参侧同一套点号写法，出参名是该行所属的顶层算子出参名，字段名是绑定行上的字段名 */
+    private boolean matchesQualifiedField(ActionParamMappingVO row, List<FunctionParameterVO> outputParams,
+                                          String key) {
+        var dot = key.lastIndexOf('.');
+        if (dot <= 0 || dot >= key.length() - 1 || row.getParameterName() == null) {
+            return false;
+        }
+        var parentName = paramNameOf(outputParams, row.getFunctionParamId());
+        return parentName != null
+                && key.substring(0, dot).equals(parentName)
+                && key.substring(dot + 1).equals(row.getParameterName());
     }
 
     /**
@@ -2042,13 +2058,16 @@ public class EntityServiceImpl implements EntityService {
         }
         var limit = 10;
         var shown = rows.stream().limit(limit).map(row -> {
-            var paramName = StringUtils.defaultIfBlank(row.getParameterName(),
-                    paramNameOf(outputParams, row.getFunctionParamId()));
+            // 列出可直接照抄的 key：带出参名的写法最精确，字段重名时也能唯一区分
+            var parentName = paramNameOf(outputParams, row.getFunctionParamId());
+            var key = StringUtils.isEmpty(row.getParameterName()) ? parentName
+                    : (StringUtils.isEmpty(parentName)
+                    ? row.getParameterName() : parentName + "." + row.getParameterName());
             var objectId = StringUtils.isNotEmpty(row.getOntologyUniqueIdentifier())
                     ? row.getOntologyUniqueIdentifier() : legacyObjectId;
             return StringUtils.defaultIfBlank(row.getPropertyUniqueIdentifier(), "无属性id")
                     + "(" + StringUtils.defaultIfBlank(row.getDisplayName(), "未命名属性")
-                    + "，字段名=" + StringUtils.defaultIfBlank(paramName, "无")
+                    + "，key=" + StringUtils.defaultIfBlank(key, "无")
                     + "，对象=" + StringUtils.defaultIfBlank(objectId, "无") + ")";
         }).collect(Collectors.joining("、"));
         return rows.size() > limit ? shown + " 等 " + rows.size() + " 条" : shown;

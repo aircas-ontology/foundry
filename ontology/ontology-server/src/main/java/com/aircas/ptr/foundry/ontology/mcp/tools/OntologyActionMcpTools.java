@@ -298,7 +298,7 @@ public class OntologyActionMcpTools implements McpTools {
               LIST 入参一维数组是这一次执行的列表元素（可来自不同对象/实例，一次执行不展开），要按候选展开就写二维数组（外层一个元素是一份完整列表），按 inputMode 展开；
               命中时优先于 entityPrimaryKeys。
             - outputParams：出参 key -> 写回位置 {"entityPrimaryKey":..,"dataPrimaryKeys":{..}}，
-              key 优先级：属性唯一标识 > 出参字段名 > 顶层算子出参名；不支持数组。
+              key 优先级：属性唯一标识 > 出参名.字段名（如 result.deviceId）> 出参字段名 > 顶层算子出参名；不支持数组。
             - dataPrimaryKey：分组表行主键，属性值-修改/删除必填；linkEntityPrimaryKey：关系对端实体主键（兼容写法，建议用 from/to）。
             - params：来源为外部输入的参数取值（参数名 -> 值），固定值不传。
             示例：{"ontologySpaceId":156,"actionApi":"syncSpeed","entityPrimaryKey":1,"params":{"factor":2}}
