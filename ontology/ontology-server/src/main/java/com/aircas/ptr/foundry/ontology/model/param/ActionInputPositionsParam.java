@@ -37,6 +37,8 @@ import java.util.List;
 @JsonInclude(JsonInclude.Include.NON_NULL)
 @JsonDeserialize(using = ActionInputPositionsParam.Deserializer.class)
 @JsonSerialize(using = ActionInputPositionsParam.Serializer.class)
+// 入站请求体走 Jackson 3、工程内自建 mapper 走 Jackson 2，两个注解各管一侧，缺一不可
+@tools.jackson.databind.annotation.JsonDeserialize(using = ActionInputPositionsParam.Jackson3Deserializer.class)
 public class ActionInputPositionsParam {
 
     @Schema(name = "positions", description = "一维写法：数据位置列表")
@@ -115,6 +117,52 @@ public class ActionInputPositionsParam {
             var positions = new ArrayList<ActionInstanceTargetParam>(node.size());
             for (var item : node) {
                 positions.add(item.isNull() ? null : p.getCodec().treeToValue(item, ActionInstanceTargetParam.class));
+            }
+            return ofPositions(positions);
+        }
+    }
+
+    /** 与上面的 Jackson2 版本同一份口径：入站请求只认 Jackson 3 的 databind 注解 */
+    public static class Jackson3Deserializer
+            extends tools.jackson.databind.ValueDeserializer<ActionInputPositionsParam> {
+
+        @Override
+        public ActionInputPositionsParam deserialize(tools.jackson.core.JsonParser p,
+                                                     tools.jackson.databind.DeserializationContext ctxt) {
+            tools.jackson.databind.JsonNode node = p.readValueAsTree();
+            if (node == null || node.isNull()) {
+                return null;
+            }
+            if (!node.isArray()) {
+                throw tools.jackson.databind.DatabindException.from(p,
+                        "数据位置要写成数组：LIST 入参的二维写法外层是批量候选、内层是列表元素");
+            }
+            if (node.isEmpty()) {
+                return ofPositions(new ArrayList<>());
+            }
+            var nested = node.get(0).isArray();
+            for (var item : node) {
+                if (item.isNull() || item.isArray() != nested) {
+                    throw tools.jackson.databind.DatabindException.from(p, nested
+                            ? "二维数据位置里每个候选都必须是数组（一个候选就是一份完整的列表元素）"
+                            : "数据位置数组里不能混用对象和数组：LIST 入参要按候选展开请整体写成二维数组");
+                }
+            }
+            if (nested) {
+                var candidates = new ArrayList<List<ActionInstanceTargetParam>>(node.size());
+                for (var item : node) {
+                    var positions = new ArrayList<ActionInstanceTargetParam>(item.size());
+                    for (var position : item) {
+                        positions.add(position.isNull() ? null
+                                : ctxt.readTreeAsValue(position, ActionInstanceTargetParam.class));
+                    }
+                    candidates.add(positions);
+                }
+                return ofCandidates(candidates);
+            }
+            var positions = new ArrayList<ActionInstanceTargetParam>(node.size());
+            for (var item : node) {
+                positions.add(item.isNull() ? null : ctxt.readTreeAsValue(item, ActionInstanceTargetParam.class));
             }
             return ofPositions(positions);
         }

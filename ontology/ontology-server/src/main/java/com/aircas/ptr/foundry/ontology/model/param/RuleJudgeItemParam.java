@@ -43,11 +43,14 @@ public class RuleJudgeItemParam {
     private ActionHandleRuleAddConditionEnum condition;
 
     @Schema(name = "isLeft", description = "本条件前左括号个数，支持嵌套如 (( 传 2；兼容旧布尔传法 true=1/false=0", example = "2")
+    // 入站请求体走 Jackson 3、工程内自建 mapper 走 Jackson 2，两个注解各管一侧，缺一不可
     @JsonDeserialize(using = BracketCountDeserializer.class)
+    @tools.jackson.databind.annotation.JsonDeserialize(using = Jackson3BracketCountDeserializer.class)
     private Integer isLeft;
 
     @Schema(name = "isRight", description = "本条件后右括号个数，支持嵌套如 )) 传 2；兼容旧布尔传法 true=1/false=0", example = "2")
     @JsonDeserialize(using = BracketCountDeserializer.class)
+    @tools.jackson.databind.annotation.JsonDeserialize(using = Jackson3BracketCountDeserializer.class)
     private Integer isRight;
 
     @Schema(name = "linkFlag", description = "与下一条的连接符 AND/OR；最后一条不传", example = "AND")
@@ -68,6 +71,36 @@ public class RuleJudgeItemParam {
                 return p.getIntValue();
             }
             if (t == JsonToken.VALUE_STRING) {
+                String s = p.getText().trim();
+                if ("true".equalsIgnoreCase(s)) {
+                    return 1;
+                }
+                if ("false".equalsIgnoreCase(s)) {
+                    return 0;
+                }
+                return Integer.valueOf(s);
+            }
+            return null;
+        }
+    }
+
+    /** 与上面的 Jackson2 版本同一份口径：入站请求只认 Jackson 3 的 databind 注解 */
+    public static class Jackson3BracketCountDeserializer
+            extends tools.jackson.databind.ValueDeserializer<Integer> {
+        @Override
+        public Integer deserialize(tools.jackson.core.JsonParser p,
+                                   tools.jackson.databind.DeserializationContext ctxt) {
+            var t = p.currentToken();
+            if (t == tools.jackson.core.JsonToken.VALUE_TRUE) {
+                return 1;
+            }
+            if (t == tools.jackson.core.JsonToken.VALUE_FALSE) {
+                return 0;
+            }
+            if (t == tools.jackson.core.JsonToken.VALUE_NUMBER_INT) {
+                return p.getIntValue();
+            }
+            if (t == tools.jackson.core.JsonToken.VALUE_STRING) {
                 String s = p.getText().trim();
                 if ("true".equalsIgnoreCase(s)) {
                     return 1;
