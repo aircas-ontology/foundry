@@ -59,7 +59,9 @@ import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.spring.service.impl.ServiceImpl;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.DeserializationFeature;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.google.common.collect.Lists;
 import lombok.AllArgsConstructor;
 import lombok.Data;
@@ -2325,17 +2327,124 @@ public class OntologySpaceServiceImpl extends ServiceImpl<OntologySpaceMapper, O
         PreconditionUtils.checkArgument(missing.isEmpty(),
                 "选中的行为不存在或未发布：" + String.join("、", missing), HttpStatus.BAD_REQUEST);
         var categoryId = createDefaultActionCategoryRoot(newSpaceId);
+        // 行为树节点按行为 api 引用，先把行为复制完并收集行为 api，再校验并复制行为树
+        var selectedActionApis = new HashSet<String>();
         for (var id : ids) {
-            copyOneAction(byId.get(id), newSpaceId, categoryId,
-                    ontologyMapping, propertyMapping, linkMapping, functionParamMapping);
+            var action = byId.get(id);
+            if (action.getActionKind() != ActionKindEnum.TREE) {
+                copyOneAction(action, newSpaceId, categoryId,
+                        ontologyMapping, propertyMapping, linkMapping, functionParamMapping);
+                selectedActionApis.add(action.getApi());
+            }
         }
+        for (var id : ids) {
+            var action = byId.get(id);
+            if (action.getActionKind() == ActionKindEnum.TREE) {
+                copyOneTree(action, newSpaceId, categoryId,
+                        ontologyMapping, propertyMapping, selectedActionApis);
+            }
+        }
+    }
+
+    /**
+     * 复制行为树：definition 原样保留节点与表达式，只做两件事——校验节点绑定的行为都已选中，
+     * 把黑板里对象属性来源的绑定改到新对象/新属性上。
+     */
+    private void copyOneTree(OntologyAction source, Integer newSpaceId, Integer categoryId,
+                             Map<String, String> ontologyMapping, Map<String, String> propertyMapping,
+                             Set<String> selectedActionApis) {
+        var definition = remapTreeDefinition(source, ontologyMapping, propertyMapping, selectedActionApis);
+        var copy = new OntologyAction();
+        BeanUtils.copyProperties(source, copy);
+        copy.setId(null);
+        copy.setCreateTime(null);
+        copy.setUpdateTime(null);
+        copy.setOntologySpaceId(newSpaceId);
+        copy.setActionCategoryId(categoryId);
+        copy.setOntologyUniqueIdentifier(remapIdentifiers(source.getOntologyUniqueIdentifier(), ontologyMapping,
+                "行为树 " + source.getApi() + " 挂载的对象未被选中："));
+        copy.setPropertyUniqueIdentifier(remapIdentifiers(source.getPropertyUniqueIdentifier(), propertyMapping,
+                "行为树 " + source.getApi() + " 引用的属性未被选中："));
+        copy.setDefinition(definition);
+        actionMapper.insert(copy);
+    }
+
+    private String remapTreeDefinition(OntologyAction tree, Map<String, String> ontologyMapping,
+                                       Map<String, String> propertyMapping, Set<String> selectedActionApis) {
+        PreconditionUtils.checkArgument(StringUtils.isNotBlank(tree.getDefinition()),
+                "行为树定义为空：" + tree.getApi(), HttpStatus.BAD_REQUEST);
+        JsonNode root;
+        try {
+            root = jsonMapper.readTree(tree.getDefinition());
+        } catch (Exception e) {
+            throw new BusinessException("行为树定义无法解析：" + tree.getApi(), HttpStatus.BAD_REQUEST);
+        }
+        PreconditionUtils.checkArgument(root != null && root.isObject(),
+                "行为树定义无法解析：" + tree.getApi(), HttpStatus.BAD_REQUEST);
+
+        var boundApis = new LinkedHashSet<String>();
+        collectTreeActionApis(tree.getApi(), root.path("roots"), boundApis);
+        var absent = boundApis.stream()
+                .filter(api -> !selectedActionApis.contains(api))
+                .sorted()
+                .collect(Collectors.toList());
+        PreconditionUtils.checkArgument(absent.isEmpty(),
+                "行为树 " + tree.getApi() + " 引用的行为未被选中：" + String.join("、", absent), HttpStatus.BAD_REQUEST);
+
+        var blackboard = root.path("blackboard");
+        if (blackboard.isArray()) {
+            for (var item : blackboard) {
+                if (!item.isObject()) {
+                    continue;
+                }
+                var objectId = textOrNull(item.get("bindObjectIdentifier"));
+                var propertyId = textOrNull(item.get("bindPropertyUniqueIdentifier"));
+                if (StringUtils.isBlank(objectId) && StringUtils.isBlank(propertyId)) {
+                    continue;
+                }
+                var objectNode = (ObjectNode) item;
+                if (StringUtils.isNotBlank(objectId)) {
+                    objectNode.put("bindObjectIdentifier", requireMapped(ontologyMapping, objectId,
+                            "行为树 " + tree.getApi() + " 黑板绑定的对象未被选中："));
+                }
+                if (StringUtils.isNotBlank(propertyId)) {
+                    objectNode.put("bindPropertyUniqueIdentifier", requireMapped(propertyMapping, propertyId,
+                            "行为树 " + tree.getApi() + " 黑板绑定的属性未被选中："));
+                }
+            }
+        }
+        try {
+            return jsonMapper.writeValueAsString(root);
+        } catch (Exception e) {
+            throw new BusinessException("行为树定义无法保存：" + tree.getApi(), HttpStatus.BAD_REQUEST);
+        }
+    }
+
+    private void collectTreeActionApis(String treeApi, JsonNode nodes, Set<String> apis) {
+        if (nodes == null || !nodes.isArray()) {
+            return;
+        }
+        for (var node : nodes) {
+            if (!node.isObject()) {
+                continue;
+            }
+            if ("ACTION".equals(textOrNull(node.get("kind")))) {
+                var boundApi = textOrNull(node.path("config").get("actionApi"));
+                PreconditionUtils.checkArgument(StringUtils.isNotBlank(boundApi),
+                        "行为树 " + treeApi + " 存在未绑定行为的行为节点", HttpStatus.BAD_REQUEST);
+                apis.add(boundApi);
+            }
+            collectTreeActionApis(treeApi, node.path("children"), apis);
+        }
+    }
+
+    private String textOrNull(JsonNode node) {
+        return node == null || node.isNull() ? null : node.asText();
     }
 
     private void copyOneAction(OntologyAction source, Integer newSpaceId, Integer categoryId,
                                Map<String, String> ontologyMapping, Map<String, String> propertyMapping,
                                Map<String, String> linkMapping, Map<Long, Long> functionParamMapping) {
-        PreconditionUtils.checkArgument(source.getActionKind() != ActionKindEnum.TREE,
-                "行为树不随主题复制：" + source.getApi(), HttpStatus.BAD_REQUEST);
         if (StringUtils.isNotBlank(source.getFunctionApi())) {
             var copiedFunction = functionMapper.selectCount(new LambdaQueryWrapper<Function>()
                     .eq(Function::getOntologySpaceId, newSpaceId)
