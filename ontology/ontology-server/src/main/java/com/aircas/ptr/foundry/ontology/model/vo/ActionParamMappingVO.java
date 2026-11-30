@@ -50,6 +50,10 @@ public class ActionParamMappingVO {
     @Schema(description = "属性关联对象id", required = true, example = "abcd1234")
     private String ontologyUniqueIdentifier;
 
+    @Schema(description = "绑定对象的显示名称：PROPERTY 为该属性所属对象，OBJECT 为对象来源指定的对象；外部输入等不涉及对象时为空",
+            example = "舰船轨迹")
+    private String ontologyName;
+
     @Schema(description = "参数对应的对象属性ID", required = true, example = "fdsfa-gfdsagf-dfs")
     private String propertyUniqueIdentifier;
 

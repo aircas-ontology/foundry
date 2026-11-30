@@ -4787,9 +4787,22 @@ public class OntologyActionServiceImpl extends ServiceImpl<OntologyActionMapper,
         }
         var link = actionLinkMapper.selectOne(new LambdaQueryWrapper<OntologyActionLink>().eq(OntologyActionLink::getOntologyActionId, action.getId()));
         if (link != null) {
+            // 关系名称和两端对象紧贴关系id一并回显，详情页不传 id 也能直接展示绑定的是哪条关系
+            var linkGroup = linkGroupMapper.selectOne(new LambdaQueryWrapper<OntologyLinkGroup>()
+                    .eq(OntologyLinkGroup::getUniqueIdentifier, link.getOntologyLinkUniqueIdentifier()));
+            var endpointMap = linkGroup == null ? new HashMap<String, OntologyMeta>() : loadOntologyMetaMap(
+                    Lists.newArrayList(linkGroup.getOntologyUniqueIdentifierFrom(), linkGroup.getOntologyUniqueIdentifierTo()));
+            var from = linkGroup == null ? null : endpointMap.get(linkGroup.getOntologyUniqueIdentifierFrom());
+            var to = linkGroup == null ? null : endpointMap.get(linkGroup.getOntologyUniqueIdentifierTo());
             detailVO.setLinkMapping(ActionLinkMappingParam.builder()
                     .ontologyLinkFunctionParamExpression(link.getOntologyLinkParamExpression())
                     .ontologyLinkUniqIdentifier(link.getOntologyLinkUniqueIdentifier())
+                    .ontologyLinkName(linkGroup == null ? null : linkGroup.getName())
+                    .ontologyLinkApiName(linkGroup == null ? null : linkGroup.getApiName())
+                    .ontologyUniqueIdentifierFrom(linkGroup == null ? null : linkGroup.getOntologyUniqueIdentifierFrom())
+                    .ontologyNameFrom(from == null ? null : from.getDisplayName())
+                    .ontologyUniqueIdentifierTo(linkGroup == null ? null : linkGroup.getOntologyUniqueIdentifierTo())
+                    .ontologyNameTo(to == null ? null : to.getDisplayName())
                     .targetStatus(link.getTargetStatus())
                     .visibilityWindows(readTimeWindows(link.getTimeWindows()))
                     .build());
@@ -4835,8 +4848,27 @@ public class OntologyActionServiceImpl extends ServiceImpl<OntologyActionMapper,
             var props = ontologyPropertyService.list(new LambdaQueryWrapper<OntologyProperty>().in(OntologyProperty::getUniqueIdentifier, propUniqIds));
             var propMap = props.stream().collect(Collectors.toMap(v -> v.getUniqueIdentifier(), v -> v));
 
+            // 绑定行要展示“哪个对象的属性”：属性行取属性所属对象，对象来源行取 mapping 上指定的对象
+            var ontologyUids = mappings.stream()
+                    .map(v -> StringUtils.isNotEmpty(v.getOntologyUniqueIdentifier())
+                            ? v.getOntologyUniqueIdentifier()
+                            : (propMap.get(v.getPropertyUniqueIdentifier()) == null ? null
+                                    : propMap.get(v.getPropertyUniqueIdentifier()).getOntologyUniqueIdentifier()))
+                    .filter(StringUtils::isNotEmpty)
+                    .distinct()
+                    .collect(Collectors.toList());
+            var ontologyNames = ontologyUids.isEmpty() ? new HashMap<String, String>()
+                    : ontologyMetaMapper.selectList(new LambdaQueryWrapper<OntologyMeta>()
+                            .select(OntologyMeta::getUniqueIdentifier, OntologyMeta::getDisplayName)
+                            .in(OntologyMeta::getUniqueIdentifier, ontologyUids))
+                    .stream()
+                    .filter(v -> StringUtils.isNotEmpty(v.getDisplayName()))
+                    .collect(Collectors.toMap(OntologyMeta::getUniqueIdentifier, OntologyMeta::getDisplayName, (a, b) -> a));
+
             var mappingVOS = mappings.stream().map(v -> {
                         var prop = propMap.get(v.getPropertyUniqueIdentifier());
+                        var ontologyUid = StringUtils.isNotEmpty(v.getOntologyUniqueIdentifier())
+                                ? v.getOntologyUniqueIdentifier() : (prop == null ? null : prop.getOntologyUniqueIdentifier());
                         return ActionParamMappingVO.builder()
                                 .functionParamExpression(v.getFunctionParamExpression())
                                 .functionParamId(v.getFunctionParamId())
@@ -4853,8 +4885,8 @@ public class OntologyActionServiceImpl extends ServiceImpl<OntologyActionMapper,
                                 .propertyDisplayName(prop == null ? null : prop.getDisplayName())
                                 // 分组名决定按行取参/写回时 dataPrimaryKeys 的键；与执行侧同源实时取，不存快照
                                 .storageGroup(prop == null ? null : prop.getStorageGroup())
-                                .ontologyUniqueIdentifier(StringUtils.isNotEmpty(v.getOntologyUniqueIdentifier())
-                                        ? v.getOntologyUniqueIdentifier() : (prop == null ? null : prop.getOntologyUniqueIdentifier()))
+                                .ontologyUniqueIdentifier(ontologyUid)
+                                .ontologyName(ontologyNames.get(ontologyUid))
                                 .outputMode(v.getOutputMode())
                                 .build();
                     })
@@ -4862,6 +4894,17 @@ public class OntologyActionServiceImpl extends ServiceImpl<OntologyActionMapper,
             detailVO.setMappingIns(mappingVOS);
         }
         return detailVO;
+    }
+
+    /** 按对象id批量取对象，供详情回显名称；查不到的id不出现在结果里，调用侧自行判空 */
+    private Map<String, OntologyMeta> loadOntologyMetaMap(Collection<String> ontologyUniqueIdentifiers) {
+        var ids = ontologyUniqueIdentifiers.stream().filter(StringUtils::isNotEmpty).distinct().collect(Collectors.toList());
+        if (ids.isEmpty()) {
+            return new HashMap<>();
+        }
+        return ontologyMetaMapper.selectList(new LambdaQueryWrapper<OntologyMeta>()
+                        .in(OntologyMeta::getUniqueIdentifier, ids))
+                .stream().collect(Collectors.toMap(OntologyMeta::getUniqueIdentifier, v -> v, (a, b) -> a));
     }
 
     /** fields JSON 按 FunctionParamDTO 结构存储，回显给绑定 UI 的定义树（各层含 description）；解析失败不拖垮详情 */
