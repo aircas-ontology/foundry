@@ -23,6 +23,11 @@ public class OntologySpaceCreateDTO {
     private OntologyCategoryCreateParam ontologyCategory;
 
     /**
+     * 空间下的对象（含属性、关系定义、实例数据）
+     */
+    private List<OntologyCreateDTO> ontologies;
+
+    /**
      * 关系分类树（顶层为根节点"全部"），对象关系据此还原所属分类
      */
     private OntologyLinkCategoryCreateParam linkCategory;
@@ -33,20 +38,18 @@ public class OntologySpaceCreateDTO {
     private List<OntologyLinkDTO> links;
 
     /**
-     * 行为分类树（顶层为根节点"全部"），行为据此还原所属分类
-     */
-    private ActionCategoryCreateParam actionCategory;
-
-    /**
      * 空间级函数（排除容器算子，每个 api 只带最新版本）
      */
     private List<OntologyFunctionDTO> functions;
 
     /**
-     * 空间下的行为与行为树（绑定容器算子的行为不导出）
+     * 行为分类树（顶层为根节点"全部"），行为据此还原所属分类
+     */
+    private ActionCategoryCreateParam actionCategory;
+
+    /**
+     * 空间下的行为与行为树（绑定容器算子的行为不导出），普通行为在前、行为树在后
      */
     private List<OntologyActionExportDTO> actions;
-
-    private List<OntologyCreateDTO> ontologies;
 
 }

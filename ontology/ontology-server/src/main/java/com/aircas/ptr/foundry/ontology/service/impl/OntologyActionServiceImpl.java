@@ -449,10 +449,14 @@ public class OntologyActionServiceImpl extends ServiceImpl<OntologyActionMapper,
         if (tree) {
             publishTreeDefinition(action);
         } else {
-            // 应用行为允许建空壳草稿，但连算子都没绑时执行不了任何东西，发布前必须补齐
-            PreconditionUtils.checkArgument(!(action.getActionKind() == ActionKindEnum.APPLICATION
-                            && StringUtils.isEmpty(action.getFunctionApi())),
-                    "该行为尚未绑定算子，配置不完整，不能发布", HttpStatus.BAD_REQUEST);
+            // 空壳草稿不能发布：应用行为要先绑算子，基础行为要先绑对象、属性或关系
+            if (action.getActionKind() == ActionKindEnum.APPLICATION) {
+                PreconditionUtils.checkArgument(StringUtils.isNotEmpty(action.getFunctionApi()),
+                        "该行为尚未绑定算子，配置不完整，不能发布", HttpStatus.BAD_REQUEST);
+            } else if (action.getActionKind() == ActionKindEnum.BASE) {
+                PreconditionUtils.checkArgument(isBaseActionBound(action),
+                        "该行为尚未绑定对象、属性和关系，配置不完整，不能发布", HttpStatus.BAD_REQUEST);
+            }
             checkBoundFunctionPublished(action);
         }
         action.setStatus(ActionStatusEnum.PUBLISHED.getValue());
@@ -505,6 +509,26 @@ public class OntologyActionServiceImpl extends ServiceImpl<OntologyActionMapper,
         }
     }
 
+    /**
+     * 基础行为是否绑了可执行的定义：属性值看参数绑定行、实例关系看关系边、基础函数看查询配置。
+     * <p>早期行为没有类型/配置列，不在这里拦，避免存量行为撤回后发不回去。</p>
+     */
+    private boolean isBaseActionBound(OntologyAction action) {
+        var subjectType = action.getSubjectType();
+        if (subjectType == null) {
+            return true;
+        }
+        return switch (subjectType) {
+            case PROPERTY_VALUE -> ontologyActionMappingInService.count(new LambdaQueryWrapper<OntologyActionMappingIn>()
+                    .eq(OntologyActionMappingIn::getOntologyActionId, action.getId())) > 0;
+            case LINK -> actionLinkMapper.selectCount(new LambdaQueryWrapper<OntologyActionLink>()
+                    .eq(OntologyActionLink::getOntologyActionId, action.getId())) > 0;
+            case BASIC_FUNCTION -> StringUtils.isNotBlank(action.getBasicFunctionConfig());
+            // 存量基础算子行为不在这里拦
+            case BASIC_OPERATOR -> true;
+        };
+    }
+
     /** 绑算子的行为发布后要按引用执行，算子还停在草稿时执行必失败，所以发布前先看算子发布没有 */
     private void checkBoundFunctionPublished(OntologyAction action) {
         if (StringUtils.isEmpty(action.getFunctionApi())) {
@@ -544,9 +568,15 @@ public class OntologyActionServiceImpl extends ServiceImpl<OntologyActionMapper,
         // 类别、输出方式必须由调用方明确传入：猜错会把行为建成另一种，执行时才暴露很难定位
         PreconditionUtils.checkNotNull(param.getActionKind(), "必须选择行为类别：基础行为/应用行为", HttpStatus.BAD_REQUEST);
         var kind = param.getActionKind();
-        // 只有应用行为可以脱离对象挂在空间上；基础行为都作用在某个对象的实例上，缺对象标识会建出执行不了的记录。
-        // 基础函数例外：它作用的对象写在 basicFunction 配置里（可以一次选多个），顶层对象id 不使用
-        if (kind == ActionKindEnum.BASE
+        // 空壳草稿：基础行为允许先不绑对象、属性和关系（基础函数连查询配置都不填），补齐后才能发布
+        var baseShell = kind == ActionKindEnum.BASE
+                && StringUtils.isBlank(param.getOntologyIdentifier())
+                && CollectionUtils.isEmpty(param.getMappingIns())
+                && (param.getLinkMapping() == null || StringUtils.isEmpty(param.getLinkMapping().getOntologyLinkUniqIdentifier()))
+                && param.getBasicFunction() == null
+                && StringUtils.isEmpty(param.getStorageGroup());
+        // 基础行为（基础函数除外）一旦带了绑定就必须有对象；基础函数作用的对象写在 basicFunction 配置里，顶层对象id 不使用
+        if (!baseShell && kind == ActionKindEnum.BASE
                 && param.getSubjectType() != ActionSubjectTypeEnum.BASIC_FUNCTION) {
             // 原来由参数基类的 @NotBlank 兜底，共用入口后移到 service，提示文案保持一致
             PreconditionUtils.checkArgument(StringUtils.isNotBlank(param.getOntologyIdentifier()),
@@ -595,15 +625,17 @@ public class OntologyActionServiceImpl extends ServiceImpl<OntologyActionMapper,
             if (subjectType == null) {
                 throw new BusinessException("基础行为必须选择行为类型", HttpStatus.BAD_REQUEST);
             }
-            if (subjectType == ActionSubjectTypeEnum.PROPERTY_VALUE) {
+            if (subjectType == ActionSubjectTypeEnum.BASIC_OPERATOR) {
+                // 基础算子已下线：不删代码也不动基础查询算子，存量行为照常回显和执行，只是不再接受新的创建和编辑
+                throw new BusinessException("基础算子行为已停止创建和编辑，请改用基础函数行为", HttpStatus.BAD_REQUEST);
+            } else if (baseShell) {
+                // 空壳草稿：不绑对象、属性、关系，编辑时再补齐；发布前会被拦下
+            } else if (subjectType == ActionSubjectTypeEnum.PROPERTY_VALUE) {
                 checkPropertyValueAction(param, definition);
             } else if (subjectType == ActionSubjectTypeEnum.LINK) {
                 checkLinkAction(param, definition);
             } else if (subjectType == ActionSubjectTypeEnum.BASIC_FUNCTION) {
                 checkBasicFunctionAction(param, definition, spaceId);
-            } else if (subjectType == ActionSubjectTypeEnum.BASIC_OPERATOR) {
-                // 基础算子已下线：不删代码也不动基础查询算子，存量行为照常回显和执行，只是不再接受新的创建和编辑
-                throw new BusinessException("基础算子行为已停止创建和编辑，请改用基础函数行为", HttpStatus.BAD_REQUEST);
             } else {
                 throw new BusinessException("不支持的基础行为类型：" + subjectType.name(), HttpStatus.BAD_REQUEST);
             }
@@ -1489,8 +1521,11 @@ public class OntologyActionServiceImpl extends ServiceImpl<OntologyActionMapper,
                 && bound.getSubjectType() == ActionSubjectTypeEnum.BASIC_FUNCTION;
     }
 
-    /** 行为落库的基础函数配置；坏了或没有就按配置不可用报错，不列半套出参 */
+    /** 行为落库的基础函数配置；空壳草稿还没配置时返回 null，配置坏了仍然报错，不列半套出参 */
     private ActionBasicFunctionConfig basicFunctionConfigOf(OntologyAction bound) {
+        if (StringUtils.isBlank(bound.getBasicFunctionConfig())) {
+            return null;
+        }
         return basicFunctionActionExecutor.parse(bound.getBasicFunctionConfig(), bound.getApi());
     }
 
@@ -1506,6 +1541,9 @@ public class OntologyActionServiceImpl extends ServiceImpl<OntologyActionMapper,
             return List.of();
         }
         var config = basicFunctionConfigOf(bound);
+        if (config == null) {
+            return List.of();
+        }
         var objectIdentifiers = new LinkedHashSet<>(basicFunctionActionExecutor.configOntologyIdentifiers(config));
         var writeBackTarget = basicFunctionActionExecutor.writeBackTargetIdentifier(config);
         if (StringUtils.isNotBlank(writeBackTarget)) {
@@ -1855,8 +1893,12 @@ public class OntologyActionServiceImpl extends ServiceImpl<OntologyActionMapper,
     private List<TreeOutputTargetVO> treeOutputTargets(OntologyAction bound) {
         var targets = new ArrayList<TreeOutputTargetVO>();
         if (isBasicFunctionAction(bound)) {
+            var config = basicFunctionConfigOf(bound);
+            if (config == null) {
+                return targets;
+            }
             // 基础函数的出参一律是「随结果返回」：配了结果回写也是执行侧直接落库，黑板那一层不回读落库结果，所以不给数据位置
-            return basicFunctionOutputRows(basicFunctionConfigOf(bound)).stream()
+            return basicFunctionOutputRows(config).stream()
                     .map(row -> TreeOutputTargetVO.builder()
                             .mode(TreeOutputTargetModeEnum.RESULT_ONLY)
                             .parameterName(row.parameterName())
@@ -4268,6 +4310,8 @@ public class OntologyActionServiceImpl extends ServiceImpl<OntologyActionMapper,
         PreconditionUtils.checkArgument(param.getLinkMapping() == null
                         || StringUtils.isEmpty(param.getLinkMapping().getOntologyLinkUniqIdentifier()),
                 "属性值行为不需要关联关系", HttpStatus.BAD_REQUEST);
+        PreconditionUtils.checkArgument(StringUtils.isNotBlank(param.getOntologyIdentifier()),
+                "属性值行为必须选择对象", HttpStatus.BAD_REQUEST);
         PreconditionUtils.checkNotNull(param.getOperation(), "属性值行为必须选择基础操作", HttpStatus.BAD_REQUEST);
         PreconditionUtils.checkArgument(StringUtils.isNotEmpty(param.getStorageGroup()), "属性值行为必须选择存储分组", HttpStatus.BAD_REQUEST);
         // main 分组只支持修改，不支持新增和删除（新增/删除走实体接口）
@@ -4868,7 +4912,9 @@ public class OntologyActionServiceImpl extends ServiceImpl<OntologyActionMapper,
                 .updateTime(action.getUpdateTime())
                 .build();
         // 基础函数行为的查询配置原样回显，前端据此重画对象、字段和条件；名称紧贴各自的 id 一并返回，供直接展示
-        if (action.getSubjectType() == ActionSubjectTypeEnum.BASIC_FUNCTION) {
+        // 空壳草稿还没有配置，不能在这里报错，否则编辑页打不开
+        if (action.getSubjectType() == ActionSubjectTypeEnum.BASIC_FUNCTION
+                && StringUtils.isNotBlank(action.getBasicFunctionConfig())) {
             var basicFunction = basicFunctionActionExecutor.parse(action.getBasicFunctionConfig(), action.getApi());
             basicFunction.setOntologyNames(basicFunctionActionExecutor.queryOntologyDisplayNames(basicFunction));
             if (basicFunctionActionExecutor.hasWriteBack(basicFunction)) {
@@ -5997,6 +6043,8 @@ public class OntologyActionServiceImpl extends ServiceImpl<OntologyActionMapper,
         PreconditionUtils.checkNotNull(ontologyIdentifier,
                 "无法确定属性值行为作用的对象，请在绑定行或执行请求里指定对象：" + action.getApi(), HttpStatus.BAD_REQUEST);
         var storageGroup = action.getStorageGroup();
+        // 空壳草稿还没选存储分组，执行时给明确提示，别让后面的等值比较空指针
+        PreconditionUtils.checkNotNull(storageGroup, "属性值行为没有选择存储分组，无法执行：" + action.getApi(), HttpStatus.BAD_REQUEST);
         var operation = action.getActionOperation();
         var entityPrimaryKey = param.getEntityPrimaryKey();
 

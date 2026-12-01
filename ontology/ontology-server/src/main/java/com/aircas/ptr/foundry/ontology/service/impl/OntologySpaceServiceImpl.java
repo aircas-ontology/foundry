@@ -1959,7 +1959,8 @@ public class OntologySpaceServiceImpl extends ServiceImpl<OntologySpaceMapper, O
      */
     private List<OntologyFunctionDTO> exportFunctions(Integer spaceId) {
         var functions = functionMapper.selectList(new LambdaQueryWrapper<Function>()
-                .eq(Function::getOntologySpaceId, spaceId));
+                .eq(Function::getOntologySpaceId, spaceId)
+                .orderByAsc(Function::getId));
         Map<String, Function> latestByApi = new LinkedHashMap<>();
         for (var function : functions) {
             if (function.getType() == FunctionTypeEnum.CONTAINER) {
@@ -2070,27 +2071,56 @@ public class OntologySpaceServiceImpl extends ServiceImpl<OntologySpaceMapper, O
                 .filter(link -> link.getName() != null)
                 .collect(Collectors.toMap(OntologyLinkGroup::getUniqueIdentifier, OntologyLinkGroup::getName, (a, b) -> a));
 
+        // 导出顺序：普通行为在前，行为树在后，两类各自按 id 先后
         var result = Lists.<OntologyActionExportDTO>newArrayList();
         for (var action : candidates) {
-            if (action.getActionKind() == ActionKindEnum.TREE && StringUtils.isNotBlank(action.getDefinition())) {
-                var boundApis = new LinkedHashSet<String>();
-                try {
-                    collectTreeActionApis(action.getApi(), jsonMapper.readTree(action.getDefinition()).path("roots"), boundApis);
-                } catch (Exception e) {
-                    log.warn("行为树 {} 不导出：定义无法解析", action.getApi(), e);
-                    continue;
-                }
-                var missing = boundApis.stream().filter(api -> !exportedApis.contains(api))
-                        .collect(Collectors.toList());
-                if (!missing.isEmpty()) {
-                    log.warn("行为树 {} 不导出：引用的行为未导出（{}）", action.getApi(), String.join("、", missing));
-                    continue;
-                }
+            if (action.getActionKind() == ActionKindEnum.TREE) {
+                continue;
             }
             result.add(buildActionExport(action, categoryPathById, uidToDisplayName,
                     linkApiByUid, linkNameByUid, propertyPathByUid, propertyRefByUid));
         }
+        for (var action : candidates) {
+            if (action.getActionKind() != ActionKindEnum.TREE) {
+                continue;
+            }
+            var treeExport = buildTreeExport(action, exportedApis, categoryPathById, uidToDisplayName,
+                    linkApiByUid, linkNameByUid, propertyPathByUid, propertyRefByUid);
+            if (treeExport != null) {
+                result.add(treeExport);
+            }
+        }
         return result;
+    }
+
+    /**
+     * 行为树导出前校验其引用的行为都在导出范围内，缺任何一条就整棵不导出。
+     */
+    private OntologyActionExportDTO buildTreeExport(OntologyAction action,
+                                                    Set<String> exportedApis,
+                                                    Map<Integer, String> categoryPathById,
+                                                    Map<String, String> uidToDisplayName,
+                                                    Map<String, String> linkApiByUid,
+                                                    Map<String, String> linkNameByUid,
+                                                    Map<String, String> propertyPathByUid,
+                                                    Map<String, OntologyActionExportDTO.PropertyRef> propertyRefByUid) {
+        if (StringUtils.isNotBlank(action.getDefinition())) {
+            var boundApis = new LinkedHashSet<String>();
+            try {
+                collectTreeActionApis(action.getApi(), jsonMapper.readTree(action.getDefinition()).path("roots"), boundApis);
+            } catch (Exception e) {
+                log.warn("行为树 {} 不导出：定义无法解析", action.getApi(), e);
+                return null;
+            }
+            var missing = boundApis.stream().filter(api -> !exportedApis.contains(api))
+                    .collect(Collectors.toList());
+            if (!missing.isEmpty()) {
+                log.warn("行为树 {} 不导出：引用的行为未导出（{}）", action.getApi(), String.join("、", missing));
+                return null;
+            }
+        }
+        return buildActionExport(action, categoryPathById, uidToDisplayName,
+                linkApiByUid, linkNameByUid, propertyPathByUid, propertyRefByUid);
     }
 
     private OntologyActionExportDTO buildActionExport(OntologyAction action,
