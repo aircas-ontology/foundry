@@ -683,7 +683,9 @@ public class OntologyPropertyServiceImpl extends ServiceImpl<OntologyPropertyMap
                 .collect(Collectors.groupingBy(
                         p -> p.getPropertyCategoryId() != null ? p.getPropertyCategoryId() : rootCategoryId,
                         Collectors.mapping(DataConverter::convertToPropertyInfoVO, Collectors.toList())));
-        return buildCategoryVO(roots.get(0), categoryMap, propMap);
+        // 属性上的 metadata 值只是键值，编辑器要用对象级 schema 树才知道能填哪些键、类型与候选值
+        return buildCategoryVO(roots.get(0), categoryMap, propMap)
+                .setMetadataSchema(getMetadataSchemaTree(ontologyUniqueIdentifier));
     }
 
     @Override

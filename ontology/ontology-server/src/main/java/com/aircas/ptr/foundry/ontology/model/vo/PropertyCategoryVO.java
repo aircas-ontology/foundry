@@ -31,4 +31,7 @@ public class PropertyCategoryVO {
     @Schema(name = "children", description = "子分类")
     private List<PropertyCategoryVO> children;
 
+    @Schema(name = "metadataSchema", description = "对象的属性元数据 schema 树，只在根节点返回")
+    private PropertyMetadataSchemaVO metadataSchema;
+
 }
