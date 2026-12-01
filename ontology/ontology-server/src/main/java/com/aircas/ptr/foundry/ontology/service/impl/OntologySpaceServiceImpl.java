@@ -3156,8 +3156,14 @@ public class OntologySpaceServiceImpl extends ServiceImpl<OntologySpaceMapper, O
             var selectedPropIds = ontologySelection.getSelectedProperties().stream()
                     .map(OntologySubspaceCreateParam.PropertySelection::getSourcePropertyUniqueIdentifier)
                     .collect(Collectors.toList());
-            PreconditionUtils.checkArgument(sourcePropMap.keySet().containsAll(selectedPropIds),
-                    "选中的属性不存在：" + selectedPropIds, HttpStatus.BAD_REQUEST);
+            var absentPropIds = selectedPropIds.stream()
+                    .filter(id -> !sourcePropMap.containsKey(id))
+                    .collect(Collectors.toList());
+            if (!absentPropIds.isEmpty()) {
+                throw new BusinessException("选中的属性不存在：" + absentPropIds.stream()
+                        .map(id -> propertyName(param.getParentSpaceId(), id))
+                        .collect(Collectors.joining("、")), HttpStatus.BAD_REQUEST);
+            }
 
             var newPropRoot = getPropertyCategoryRoot(newOntologyId);
             Map<Integer, Integer> propCatMap = copyPropertyCategoryTree(sourceMeta.getUniqueIdentifier(), newOntologyId);
@@ -3211,8 +3217,10 @@ public class OntologySpaceServiceImpl extends ServiceImpl<OntologySpaceMapper, O
                 var sourceLink = sourceLinkMap.get(linkSelection.getSourceLinkUniqueIdentifier());
                 var newFromId = ontologyMapping.get(sourceLink.getOntologyUniqueIdentifierFrom());
                 var newToId = ontologyMapping.get(sourceLink.getOntologyUniqueIdentifierTo());
-                PreconditionUtils.checkArgument(StringUtils.isNotBlank(newFromId) && StringUtils.isNotBlank(newToId),
-                        "关系两端对象未被选中：" + sourceLink.getUniqueIdentifier(), HttpStatus.BAD_REQUEST);
+                if (StringUtils.isBlank(newFromId) || StringUtils.isBlank(newToId)) {
+                    throw new BusinessException("关系两端对象未被选中："
+                            + linkName(param.getParentSpaceId(), sourceLink.getUniqueIdentifier()), HttpStatus.BAD_REQUEST);
+                }
 
                 var targetLinkCat = resolveCategory(linkCatMap, sourceLink.getCategoryId(), newLinkCatRoot);
                 var newLinkId = createLinkInSubspace(spaceId, sourceLink, newFromId, newToId, linkSelection,
@@ -3321,16 +3329,19 @@ public class OntologySpaceServiceImpl extends ServiceImpl<OntologySpaceMapper, O
                 byId.putIfAbsent(action.getId(), action);
             }
         }
-        var missing = ids.stream().filter(id -> !byId.containsKey(id)).map(String::valueOf).collect(Collectors.toList());
-        PreconditionUtils.checkArgument(missing.isEmpty(),
-                "选中的行为不存在或未发布：" + String.join("、", missing), HttpStatus.BAD_REQUEST);
+        var missing = ids.stream().filter(id -> !byId.containsKey(id)).collect(Collectors.toList());
+        if (!missing.isEmpty()) {
+            throw new BusinessException("选中的行为不存在或未发布：" + missing.stream()
+                    .map(id -> actionApi(parentSpaceId, id))
+                    .collect(Collectors.joining("、")), HttpStatus.BAD_REQUEST);
+        }
         var categoryId = createDefaultActionCategoryRoot(newSpaceId);
         // 行为树节点按行为 api 引用，先把行为复制完并收集行为 api，再校验并复制行为树
         var selectedActionApis = new HashSet<String>();
         for (var id : ids) {
             var action = byId.get(id);
             if (action.getActionKind() != ActionKindEnum.TREE) {
-                copyOneAction(action, newSpaceId, categoryId,
+                copyOneAction(action, parentSpaceId, newSpaceId, categoryId,
                         ontologyMapping, propertyMapping, linkMapping, functionParamMapping);
                 selectedActionApis.add(action.getApi());
             }
@@ -3338,7 +3349,7 @@ public class OntologySpaceServiceImpl extends ServiceImpl<OntologySpaceMapper, O
         for (var id : ids) {
             var action = byId.get(id);
             if (action.getActionKind() == ActionKindEnum.TREE) {
-                copyOneTree(action, newSpaceId, categoryId,
+                copyOneTree(action, parentSpaceId, newSpaceId, categoryId,
                         ontologyMapping, propertyMapping, selectedActionApis);
             }
         }
@@ -3348,10 +3359,10 @@ public class OntologySpaceServiceImpl extends ServiceImpl<OntologySpaceMapper, O
      * 复制行为树：definition 原样保留节点与表达式，只做两件事——校验节点绑定的行为都已选中，
      * 把黑板里对象属性来源的绑定改到新对象/新属性上。
      */
-    private void copyOneTree(OntologyAction source, Integer newSpaceId, Integer categoryId,
+    private void copyOneTree(OntologyAction source, Integer parentSpaceId, Integer newSpaceId, Integer categoryId,
                              Map<String, String> ontologyMapping, Map<String, String> propertyMapping,
                              Set<String> selectedActionApis) {
-        var definition = remapTreeDefinition(source, ontologyMapping, propertyMapping, selectedActionApis);
+        var definition = remapTreeDefinition(source, parentSpaceId, ontologyMapping, propertyMapping, selectedActionApis);
         var copy = new OntologyAction();
         BeanUtils.copyProperties(source, copy);
         copy.setId(null);
@@ -3360,14 +3371,14 @@ public class OntologySpaceServiceImpl extends ServiceImpl<OntologySpaceMapper, O
         copy.setOntologySpaceId(newSpaceId);
         copy.setActionCategoryId(categoryId);
         copy.setOntologyUniqueIdentifier(remapIdentifiers(source.getOntologyUniqueIdentifier(), ontologyMapping,
-                "行为树 " + source.getApi() + " 挂载的对象未被选中："));
+                "行为树 " + source.getApi() + " 挂载的对象未被选中：", id -> ontologyName(parentSpaceId, id)));
         copy.setPropertyUniqueIdentifier(remapIdentifiers(source.getPropertyUniqueIdentifier(), propertyMapping,
-                "行为树 " + source.getApi() + " 引用的属性未被选中："));
+                "行为树 " + source.getApi() + " 引用的属性未被选中：", id -> propertyName(parentSpaceId, id)));
         copy.setDefinition(definition);
         actionMapper.insert(copy);
     }
 
-    private String remapTreeDefinition(OntologyAction tree, Map<String, String> ontologyMapping,
+    private String remapTreeDefinition(OntologyAction tree, Integer parentSpaceId, Map<String, String> ontologyMapping,
                                        Map<String, String> propertyMapping, Set<String> selectedActionApis) {
         PreconditionUtils.checkArgument(StringUtils.isNotBlank(tree.getDefinition()),
                 "行为树定义为空：" + tree.getApi(), HttpStatus.BAD_REQUEST);
@@ -3403,11 +3414,11 @@ public class OntologySpaceServiceImpl extends ServiceImpl<OntologySpaceMapper, O
                 var objectNode = (ObjectNode) item;
                 if (StringUtils.isNotBlank(objectId)) {
                     objectNode.put("bindObjectIdentifier", requireMapped(ontologyMapping, objectId,
-                            "行为树 " + tree.getApi() + " 黑板绑定的对象未被选中："));
+                            "行为树 " + tree.getApi() + " 黑板绑定的对象未被选中：", id -> ontologyName(parentSpaceId, id)));
                 }
                 if (StringUtils.isNotBlank(propertyId)) {
                     objectNode.put("bindPropertyUniqueIdentifier", requireMapped(propertyMapping, propertyId,
-                            "行为树 " + tree.getApi() + " 黑板绑定的属性未被选中："));
+                            "行为树 " + tree.getApi() + " 黑板绑定的属性未被选中：", id -> propertyName(parentSpaceId, id)));
                 }
             }
         }
@@ -3440,7 +3451,7 @@ public class OntologySpaceServiceImpl extends ServiceImpl<OntologySpaceMapper, O
         return node == null || node.isNull() ? null : node.asText();
     }
 
-    private void copyOneAction(OntologyAction source, Integer newSpaceId, Integer categoryId,
+    private void copyOneAction(OntologyAction source, Integer parentSpaceId, Integer newSpaceId, Integer categoryId,
                                Map<String, String> ontologyMapping, Map<String, String> propertyMapping,
                                Map<String, String> linkMapping, Map<Long, Long> functionParamMapping) {
         if (StringUtils.isNotBlank(source.getFunctionApi())) {
@@ -3458,10 +3469,10 @@ public class OntologySpaceServiceImpl extends ServiceImpl<OntologySpaceMapper, O
         copy.setOntologySpaceId(newSpaceId);
         copy.setActionCategoryId(categoryId);
         copy.setOntologyUniqueIdentifier(remapIdentifiers(source.getOntologyUniqueIdentifier(), ontologyMapping,
-                "行为 " + source.getApi() + " 挂载的对象未被选中："));
+                "行为 " + source.getApi() + " 挂载的对象未被选中：", id -> ontologyName(parentSpaceId, id)));
         // 属性引用也随绑定改到本节点的属性上，否则删源空间属性会被新主题的行为误拦
         copy.setPropertyUniqueIdentifier(remapIdentifiers(source.getPropertyUniqueIdentifier(), propertyMapping,
-                "行为 " + source.getApi() + " 引用的属性未被选中："));
+                "行为 " + source.getApi() + " 引用的属性未被选中：", id -> propertyName(parentSpaceId, id)));
         actionMapper.insert(copy);
 
         var mappings = actionMappingInMapper.selectList(new LambdaQueryWrapper<OntologyActionMappingIn>()
@@ -3476,21 +3487,24 @@ public class OntologySpaceServiceImpl extends ServiceImpl<OntologySpaceMapper, O
             if (StringUtils.isNotBlank(mapping.getPropertyUniqueIdentifier())) {
                 mappingCopy.setPropertyUniqueIdentifier(requireMapped(propertyMapping,
                         mapping.getPropertyUniqueIdentifier(),
-                        "行为 " + source.getApi() + " 引用的属性未被选中："));
+                        "行为 " + source.getApi() + " 引用的属性未被选中：", id -> propertyName(parentSpaceId, id)));
             }
             if (StringUtils.isNotBlank(mapping.getOntologyUniqueIdentifier())) {
                 mappingCopy.setOntologyUniqueIdentifier(requireMapped(ontologyMapping,
                         mapping.getOntologyUniqueIdentifier(),
-                        "行为 " + source.getApi() + " 引用的对象未被选中："));
+                        "行为 " + source.getApi() + " 引用的对象未被选中：", id -> ontologyName(parentSpaceId, id)));
             }
             if (mapping.getFunctionParamId() != null) {
                 var newParamId = functionParamMapping.get(mapping.getFunctionParamId());
-                PreconditionUtils.checkArgument(newParamId != null,
-                        "行为 " + source.getApi() + " 的函数参数无法对应到已选函数", HttpStatus.BAD_REQUEST);
+                if (newParamId == null) {
+                    throw new BusinessException("行为 " + source.getApi() + " 的函数参数无法对应到已选函数："
+                            + functionParamName(mapping.getFunctionParamId()), HttpStatus.BAD_REQUEST);
+                }
                 mappingCopy.setFunctionParamId(newParamId);
             }
             if (mapping.getSourceType() == ActionParamSourceEnum.LIST) {
-                mappingCopy.setSourceConfig(remapListSourceConfig(mapping.getSourceConfig(), propertyMapping, source.getApi()));
+                mappingCopy.setSourceConfig(remapListSourceConfig(mapping.getSourceConfig(), propertyMapping,
+                        parentSpaceId, source.getApi()));
             }
             actionMappingInMapper.insert(mappingCopy);
         }
@@ -3506,12 +3520,20 @@ public class OntologySpaceServiceImpl extends ServiceImpl<OntologySpaceMapper, O
             linkCopy.setOntologyActionId(copy.getId());
             linkCopy.setOntologyLinkUniqueIdentifier(requireMapped(linkMapping,
                     link.getOntologyLinkUniqueIdentifier(),
-                    "行为 " + source.getApi() + " 关联的关系未被选中："));
+                    "行为 " + source.getApi() + " 关联的关系未被选中：", id -> linkName(parentSpaceId, id)));
             actionLinkMapper.insert(linkCopy);
         }
     }
 
     private List<String> remapIdentifiers(List<String> sourceIds, Map<String, String> mapping, String missingMessage) {
+        return remapIdentifiers(sourceIds, mapping, missingMessage, UnaryOperator.identity());
+    }
+
+    /**
+     * 与上一个方法相同，但缺失项的报错里用 labeller 给出可读名称，不把唯一标识甩给用户。
+     */
+    private List<String> remapIdentifiers(List<String> sourceIds, Map<String, String> mapping,
+                                          String missingMessage, UnaryOperator<String> labeller) {
         if (CollectionUtils.isEmpty(sourceIds)) {
             return new ArrayList<>();
         }
@@ -3520,18 +3542,101 @@ public class OntologySpaceServiceImpl extends ServiceImpl<OntologySpaceMapper, O
             if (StringUtils.isBlank(id)) {
                 continue;
             }
-            remapped.add(requireMapped(mapping, id, missingMessage));
+            remapped.add(requireMapped(mapping, id, missingMessage, labeller));
         }
         return remapped;
     }
 
     private String requireMapped(Map<String, String> mapping, String sourceId, String missingMessage) {
+        return requireMapped(mapping, sourceId, missingMessage, UnaryOperator.identity());
+    }
+
+    private String requireMapped(Map<String, String> mapping, String sourceId, String missingMessage,
+                                 UnaryOperator<String> labeller) {
         var target = mapping.get(sourceId);
-        PreconditionUtils.checkArgument(target != null, missingMessage + sourceId, HttpStatus.BAD_REQUEST);
+        if (target == null) {
+            throw new BusinessException(missingMessage + labeller.apply(sourceId), HttpStatus.BAD_REQUEST);
+        }
         return target;
     }
 
-    private String remapListSourceConfig(String sourceConfig, Map<String, String> propertyMapping, String actionApi) {
+    private String ontologyName(Integer parentSpaceId, String uniqueIdentifier) {
+        var metas = metaMapper.selectList(new LambdaQueryWrapper<OntologyMeta>()
+                .eq(OntologyMeta::getOntologySpaceId, parentSpaceId)
+                .eq(OntologyMeta::getUniqueIdentifier, uniqueIdentifier));
+        return metas.stream()
+                .map(OntologyMeta::getDisplayName)
+                .filter(StringUtils::isNotBlank)
+                .findFirst()
+                .orElse(uniqueIdentifier);
+    }
+
+    /**
+     * 属性名在不同对象间可重复，报错里带上所属对象名称，形如「导弹.经度」。
+     */
+    private String propertyName(Integer parentSpaceId, String uniqueIdentifier) {
+        var properties = propertyMapper.selectList(new LambdaQueryWrapper<OntologyProperty>()
+                .eq(OntologyProperty::getUniqueIdentifier, uniqueIdentifier));
+        return properties.stream()
+                .map(property -> {
+                    var name = StringUtils.isNotBlank(property.getDisplayName())
+                            ? property.getDisplayName() : property.getApiName();
+                    if (StringUtils.isBlank(name)) {
+                        return null;
+                    }
+                    var ontologyName = ontologyName(parentSpaceId, property.getOntologyUniqueIdentifier());
+                    return StringUtils.equals(ontologyName, property.getOntologyUniqueIdentifier())
+                            ? name : ontologyName + "." + name;
+                })
+                .filter(Objects::nonNull)
+                .findFirst()
+                .orElse(uniqueIdentifier);
+    }
+
+    private String linkName(Integer parentSpaceId, String uniqueIdentifier) {
+        var links = linkMapper.selectList(new LambdaQueryWrapper<OntologyLinkGroup>()
+                .eq(OntologyLinkGroup::getOntologySpaceId, parentSpaceId)
+                .eq(OntologyLinkGroup::getUniqueIdentifier, uniqueIdentifier));
+        return links.stream()
+                .map(OntologyLinkGroup::getName)
+                .filter(StringUtils::isNotBlank)
+                .findFirst()
+                .orElse(uniqueIdentifier);
+    }
+
+    /**
+     * 草稿或本空间内的行为按 api 报出，彻底查不到的才退回 id。
+     */
+    private String actionApi(Integer parentSpaceId, Long actionId) {
+        var actions = actionMapper.selectList(new LambdaQueryWrapper<OntologyAction>()
+                .eq(OntologyAction::getOntologySpaceId, parentSpaceId)
+                .eq(OntologyAction::getId, actionId));
+        return actions.stream()
+                .map(OntologyAction::getApi)
+                .filter(StringUtils::isNotBlank)
+                .findFirst()
+                .orElse(String.valueOf(actionId));
+    }
+
+    /**
+     * 函数参数名形如「函数api.参数名」，便于定位要补选的函数。
+     */
+    private String functionParamName(Long paramId) {
+        var param = functionParamMapper.selectById(paramId);
+        if (param == null) {
+            return String.valueOf(paramId);
+        }
+        var function = param.getFunctionId() == null ? null : functionMapper.selectById(param.getFunctionId());
+        var paramName = StringUtils.isNotBlank(param.getParamName()) ? param.getParamName() : param.getTypeReferenceName();
+        var functionApi = function == null ? null : function.getApi();
+        if (StringUtils.isBlank(functionApi)) {
+            return StringUtils.isBlank(paramName) ? String.valueOf(paramId) : paramName;
+        }
+        return StringUtils.isBlank(paramName) ? functionApi : functionApi + "." + paramName;
+    }
+
+    private String remapListSourceConfig(String sourceConfig, Map<String, String> propertyMapping,
+                                         Integer parentSpaceId, String actionApi) {
         if (StringUtils.isBlank(sourceConfig)) {
             return sourceConfig;
         }
@@ -3544,7 +3649,8 @@ public class OntologySpaceServiceImpl extends ServiceImpl<OntologySpaceMapper, O
         }
         var remapped = new ArrayList<String>();
         for (var id : ids) {
-            remapped.add(requireMapped(propertyMapping, id, "行为 " + actionApi + " 引用的属性未被选中："));
+            remapped.add(requireMapped(propertyMapping, id, "行为 " + actionApi + " 引用的属性未被选中：",
+                    propertyId -> propertyName(parentSpaceId, propertyId)));
         }
         try {
             return jsonMapper.writeValueAsString(remapped);
