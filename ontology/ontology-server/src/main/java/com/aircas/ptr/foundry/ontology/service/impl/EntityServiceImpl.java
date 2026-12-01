@@ -1421,6 +1421,17 @@ public class EntityServiceImpl implements EntityService {
                                           Integer pageNum,
                                           Integer pageSize,
                                           Boolean needFilterVisibility) {
+        return getEntities(ontologyUniqueIdentifier, propertyName, propertyValue, null, pageNum, pageSize, needFilterVisibility);
+    }
+
+    @Override
+    public Page<EntityInfoVO> getEntities(String ontologyUniqueIdentifier,
+                                          String propertyName,
+                                          Object propertyValue,
+                                          String keyword,
+                                          Integer pageNum,
+                                          Integer pageSize,
+                                          Boolean needFilterVisibility) {
         var ontologyMeta = metaMapper.selectOne(new LambdaQueryWrapper<OntologyMeta>().eq(OntologyMeta::getUniqueIdentifier, ontologyUniqueIdentifier));
         Page<EntityInfoVO> result = new Page<EntityInfoVO>().setSize(pageSize).setCurrent(pageNum);
         var props = propertyMapper.selectList(new LambdaQueryWrapper<OntologyProperty>().eq(OntologyProperty::getOntologyUniqueIdentifier, ontologyUniqueIdentifier));
@@ -1445,12 +1456,19 @@ public class EntityServiceImpl implements EntityService {
         var titleKey = primaryPropMap.values().stream().filter(v -> v.getIsTitleKey() == 1).findFirst();
 
         String columnName = null;
-        if (StringUtils.isNotEmpty(propertyName) && propertyValue != null) {
+        Object filterValue = null;
+        String filterOp = null;
+        if (StringUtils.isNotBlank(keyword)) {
+            // 关键字按名称键模糊匹配，对象没有名称键时回退主键列
+            var keywordProp = titleKey.orElse(primaryProperty);
+            columnName = keywordProp.getDatasourceColumnName();
+            filterValue = keyword.trim();
+            filterOp = "LIKE";
+        } else if (StringUtils.isNotEmpty(propertyName) && propertyValue != null) {
             var property = props.stream().filter(v -> v.getDisplayName().equals(propertyName)).findFirst();
             PreconditionUtils.checkArgument(property.isPresent() && StringUtils.isNotEmpty(property.get().getDatasourceColumnName()), "属性名称不存在或没有关联数据源：" + propertyName, HttpStatus.BAD_REQUEST);
             columnName = property.get().getDatasourceColumnName();
-            var propertyType = property.get().getPropertyType();
-            propertyValue = OntologyDataTypeEnum.convert(propertyType, propertyValue);
+            filterValue = OntologyDataTypeEnum.convert(property.get().getPropertyType(), propertyValue);
         }
         //分页查询实体数据
         var hasDeletedField = tableMetadataMapper.isColumnExist(schemaName, primaryDatasource, "is_deleted");
@@ -1459,12 +1477,13 @@ public class EntityServiceImpl implements EntityService {
                 primaryDatasource,
                 primaryPropMap.values().stream().map(v -> v.getDatasourceColumnName()).collect(Collectors.toList()),
                 columnName,
-                propertyValue,
+                filterValue,
                 pageSize,
                 (pageNum - 1) * pageSize,
-                hasDeletedField
+                hasDeletedField,
+                filterOp
         );
-        var total = objectMapper.queryCount(schemaName, primaryDatasource, columnName, propertyValue, hasDeletedField);
+        var total = objectMapper.queryCount(schemaName, primaryDatasource, columnName, filterValue, hasDeletedField, filterOp);
 
         var entityRecords = records.stream().map(r -> {
             var entityPK = r.entrySet().stream()

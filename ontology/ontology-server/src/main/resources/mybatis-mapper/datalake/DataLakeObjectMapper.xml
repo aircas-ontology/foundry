@@ -75,7 +75,14 @@
         FROM "${schemaName}"."${tableName}"
         <where>
             <if test="filterColumnName != null and filterColumnName != ''">
-                "${filterColumnName}" = #{filterColumnValue}
+                <choose>
+                    <when test="filterOp != null and filterOp == 'LIKE'">
+                        CAST("${filterColumnName}" AS TEXT) ILIKE CONCAT('%', #{filterColumnValue}, '%')
+                    </when>
+                    <otherwise>
+                        "${filterColumnName}" = #{filterColumnValue}
+                    </otherwise>
+                </choose>
             </if>
             <if test="hasDeletedField">
                 AND "is_deleted" = 0
@@ -122,7 +129,14 @@
         FROM "${schemaName}"."${tableName}"
         <where>
             <if test="filterColumnName != null and filterColumnName != ''">
-                "${filterColumnName}" = #{filterColumnValue}
+                <choose>
+                    <when test="filterOp != null and filterOp == 'LIKE'">
+                        CAST("${filterColumnName}" AS TEXT) ILIKE CONCAT('%', #{filterColumnValue}, '%')
+                    </when>
+                    <otherwise>
+                        "${filterColumnName}" = #{filterColumnValue}
+                    </otherwise>
+                </choose>
             </if>
             <if test="hasDeletedField">
                 AND "is_deleted" = 0

@@ -61,8 +61,9 @@ public interface DataLakeObjectMapper extends BaseMapper<Object> {
                                                 @Param("filterColumnValue") Object filterColumnValue,
                                                 @Param("limit") Integer limit,
                                                 @Param("offset") Integer offset,
-                                                @Param("hasDeletedField") Boolean hasDeletedField) {
-        var records = queryMapsPage(schemaName, tableName, columnNames, filterColumnName, filterColumnValue, limit, offset, hasDeletedField);
+                                                @Param("hasDeletedField") Boolean hasDeletedField,
+                                                @Param("filterOp") String filterOp) {
+        var records = queryMapsPage(schemaName, tableName, columnNames, filterColumnName, filterColumnValue, limit, offset, hasDeletedField, filterOp);
         return populate(schemaName, records, tableName, columnNames);
     }
 
@@ -73,7 +74,8 @@ public interface DataLakeObjectMapper extends BaseMapper<Object> {
                                             @Param("filterColumnValue") Object filterColumnValue,
                                             @Param("limit") Integer limit,
                                             @Param("offset") Integer offset,
-                                            @Param("hasDeletedField") Boolean hasDeletedField);
+                                            @Param("hasDeletedField") Boolean hasDeletedField,
+                                            @Param("filterOp") String filterOp);
 
     /** 整表按指定列排序取数，limit 为空表示不限制条数；filterColumnName 非空时按该列等值过滤，whereClause 非空时再 AND 上去 */
     List<Map<String, Object>> querySortedTableData(@Param("schemaName") String schemaName,
@@ -103,7 +105,8 @@ public interface DataLakeObjectMapper extends BaseMapper<Object> {
                        @Param("tableName") String tableName,
                        @Param("filterColumnName") String filterColumnName,
                        @Param("filterColumnValue") Object filterColumnValue,
-                       @Param("hasDeletedField") Boolean hasDeletedField);
+                       @Param("hasDeletedField") Boolean hasDeletedField,
+                       @Param("filterOp") String filterOp);
 
 
     default List<Map<String, Object>> populate(String schemaName, List<Map<String, Object>> records, String tableName, List<String> columns) {
