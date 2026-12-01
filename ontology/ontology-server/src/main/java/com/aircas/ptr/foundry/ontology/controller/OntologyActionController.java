@@ -8,7 +8,9 @@ import com.aircas.ptr.foundry.ontology.model.enums.TaskStatusEnum;
 import com.aircas.ptr.foundry.ontology.model.param.ActionCreateOrUpdateParam;
 import com.aircas.ptr.foundry.ontology.model.param.ActionSchedulingCreateParam;
 import com.aircas.ptr.foundry.ontology.model.param.ActionSchedulingUpdateParam;
+import com.aircas.ptr.foundry.ontology.model.param.ActionSelectableQueryParam;
 import com.aircas.ptr.foundry.ontology.model.param.ActionTestParam;
+import com.aircas.ptr.foundry.ontology.model.param.ActionTreeReferencingQueryParam;
 import com.aircas.ptr.foundry.ontology.model.param.BasicFunctionCommonPropertyParam;
 import com.aircas.ptr.foundry.ontology.model.param.OntologyActionExecuteParam;
 import com.aircas.ptr.foundry.ontology.model.param.TreeBatchExecuteParam;
@@ -106,26 +108,19 @@ public class OntologyActionController {
     @Operation(summary = "主题新建：按属性、关系、对象和函数查询已发布行为",
             description = "四个维度至少传一个，传了的维度取交集（同维度多值任一命中）。对象、属性、关系对两类行为都生效；"
                     + "应用行为还必须由函数编号命中，不传函数编号时只返回基础行为。同一行为只返回一条")
-    @GetMapping("/selectable")
-    public RestResult<List<OntologyActionInfoVO>> listSelectableActions(
-            @RequestParam(name = "ontologySpaceId") @Parameter(description = "对象空间id") Integer ontologySpaceId,
-            @RequestParam(required = false, name = "ontologyIdentifiers") @Parameter(description = "对象编号，可重复传参或逗号分隔") List<String> ontologyIdentifiers,
-            @RequestParam(required = false, name = "functionApis") @Parameter(description = "函数编号（函数api），可重复传参或逗号分隔") List<String> functionApis,
-            @RequestParam(required = false, name = "propertyIdentifiers") @Parameter(description = "属性编号（属性唯一标识），可重复传参或逗号分隔；行为引用到其中任一属性才算命中") List<String> propertyIdentifiers,
-            @RequestParam(required = false, name = "linkIdentifiers") @Parameter(description = "关系编号（关系唯一标识），可重复传参或逗号分隔；行为绑定到其中任一关系才算命中") List<String> linkIdentifiers) {
-        return RestResult.ofData(ontologyActionService.listSelectableActions(ontologySpaceId, ontologyIdentifiers, functionApis,
-                propertyIdentifiers, linkIdentifiers));
+    @PostMapping("/selectable")
+    public RestResult<List<OntologyActionInfoVO>> listSelectableActions(@RequestBody @Valid ActionSelectableQueryParam param) {
+        return RestResult.ofData(ontologyActionService.listSelectableActions(param.getOntologySpaceId(), param.getOntologyIdentifiers(),
+                param.getFunctionApis(), param.getPropertyIdentifiers(), param.getLinkIdentifiers()));
     }
 
 
     @Operation(summary = "反查引用了给定行为的行为树（主题创建用：按已选行为带出依赖它的树）",
             description = "行为按 id 或 api 定位，两者合并；只返回节点里绑定了这些行为的行为树，并回传命中的行为 api")
-    @GetMapping("/trees/referencing")
-    public RestResult<List<ActionTreeReferencingVO>> listTreesReferencingActions(
-            @RequestParam(required = true, name = "ontologySpaceId") @Parameter(description = "对象空间id") Integer ontologySpaceId,
-            @RequestParam(required = false, name = "actionIds") @Parameter(description = "行为 id（ontology_action.id），可重复传参或逗号分隔") List<Long> actionIds,
-            @RequestParam(required = false, name = "actionApis") @Parameter(description = "行为 api，可重复传参或逗号分隔；与 actionIds 合并") List<String> actionApis) {
-        return RestResult.ofData(ontologyActionService.listTreesReferencingActions(ontologySpaceId, actionIds, actionApis));
+    @PostMapping("/trees/referencing")
+    public RestResult<List<ActionTreeReferencingVO>> listTreesReferencingActions(@RequestBody @Valid ActionTreeReferencingQueryParam param) {
+        return RestResult.ofData(ontologyActionService.listTreesReferencingActions(param.getOntologySpaceId(), param.getActionIds(),
+                param.getActionApis()));
     }
 
 

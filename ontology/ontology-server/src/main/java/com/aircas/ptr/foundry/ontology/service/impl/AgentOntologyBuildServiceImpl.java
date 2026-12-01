@@ -4,6 +4,7 @@ import com.aircas.ptr.foundry.common.constant.OntologyDataTypeEnum;
 import com.aircas.ptr.foundry.common.exception.BusinessException;
 import com.aircas.ptr.foundry.common.util.PreconditionUtils;
 import com.aircas.ptr.foundry.ontology.model.enums.OntologyLinkTypeEnum;
+import com.aircas.ptr.foundry.ontology.model.enums.OntologySourceEnum;
 import com.aircas.ptr.foundry.ontology.model.param.AgentOntologyBuildParam;
 import com.aircas.ptr.foundry.ontology.model.param.OntologyLinkCreateParam;
 import com.aircas.ptr.foundry.ontology.model.param.OntologyMetaCreateParam;
@@ -85,7 +86,7 @@ public class AgentOntologyBuildServiceImpl implements AgentOntologyBuildService 
                 .setDescription(param.getDescription())
                 .setCategoryId(param.getCategoryId());
         metaParam.setSpaceId(param.getSpaceId());
-        String uniqueIdentifier = ontologyMetaService.createOntology(metaParam);
+        String uniqueIdentifier = ontologyMetaService.createOntology(metaParam, OntologySourceEnum.LLM_BUILD);
         log.info("[AgentOntologyBuild] 对象已创建 uniqueIdentifier={}, apiName={}, spaceId={}, sourceTable={}",
                 uniqueIdentifier, param.getApiName(), param.getSpaceId(), param.getSourceTable());
 

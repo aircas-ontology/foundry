@@ -1,6 +1,7 @@
 package com.aircas.ptr.foundry.ontology.mcp.tools;
 
 import com.aircas.ptr.foundry.ontology.mcp.McpTools;
+import com.aircas.ptr.foundry.ontology.model.enums.OntologySourceEnum;
 import com.aircas.ptr.foundry.ontology.model.param.DatasourceConnectionParam;
 import com.aircas.ptr.foundry.ontology.model.param.OntologyBuildFromDatasourceParam;
 import com.aircas.ptr.foundry.ontology.model.vo.DatasourceConnectionItemVO;
@@ -403,7 +404,7 @@ public class DatasourceMcpTools implements McpTools {
         if (param.getTables() == null || param.getTables().isEmpty()) {
             throw new IllegalArgumentException("tables 不能为空：至少勾选一张表（恰好一张 master=true 作主表）");
         }
-        return ontologyBuildFromDatasourceService.buildObject(param);
+        return ontologyBuildFromDatasourceService.buildObject(param, OntologySourceEnum.LLM_BUILD);
     }
 
     // ==================== 入参解析与判空防护 ====================

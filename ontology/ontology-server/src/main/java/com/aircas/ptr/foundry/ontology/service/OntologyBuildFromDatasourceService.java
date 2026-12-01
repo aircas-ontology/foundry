@@ -1,5 +1,6 @@
 package com.aircas.ptr.foundry.ontology.service;
 
+import com.aircas.ptr.foundry.ontology.model.enums.OntologySourceEnum;
 import com.aircas.ptr.foundry.ontology.model.param.OntologyBuildFromDatasourceParam;
 import com.aircas.ptr.foundry.ontology.model.vo.OntologyBuildFromDatasourceResultVO;
 
@@ -28,4 +29,13 @@ public interface OntologyBuildFromDatasourceService {
      * @return 新建对象的 uniqueIdentifier 与本次建成的属性数、实体表名、映射行数
      */
     OntologyBuildFromDatasourceResultVO buildObject(OntologyBuildFromDatasourceParam param);
+
+    /**
+     * 用外部数据源构建对象并记录创建来源（经 MCP 工具发起时记大模型构建）。
+     *
+     * @param param  向导汇总的建单入参
+     * @param source 创建来源，为空按数据源构建处理
+     * @return 新建对象的 uniqueIdentifier 与本次建成的属性数、实体表名、映射行数
+     */
+    OntologyBuildFromDatasourceResultVO buildObject(OntologyBuildFromDatasourceParam param, OntologySourceEnum source);
 }

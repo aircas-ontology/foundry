@@ -6,6 +6,7 @@ import com.aircas.ptr.foundry.ontology.model.dto.EntityDatasourceColumnDTO;
 import com.aircas.ptr.foundry.ontology.model.dto.EntityDatasourceDTO;
 import com.aircas.ptr.foundry.ontology.model.dto.EntityDatasourceSchemaChangeEventDTO;
 import com.aircas.ptr.foundry.ontology.model.enums.DatasourceEventTypeEnum;
+import com.aircas.ptr.foundry.ontology.model.enums.OntologySourceEnum;
 import com.aircas.ptr.foundry.ontology.model.param.OntologyBuildFromDatasourceParam;
 import com.aircas.ptr.foundry.ontology.model.param.OntologyMetaCreateParam;
 import com.aircas.ptr.foundry.ontology.model.param.OntologyPropertyCreateParam;
@@ -82,6 +83,12 @@ public class OntologyBuildFromDatasourceServiceImpl implements OntologyBuildFrom
     @Transactional(transactionManager = "chainedTransactionManager", rollbackFor = Exception.class)
     @Override
     public OntologyBuildFromDatasourceResultVO buildObject(OntologyBuildFromDatasourceParam param) {
+        return buildObject(param, OntologySourceEnum.DATASOURCE_BUILD);
+    }
+
+    @Transactional(transactionManager = "chainedTransactionManager", rollbackFor = Exception.class)
+    @Override
+    public OntologyBuildFromDatasourceResultVO buildObject(OntologyBuildFromDatasourceParam param, OntologySourceEnum source) {
         PreconditionUtils.checkNotNull(param, "入参不能为空", HttpStatus.BAD_REQUEST);
 
         // ---------- Phase 0：只读校验，任何失败都不留下半截状态 ----------
@@ -136,7 +143,7 @@ public class OntologyBuildFromDatasourceServiceImpl implements OntologyBuildFrom
                 .setDescription(param.getDescription())
                 .setCategoryId(param.getCategoryId());
         metaParam.setSpaceId(param.getSpaceId());
-        String uniqueIdentifier = ontologyMetaService.createOntology(metaParam);
+        String uniqueIdentifier = ontologyMetaService.createOntology(metaParam, source);
 
         ontologyPropertyService.batchCreateProperties(toCreateParams(uniqueIdentifier, specs));
 
