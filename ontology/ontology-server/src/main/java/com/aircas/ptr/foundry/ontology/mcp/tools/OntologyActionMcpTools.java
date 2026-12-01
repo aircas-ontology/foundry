@@ -123,12 +123,12 @@ public class OntologyActionMcpTools implements McpTools {
             参数 actionJson 为 ActionCreateOrUpdateParam 的 JSON 对象字符串，主要字段：
             - actionApi（必填）：行为 api，仅空间内唯一；displayName（必填）：显示名称；categoryId（必填）：行为分类 id（可先用 listActionCategories 查）。
             - actionKind（必填）：行为类别，可选 BASE 基础行为 / APPLICATION 应用行为 / TREE 行为树。
-            - ontologyIdentifier：对象唯一标识（操作范围）；BASE/APPLICATION 必填，TREE 和基础函数行为不传。
+            - ontologyIdentifier：对象唯一标识（操作范围）；BASE 必填（基础函数除外），APPLICATION 可不传（先存草稿后再补绑定），TREE 不传。
             - ontologySpaceId：所属空间 id；行为树没有对象 id 反查空间，必须传。
             - subjectType：actionKind=BASE 时必填，可选 PROPERTY_VALUE 属性值 / LINK 实例关系 / BASIC_FUNCTION 基础函数（BASIC_OPERATOR 已停止新建）。
             - operation：属性值/实例关系行为必填，可选 CREATE 新增 / UPDATE 修改 / DELETE 删除；基础函数不可传。
             - storageGroup：目标存储分组（物理表名，main 主表不允许），仅属性值行为必填。
-            - functionApi：绑定的函数 api，应用行为必填（函数须已发布）；属性值/实例关系/基础函数行为不可传。
+            - functionApi：绑定的函数 api，应用行为使用（发布前函数须已发布）；可不传，不绑算子只能保存为草稿且不能发布；属性值/实例关系/基础函数行为不可传。
             - mappingIns：入参映射数组（应用行为用，每行含 outputMode 等）；linkMapping：出参写属性/绑关系的映射，实例关系行为必填。
             - basicFunction：subjectType=BASIC_FUNCTION 时必填的基础函数配置（查询对象、聚合/查询、字段与条件；可选 writeBack 结果回写，
             查询方式把结果行追加到目标对象的子表分组、聚合方式把聚合值写进目标对象主表属性，不配就只返回结果）。
@@ -163,7 +163,7 @@ public class OntologyActionMcpTools implements McpTools {
     @Tool(description = """
             发布行为（对应 PUT /action/publish）。写操作：把行为状态从草稿(2)改为已发布(1)，发布后对智能体和调度可用。
             当用户新建/编辑行为后要求上线生效时使用。
-            绑算子的应用行为要求所绑函数已发布，否则报错；行为树同样走这里，发布前会用库里的树定义重新校验整树，不合法则拒绝发布。
+            应用行为未绑定算子（空壳草稿）时拒绝发布；绑了算子的要求函数已发布，否则报错；行为树同样走这里，发布前会用库里的树定义重新校验整树，不合法则拒绝发布。
             参数：ontologySpaceId 为对象空间 id（行为 api 仅空间内唯一，必须带空间定位）；actionApi 为行为 api。
             返回发布结果说明字符串。
             """)

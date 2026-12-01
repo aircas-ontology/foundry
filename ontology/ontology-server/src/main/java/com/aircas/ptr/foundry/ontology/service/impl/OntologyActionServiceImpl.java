@@ -449,6 +449,10 @@ public class OntologyActionServiceImpl extends ServiceImpl<OntologyActionMapper,
         if (tree) {
             publishTreeDefinition(action);
         } else {
+            // 应用行为允许建空壳草稿，但连算子都没绑时执行不了任何东西，发布前必须补齐
+            PreconditionUtils.checkArgument(!(action.getActionKind() == ActionKindEnum.APPLICATION
+                            && StringUtils.isEmpty(action.getFunctionApi())),
+                    "该行为尚未绑定算子，配置不完整，不能发布", HttpStatus.BAD_REQUEST);
             checkBoundFunctionPublished(action);
         }
         action.setStatus(ActionStatusEnum.PUBLISHED.getValue());
@@ -567,15 +571,24 @@ public class OntologyActionServiceImpl extends ServiceImpl<OntologyActionMapper,
         if (kind == ActionKindEnum.APPLICATION) {
             PreconditionUtils.checkArgument(param.getSubjectType() == null && param.getOperation() == null
                     && StringUtils.isEmpty(param.getStorageGroup()), "应用行为不需要行为类型、基础操作和存储分组", HttpStatus.BAD_REQUEST);
-            // outputMode 下沉到 mappingIns 每行：每个出参独立选 RESULT_ONLY / WRITE_PROPERTY
-            // 关系可选：绑了才在测试/执行时按两端落关系边，没绑只回写属性
-            checkFunctionAction(param, definition, APPLICATION_FUNCTION_TYPES, spaceId, false);
-            checkWritePropertyOutput(definition);
-            // 子表分组属性不要求绑全：没绑的列新增行时按空值补齐（EntityServiceImpl.fillUnwrittenColumns）
-            // checkSubtableFullWrite(definition);
-            // 数组出参写子表：路径按参数形状补 [*]，补完再校验通配分组，校验的就是最终入库的路径
-            fillListWildcardExpressions(definition);
-            checkWildcardOutputGroups(definition);
+            if (StringUtils.isEmpty(param.getFunctionApi())) {
+                // 允许先建不绑算子、对象、属性和关系的空壳草稿，编辑时再补齐；没有算子就解析不了参数与关系绑定，这两类不收
+                PreconditionUtils.checkArgument(CollectionUtils.isEmpty(param.getMappingIns()),
+                        "应用行为未绑定算子，不能配置参数绑定", HttpStatus.BAD_REQUEST);
+                PreconditionUtils.checkArgument(param.getLinkMapping() == null
+                                || StringUtils.isEmpty(param.getLinkMapping().getOntologyLinkUniqIdentifier()),
+                        "应用行为未绑定算子，不能绑定对象关系", HttpStatus.BAD_REQUEST);
+            } else {
+                // outputMode 下沉到 mappingIns 每行：每个出参独立选 RESULT_ONLY / WRITE_PROPERTY
+                // 关系可选：绑了才在测试/执行时按两端落关系边，没绑只回写属性
+                checkFunctionAction(param, definition, APPLICATION_FUNCTION_TYPES, spaceId, false);
+                checkWritePropertyOutput(definition);
+                // 子表分组属性不要求绑全：没绑的列新增行时按空值补齐（EntityServiceImpl.fillUnwrittenColumns）
+                // checkSubtableFullWrite(definition);
+                // 数组出参写子表：路径按参数形状补 [*]，补完再校验通配分组，校验的就是最终入库的路径
+                fillListWildcardExpressions(definition);
+                checkWildcardOutputGroups(definition);
+            }
             action.setOutputMode(null);
         } else {
             var subjectType = param.getSubjectType();

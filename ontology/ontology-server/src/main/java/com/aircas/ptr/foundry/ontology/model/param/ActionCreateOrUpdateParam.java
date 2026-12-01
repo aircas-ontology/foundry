@@ -26,12 +26,12 @@ import java.util.List;
 public class ActionCreateOrUpdateParam {
 
     /**
-     * 行为（BASE/APPLICATION）必填，由 service 校验；行为树不指向对象类型，这里为空。
-     * 因此不能再用基类的 @NotBlank，否则树请求进不了共用入口。
+     * 基础行为（基础函数除外）必填，由 service 校验；应用行为可不传，先存草稿后再补绑定。
+     * 行为树不指向对象类型，这里为空。因此不能再用基类的 @NotBlank，否则树请求进不了共用入口。
      * 基础函数行为也不传：它作用的对象写在 {@link #basicFunction} 里，可以一次选多个。
      */
     @OntologyIdVerify
-    @Schema(name = "ontologyIdentifier", description = "对象id，即行为的操作范围；行为树和基础函数行为不传", example = "abcdef")
+    @Schema(name = "ontologyIdentifier", description = "对象id，即行为的操作范围；基础行为必填（基础函数除外），应用行为可不传；行为树不传", example = "abcdef")
     private String ontologyIdentifier;
 
     @Schema(name = "ontologySpaceId", description = "所属对象空间id；行为由对象id反查得到，行为树没有对象id，必须自己传", example = "1")
@@ -44,7 +44,8 @@ public class ActionCreateOrUpdateParam {
     @NotBlank(message = "actionApi is empty")
     private String actionApi;
 
-    @Schema(description = "对象下函数api；应用行为必填（CUSTOMIZE/EXTERNAL/CONTAINER），属性值、实例关系、基础函数行为不可传", example = "satellite")
+    @Schema(description = "对象下函数api；应用行为使用（CUSTOMIZE/EXTERNAL/CONTAINER），可不传：不绑算子只能保存为草稿，不能发布；"
+            + "属性值、实例关系、基础函数行为不可传", example = "satellite")
     private String functionApi;
 
     @Schema(description = "行为描述", example = "这是一个行为")
