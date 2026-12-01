@@ -42,7 +42,7 @@ public class ImplicitRelationOverviewController {
     }
 
     @GetMapping
-    @Operation(summary = "查询隐含关系总览统计，相同关联类型的数量求和")
+    @Operation(summary = "查询隐含关系总览统计，按校验状态统计数量")
     public RestResult<List<ImplicitRelationOverviewStatVO>> list() {
         return RestResult.ofData(implicitRelationOverviewService.listStats());
     }

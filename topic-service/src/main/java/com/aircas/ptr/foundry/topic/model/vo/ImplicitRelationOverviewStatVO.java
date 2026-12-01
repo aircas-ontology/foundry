@@ -9,7 +9,7 @@ import lombok.Data;
 @Schema(description = "隐含关系总览统计汇总")
 public class ImplicitRelationOverviewStatVO {
 
-    @Schema(description = "关联类型")
+    @Schema(description = "关联类型：0发现任务，1发现关系，2待校验，3已保存，4已忽略")
     private String relationType;
 
     @Schema(description = "名称")
