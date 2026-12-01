@@ -104,7 +104,7 @@ cdc:
   ontology-property: ontology.ontology_property
   ontology-link-group: ontology.ontology_link_group
   entity-datasource-prefix: entity_datasource_server
-  connector-task1-name: entity-datasource-cdc
+  connector-task1-name: entity-datasource-cdc_1201
   connector-task2-name: ontology-meta-cdc
   connector-task3-name: ontology-space-cdc
   connector-task4-name: ontology-property-cdc

@@ -151,11 +151,11 @@ public class CdcTaskInitServiceImpl implements CdcTaskInitService {
         config.put("database.server.name", "entity_datasource_server");
         config.put("topic.prefix", "entity_datasource_server");
         config.put("plugin.name", "pgoutput");
-        config.put("publication.name", "entity_datasource_publication");
+        config.put("publication.name", "entity_datasource_publication_1201");
         config.put("publication.autocreate.mode", "all_tables");
         config.put("include.schema.changes", "true");
         config.put("snapshot.mode", "initial");
-        config.put("slot.name", "entity_datasource_slot");
+        config.put("slot.name", "entity_datasource_slot_1201");
         config.put("poll.interval.ms", "1000");
         config.put("key.converter", "org.apache.kafka.connect.json.JsonConverter");
         config.put("value.converter", "org.apache.kafka.connect.json.JsonConverter");
