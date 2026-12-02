@@ -1601,9 +1601,8 @@ public class OntologySpaceServiceImpl extends ServiceImpl<OntologySpaceMapper, O
         // 关系数量
         var linkCount = linkMapper.selectCount(new LambdaQueryWrapper<OntologyLinkGroup>()
                 .eq(OntologyLinkGroup::getOntologySpaceId, spaceId));
-        // 函数算子数量
-        var functionCount = functionMapper.selectCount(new LambdaQueryWrapper<Function>()
-                .eq(Function::getOntologySpaceId, spaceId));
+        // 函数算子数量：function 表按 api+version 存多版本行，按 api 去重才与函数列表页一致
+        var functionCount = functionMapper.countDistinctApi(spaceId);
         // 行为数量（行为树单独统计口径，不计入；类别为空的历史行为要保留，所以只排 TREE）
         var actionCount = actionMapper.selectCount(new LambdaQueryWrapper<OntologyAction>()
                 .eq(OntologyAction::getOntologySpaceId, spaceId)
