@@ -3070,6 +3070,9 @@ public class EntityServiceImpl implements EntityService {
                     .entityPrimaryKeys(infoDTO.getEntityPrimaryKeys())
                     .objectProperties(infoDTO.getObjectProperties())
                     .entityActionExecuteParam(param)
+                    // 单次执行（对端由写回新建、不遍历已有对端）时同样要带关系定义，
+                    // 否则关系回写在 getLink()==null 处直接跳过，刚建的实例建不出边
+                    .link(infoDTO.getLink())
                     // 对象模式的子表读取规则（行数/排序）也要带到取值侧
                     .listReadRules(infoDTO.getListReadRules())
                     // 同上：无关系分支也要把节点级取值覆盖带下去
