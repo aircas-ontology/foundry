@@ -9,6 +9,7 @@ import com.aircas.ptr.foundry.ontology.repository.elasticsearch.OntologyProperty
 import com.aircas.ptr.foundry.ontology.repository.mainMapper.OntologyMetaMapper;
 import com.aircas.ptr.foundry.ontology.repository.mainMapper.OntologySpaceMapper;
 import com.aircas.ptr.foundry.ontology.service.PropertyCdcJobService;
+import com.aircas.ptr.foundry.ontology.service.VectorSyncService;
 
 import com.alibaba.fastjson2.JSONObject;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
@@ -25,12 +26,15 @@ public class PropertyCdcJobServiceImpl implements PropertyCdcJobService {
     OntologyMetaMapper metaMapper;
     @Autowired
     OntologySpaceMapper spaceMapper;
+    @Autowired
+    VectorSyncService vectorSyncService;
 
     @Override
     public void handleCreateCdc(OntologyProperty after) {
         EsOntologyPropertyDTO esOntologyPropertyDTO = OntologyPropertyConverter.convert(after);
         enrichPropertyDTO(esOntologyPropertyDTO);
         ontologyPropertyRepository.save(esOntologyPropertyDTO);
+        vectorSyncService.syncProperty(esOntologyPropertyDTO);
         log.debug("save data success :{}", JSONObject.toJSONString(esOntologyPropertyDTO));
     }
 
@@ -42,6 +46,7 @@ public class PropertyCdcJobServiceImpl implements PropertyCdcJobService {
         EsOntologyPropertyDTO esOntologyPropertyDTO = OntologyPropertyConverter.convert(after);
         enrichPropertyDTO(esOntologyPropertyDTO);
         ontologyPropertyRepository.save(esOntologyPropertyDTO);
+        vectorSyncService.syncProperty(esOntologyPropertyDTO);
         log.debug("update data success :{}", JSONObject.toJSONString(esOntologyPropertyDTO));
         return true;
     }
@@ -52,6 +57,7 @@ public class PropertyCdcJobServiceImpl implements PropertyCdcJobService {
             return false;
         }
         ontologyPropertyRepository.deleteById(before.getId());
+        vectorSyncService.deleteProperty(before.getId());
         log.debug("delete data success, property id:{}", before.getId());
         return true;
     }

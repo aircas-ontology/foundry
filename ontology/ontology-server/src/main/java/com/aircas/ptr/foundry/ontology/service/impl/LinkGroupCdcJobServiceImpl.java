@@ -8,6 +8,7 @@ import com.aircas.ptr.foundry.ontology.repository.elasticsearch.OntologyLinkGrou
 import com.aircas.ptr.foundry.ontology.repository.mainMapper.OntologySpaceMapper;
 import com.aircas.ptr.foundry.ontology.service.EntityService;
 import com.aircas.ptr.foundry.ontology.service.LinkGroupCdcJobService;
+import com.aircas.ptr.foundry.ontology.service.VectorSyncService;
 import com.alibaba.fastjson2.JSONObject;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
@@ -32,6 +33,8 @@ public class LinkGroupCdcJobServiceImpl implements LinkGroupCdcJobService {
     OntologySpaceMapper spaceMapper;
     @Autowired
     EntityService entityService;
+    @Autowired
+    VectorSyncService vectorSyncService;
 
     /** 图库未启用时（foundry.integration.arangodb.enabled=false）跳过图库边清理 */
     @Value("${foundry.integration.arangodb.enabled:true}")
@@ -42,6 +45,7 @@ public class LinkGroupCdcJobServiceImpl implements LinkGroupCdcJobService {
         EsOntologyLinkGroupDTO esOntologyLinkGroupDTO = OntologyLinkGroupConverter.convert(after);
         enrichLinkGroupDTO(esOntologyLinkGroupDTO);
         ontologyLinkGroupRepository.save(esOntologyLinkGroupDTO);
+        vectorSyncService.syncLinkGroup(esOntologyLinkGroupDTO);
         log.debug("save data success :{}", JSONObject.toJSONString(esOntologyLinkGroupDTO));
     }
 
@@ -53,6 +57,7 @@ public class LinkGroupCdcJobServiceImpl implements LinkGroupCdcJobService {
         EsOntologyLinkGroupDTO esOntologyLinkGroupDTO = OntologyLinkGroupConverter.convert(after);
         enrichLinkGroupDTO(esOntologyLinkGroupDTO);
         ontologyLinkGroupRepository.save(esOntologyLinkGroupDTO);
+        vectorSyncService.syncLinkGroup(esOntologyLinkGroupDTO);
         log.debug("update data success :{}", JSONObject.toJSONString(esOntologyLinkGroupDTO));
         return true;
     }
@@ -63,6 +68,7 @@ public class LinkGroupCdcJobServiceImpl implements LinkGroupCdcJobService {
             return false;
         }
         ontologyLinkGroupRepository.deleteById(before.getId());
+        vectorSyncService.deleteLinkGroup(before.getId());
         log.debug("delete data success, link group id:{}", before.getId());
         deleteGraphRelations(before.getUniqueIdentifier());
         return true;

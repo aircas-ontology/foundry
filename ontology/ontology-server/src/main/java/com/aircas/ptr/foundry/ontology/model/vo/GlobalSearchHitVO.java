@@ -1,5 +1,6 @@
 package com.aircas.ptr.foundry.ontology.model.vo;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -49,5 +50,13 @@ public class GlobalSearchHitVO {
 
     @Schema(name = "spaceName", description = "所属空间名称")
     private String spaceName;
+
+    /**
+     * 向量相似度（余弦，[-1,1]，越大越相似）。
+     * 只有向量检索接口填；标了 NON_NULL，ES 全局检索的响应体不会因为新字段多出 "score":null。
+     */
+    @Schema(name = "score", description = "向量相似度（余弦，[-1,1]，越大越相似），仅向量检索接口返回")
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    private Float score;
 
 }

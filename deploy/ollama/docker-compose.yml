@@ -1,0 +1,47 @@
+# 试验用 embedding 服务：Milvus 只存向量、不产向量，embedding 必须由这种外部服务出。
+# 镜像里不含模型，起来之后还要拉一次：docker exec ontology-ollama ollama pull bge-m3
+services:
+  ollama:
+    restart: always
+    image: ollama/ollama:latest
+    container_name: ontology-ollama
+    environment:
+      # 默认就是 0.0.0.0:11434，写出来是防止被别的模板改成 127.0.0.1（改了就只在容器内可达）
+      - OLLAMA_HOST=0.0.0.0:11434
+      # 模型常驻不卸载：默认 5 分钟空闲就 evict，下次请求要先冷加载几秒，全量重灌会被拖成"卡住"的假象
+      - OLLAMA_KEEP_ALIVE=-1
+      # 一次请求里并行处理几条；批量 embedding 时提高吞吐
+      - OLLAMA_NUM_PARALLEL=2
+      - OLLAMA_MAX_LOADED_MODELS=1
+      - TZ=UTC
+    volumes:
+      # 模型落在宿主机这个目录（约 1.1GB/个），删容器不删模型
+      - ./ollama-data:/root/.ollama
+    ports:
+      - "11434:11434"
+    healthcheck:
+      # 镜像里不一定有 curl，用自带 CLI 探活最稳
+      test: ["CMD", "ollama", "list"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    # 宿主机有 NVIDIA 卡再放开这一段（CPU 跑 bge-m3 也能用，只是慢）
+    # deploy:
+    #   resources:
+    #     reservations:
+    #       devices:
+    #         - driver: nvidia
+    #           count: 1
+    #           capabilities: [gpu]
+    networks:
+      - dynamic-ontology-net
+
+networks:
+  dynamic-ontology-net:
+    # 宿主机上 172.16/192.168 的地址池已被占满，不写死子网会报 "all predefined address pools have been fully subnetted"
+    # 10.225.0.0/16 已被 deploy/milvus 占用，这里换一段；起之前先按 README 那条命令确认没撞
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 10.226.0.0/16
+          gateway: 10.226.0.1

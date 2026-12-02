@@ -43,6 +43,8 @@ public class CdcTaskInitServiceImpl implements CdcTaskInitService {
     private  String tableOntologyProperty;
     @Value("${cdc.ontology-link-group}")
     private  String tableOntologyLinkGroup;
+    @Value("${cdc.ontology-action:ontology.ontology_action}")
+    private  String tableOntologyAction;
 
 
     @Value("${cdc.connector-task1-name:entity-datasource-cdc}")
@@ -55,6 +57,8 @@ public class CdcTaskInitServiceImpl implements CdcTaskInitService {
     private  String TASK_4_NAME;
     @Value("${cdc.connector-task5-name:entity-link-group-cdc}")
     private  String TASK_5_NAME;
+    @Value("${cdc.connector-task6-name:ontology-action-cdc}")
+    private  String TASK_6_NAME;
 
 
 
@@ -77,6 +81,8 @@ public class CdcTaskInitServiceImpl implements CdcTaskInitService {
         this.slotNameConfig.put(tableOntologySpace,"ontology_space_slot");
         this.slotNameConfig.put(tableOntologyProperty,"ontology_property_slot");
         this.slotNameConfig.put(tableOntologyLinkGroup,"ontology_link_group_slot");
+        this.publicationNameConfig.put(tableOntologyAction,"ontology_action_publication");
+        this.slotNameConfig.put(tableOntologyAction,"ontology_action_slot");
     }
 
     /**
@@ -125,6 +131,13 @@ public class CdcTaskInitServiceImpl implements CdcTaskInitService {
             log.info("创建连接器 {} 成功,{}", TASK_5_NAME, JSONObject.toJSONString(res));
         }else {
             updateConnector(TASK_5_NAME,ontologyLinkGroupTaskConfig);
+        }
+        Map<String,Object> ontologyActionTaskConfig = createOntologyTaskConfig(tableOntologyAction);
+        if (!connectorSet.contains(TASK_6_NAME)){
+            ConnectorDTO res = createConnector(TASK_6_NAME, ontologyActionTaskConfig);
+            log.info("创建连接器 {} 成功,{}", TASK_6_NAME, JSONObject.toJSONString(res));
+        }else {
+            updateConnector(TASK_6_NAME, ontologyActionTaskConfig);
         }
 
         log.info("========== CDC 任务初始化完成 ==========");

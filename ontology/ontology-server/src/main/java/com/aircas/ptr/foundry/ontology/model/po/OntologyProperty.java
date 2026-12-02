@@ -2,6 +2,7 @@ package com.aircas.ptr.foundry.ontology.model.po;
 
 import com.aircas.ptr.foundry.common.constant.OntologyDataTypeEnum;
 import com.aircas.ptr.foundry.common.util.DebeziumDateReader;
+import com.aircas.ptr.foundry.ontology.repository.handler.OntologyDataTypeTolerantTypeHandler;
 import com.alibaba.fastjson2.annotation.JSONField;
 import com.baomidou.mybatisplus.annotation.*;
 import lombok.AllArgsConstructor;
@@ -69,6 +70,7 @@ public class OntologyProperty implements Serializable {
     /**
      * 属性基础类型、时间、字符、数值
      */
+    @TableField(typeHandler = OntologyDataTypeTolerantTypeHandler.class)
     private OntologyDataTypeEnum propertyType;
 
     /**
