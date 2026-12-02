@@ -52,4 +52,15 @@
         order by t.update_time desc nulls last, t.id desc
     </select>
 
+    <!-- 函数数量按 api 去重：同一函数的多个版本行只算一个，口径与 pageLatestVersion 的 partition by f.api 一致。 -->
+    <select id="countDistinctApi" resultType="java.lang.Long">
+        select count(distinct f.api)
+        from ontology.function f
+        <where>
+            <if test="ontologySpaceId != null">
+                and f.ontology_space_id = #{ontologySpaceId}
+            </if>
+        </where>
+    </select>
+
 </mapper>
