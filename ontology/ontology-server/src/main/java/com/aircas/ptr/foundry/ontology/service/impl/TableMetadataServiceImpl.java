@@ -5,6 +5,7 @@ import com.aircas.ptr.foundry.ontology.model.dto.EntityDatasourceColumnDTO;
 import com.aircas.ptr.foundry.ontology.model.dto.EntityDatasourceDTO;
 import com.aircas.ptr.foundry.ontology.model.dto.EntityDatasourceSchemaChangeEventDTO;
 import com.aircas.ptr.foundry.ontology.model.enums.DatasourceEventTypeEnum;
+import com.aircas.ptr.foundry.ontology.model.po.DatasourceTable;
 import com.aircas.ptr.foundry.ontology.model.vo.DatasourceTableVO;
 import com.aircas.ptr.foundry.ontology.model.vo.TableColumnDescVO;
 import com.aircas.ptr.foundry.ontology.mq.producer.RabbitMQProducer;
@@ -129,6 +130,19 @@ public class TableMetadataServiceImpl implements TableMetadataService {
     @Override
     public void initSpaceSchema(String schemaName) {
         tableMetadataMapper.initSpaceSchema(schemaName);
+    }
+
+    @Override
+    public List<String> listTableNames(String schemaName) {
+        return tableMetadataMapper.listTables(schemaName, null).stream()
+                .map(DatasourceTable::getTableName)
+                .collect(Collectors.toList());
+    }
+
+    @Override
+    public long getSchemaSizeBytes(String schemaName) {
+        var sizeBytes = tableMetadataMapper.querySchemaSizeBytes(schemaName);
+        return sizeBytes == null ? 0L : sizeBytes;
     }
 
 }

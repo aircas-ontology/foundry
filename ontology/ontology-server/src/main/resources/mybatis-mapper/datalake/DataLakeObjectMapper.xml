@@ -337,4 +337,15 @@
         FROM "${schemaName}"."${tableName}"
     </select>
 
+    <!-- 多表行数合计：逐表 count(*) 合成一条 SQL，避免按对象逐表往返 -->
+    <select id="sumRowCounts" resultType="java.lang.Long">
+        SELECT COALESCE(SUM(x.row_count), 0)
+        FROM (
+        <foreach collection="tableNames" item="tableName" separator="UNION ALL">
+            SELECT count(*) AS row_count
+            FROM "${schemaName}"."${tableName}"
+        </foreach>
+        ) x
+    </select>
+
 </mapper>

@@ -1614,6 +1614,9 @@ public class OntologySpaceServiceImpl extends ServiceImpl<OntologySpaceMapper, O
                 .eq(ActionHandleRule::getOntologySpaceId, spaceId))
                 + taskMapper.selectCount(new LambdaQueryWrapper<ActionHandleTask>()
                 .eq(ActionHandleTask::getOntologySpaceId, spaceId));
+        // 实例数量与数据存储量取自数据湖，schema 名即空间 apiName
+        var entityCount = countSpaceEntities(spaceId, space.getApiName());
+        var datasourceSizeBytes = querySchemaSizeBytes(spaceId, space.getApiName());
 
         return OntologySpaceStatisticVO.builder()
                 .spaceId(spaceId)
@@ -1622,7 +1625,70 @@ public class OntologySpaceServiceImpl extends ServiceImpl<OntologySpaceMapper, O
                 .functionCount(Math.toIntExact(functionCount))
                 .actionCount(Math.toIntExact(actionCount))
                 .actionSchedulingCount(Math.toIntExact(actionSchedulingCount))
+                .entityCount(entityCount)
+                .datasourceSizeBytes(datasourceSizeBytes)
                 .build();
+    }
+
+    /**
+     * 空间实例数量 = 本空间对象的主键属性所绑实体主表的行数合计。
+     *
+     * <p>schema 固定取空间 apiName（属性的 datasource_schema 历史数据可能为空），主表名取属性的 datasource_id；
+     * 一张主表被多个对象共用时只计一次；与对象详情页实例数同口径，不过滤 is_deleted 软删行。</p>
+     *
+     * <p>只统计 schema 里真实存在的表：对象删除后属性已删而实体表保留，反之属性也可能指向尚未建出的表。</p>
+     *
+     * <p>数据湖不可达时返回 0 并记 warn，不让整个空间统计接口失败。</p>
+     */
+    private int countSpaceEntities(Integer spaceId, String schemaName) {
+        try {
+            var ontologyIdentifiers = metaMapper.selectList(new LambdaQueryWrapper<OntologyMeta>()
+                            .select(OntologyMeta::getUniqueIdentifier)
+                            .eq(OntologyMeta::getOntologySpaceId, spaceId))
+                    .stream()
+                    // 单列投影下整行取值全空时 MyBatis 给的是 null 元素，不挡掉就在 map 里 NPE
+                    .filter(Objects::nonNull)
+                    .map(OntologyMeta::getUniqueIdentifier)
+                    .filter(StringUtils::isNotEmpty)
+                    .collect(Collectors.toList());
+            if (ontologyIdentifiers.isEmpty()) {
+                return 0;
+            }
+            var existingTables = new HashSet<>(tableMetadataService.listTableNames(schemaName));
+            var mainTables = propertyMapper.selectList(new LambdaQueryWrapper<OntologyProperty>()
+                            .select(OntologyProperty::getDatasourceId)
+                            .eq(OntologyProperty::getIsPrimaryKey, 1)
+                            .in(OntologyProperty::getOntologyUniqueIdentifier, ontologyIdentifiers))
+                    .stream()
+                    .filter(Objects::nonNull)
+                    .map(OntologyProperty::getDatasourceId)
+                    .filter(StringUtils::isNotEmpty)
+                    // 表名以 ${} 拼进 count SQL，含双引号会把标识符的引号配错，这类异常表名不计入
+                    .filter(tableName -> tableName.indexOf('"') < 0)
+                    .filter(existingTables::contains)
+                    .distinct()
+                    .collect(Collectors.toList());
+            return Math.toIntExact(entityService.countEntities(schemaName, mainTables));
+        } catch (Exception e) {
+            log.warn("空间 {} 实例数量取数失败，schema={}", spaceId, schemaName, e);
+            return 0;
+        }
+    }
+
+    /**
+     * 空间数据存储量 = 数据湖中该空间 schema 占用的磁盘字节数（含索引与 TOAST）。
+     *
+     * <p>按 schema 整体取数，因此已删对象残留的实体表也计入，与实例数量的口径不完全对称。</p>
+     *
+     * <p>数据湖不可达时返回 0 并记 warn，不让整个空间统计接口失败。</p>
+     */
+    private long querySchemaSizeBytes(Integer spaceId, String schemaName) {
+        try {
+            return tableMetadataService.getSchemaSizeBytes(schemaName);
+        } catch (Exception e) {
+            log.warn("空间 {} 数据存储量取数失败，schema={}", spaceId, schemaName, e);
+            return 0L;
+        }
     }
 
     /**

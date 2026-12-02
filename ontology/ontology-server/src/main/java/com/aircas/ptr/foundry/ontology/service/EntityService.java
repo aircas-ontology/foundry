@@ -180,6 +180,11 @@ public interface EntityService {
 
     Integer countEntity(String datasourceSchema, String datasourceId);
 
+    /**
+     * 多张实体表的行数合计，供空间统计一次取回实例数量；tableNames 为空时返回 0。
+     */
+    long countEntities(String datasourceSchema, List<String> tableNames);
+
     void updateEntityRelation(EntityRelationUpdateParam param);
 
     /**

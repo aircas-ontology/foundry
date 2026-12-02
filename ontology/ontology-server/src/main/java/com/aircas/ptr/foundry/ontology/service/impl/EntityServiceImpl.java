@@ -1305,6 +1305,15 @@ public class EntityServiceImpl implements EntityService {
     }
 
     @Override
+    public long countEntities(String datasourceSchema, List<String> tableNames) {
+        if (CollectionUtils.isEmpty(tableNames)) {
+            return 0L;
+        }
+        var rowCount = objectMapper.sumRowCounts(datasourceSchema, tableNames);
+        return rowCount == null ? 0L : rowCount;
+    }
+
+    @Override
     public void updateEntityRelation(EntityRelationUpdateParam param) {
         var linkId = param.getLinkUniqIdentifier();
         var link = linkGroupMapper.selectOne(new LambdaQueryWrapper<OntologyLinkGroup>().eq(OntologyLinkGroup::getUniqueIdentifier, linkId));

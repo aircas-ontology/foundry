@@ -254,4 +254,11 @@ public interface DataLakeObjectMapper extends BaseMapper<Object> {
 
     Integer count(@Param("schemaName") String schemaName,
                   @Param("tableName") String tableName);
+
+    /**
+     * 多张表行数合计：逐表 count(*) 用 UNION ALL 合成一条 SQL，避免按对象逐表往返。
+     * 表名由调用方保证在 schema 下真实存在，否则整条 SQL 会因表不存在而失败。
+     */
+    Long sumRowCounts(@Param("schemaName") String schemaName,
+                      @Param("tableNames") List<String> tableNames);
 }

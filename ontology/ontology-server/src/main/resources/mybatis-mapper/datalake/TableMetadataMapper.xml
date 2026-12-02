@@ -74,6 +74,15 @@
         <include refid="tableListFromWhere"/>
     </select>
 
+    <!-- 整 schema 磁盘占用：pg_total_relation_size 已含该表的索引与 TOAST，故只对表汇总，不再累加索引/TOAST 行 -->
+    <select id="querySchemaSizeBytes" resultType="java.lang.Long">
+        SELECT COALESCE(SUM(pg_total_relation_size(c.oid)), 0)
+        FROM pg_class c
+                 JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE n.nspname = #{schemaName}
+          AND c.relkind IN ('r', 'p', 'm')
+    </select>
+
 
     <!-- 检查表中是否存在某个列 -->
     <select id="isColumnExist" resultType="boolean">
