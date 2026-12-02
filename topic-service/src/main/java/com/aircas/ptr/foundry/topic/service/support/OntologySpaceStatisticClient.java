@@ -15,6 +15,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestClientResponseException;
+import org.springframework.web.util.UriComponentsBuilder;
 
 import java.time.Duration;
 import java.util.LinkedHashMap;
@@ -22,7 +23,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * 调用本体服务查询空间一级分类实例数
+ * 调用本体服务查询空间分类树（分类及分类下对象）与对象实例数
  */
 @Component
 public class OntologySpaceStatisticClient {
@@ -43,53 +44,85 @@ public class OntologySpaceStatisticClient {
         this.restClient = RestClient.builder().requestFactory(requestFactory).build();
     }
 
-    public SpaceCategoryStatistic query(Integer spaceId) {
-        PreconditionUtils.checkArgument(StringUtils.isNotBlank(ontologyProperties.getCategoryStatisticUrl()),
-                "空间分类统计接口未配置", HttpStatus.BAD_REQUEST);
-        String raw = requestStatistic(spaceId);
-        CategoryStatisticResponse response;
-        try {
-            response = objectMapper.readValue(raw, CategoryStatisticResponse.class);
-        } catch (Exception ex) {
-            throw new BusinessException("查询空间分类统计失败", HttpStatus.BAD_REQUEST);
-        }
-        PreconditionUtils.checkArgument(response != null && Integer.valueOf(200).equals(response.getCode()),
-                StringUtils.isBlank(response == null ? null : response.getMessage())
-                        ? "查询空间分类统计失败" : "查询空间分类统计失败：" + response.getMessage(),
-                HttpStatus.BAD_REQUEST);
-        PreconditionUtils.checkNotNull(response.getData(), "空间分类统计返回为空", HttpStatus.BAD_REQUEST);
+    /**
+     * 查询空间整个分类树，每个节点带该分类下的对象
+     */
+    public CategoryNode queryCategoryTree(Integer spaceId) {
+        PreconditionUtils.checkArgument(StringUtils.isNotBlank(ontologyProperties.getCategoryTreeUrl()),
+                "空间分类树接口未配置", HttpStatus.BAD_REQUEST);
+        String url = UriComponentsBuilder.fromUriString(ontologyProperties.getCategoryTreeUrl())
+                .queryParam("spaceId", spaceId)
+                .encode()
+                .toUriString();
+        CategoryTreeResponse response = parse(request(url, "查询空间分类树失败"), CategoryTreeResponse.class, "查询空间分类树失败");
+        checkSuccess(response.getCode(), response.getMessage(), "查询空间分类树失败");
+        PreconditionUtils.checkNotNull(response.getData(), "空间分类树返回为空", HttpStatus.BAD_REQUEST);
         return response.getData();
     }
 
-    private String requestStatistic(Integer spaceId) {
+    /**
+     * 查询单个对象的主表实例数
+     */
+    public Integer queryInstanceCount(String uniqueIdentifier) {
+        PreconditionUtils.checkArgument(StringUtils.isNotBlank(ontologyProperties.getMetaStatisticUrl()),
+                "对象实例统计接口未配置", HttpStatus.BAD_REQUEST);
+        String url = UriComponentsBuilder.fromUriString(ontologyProperties.getMetaStatisticUrl())
+                .queryParam("uniqueIdentifier", uniqueIdentifier)
+                .encode()
+                .toUriString();
+        MetaStatisticResponse response = parse(request(url, "查询对象实例统计失败"), MetaStatisticResponse.class, "查询对象实例统计失败");
+        checkSuccess(response.getCode(), response.getMessage(), "查询对象实例统计失败");
+        PreconditionUtils.checkNotNull(response.getData(), "对象实例统计返回为空", HttpStatus.BAD_REQUEST);
+        return response.getData().getEntityCount() == null ? 0 : response.getData().getEntityCount();
+    }
+
+    private void checkSuccess(Integer code, String message, String failurePrefix) {
+        PreconditionUtils.checkArgument(Integer.valueOf(200).equals(code),
+                StringUtils.isBlank(message) ? failurePrefix : failurePrefix + "：" + message,
+                HttpStatus.BAD_REQUEST);
+    }
+
+    private <T> T parse(String raw, Class<T> type, String failurePrefix) {
         try {
-            return getStatistic(spaceId, currentAccessToken());
+            T response = objectMapper.readValue(raw, type);
+            PreconditionUtils.checkNotNull(response, failurePrefix, HttpStatus.BAD_REQUEST);
+            return response;
+        } catch (BusinessException ex) {
+            throw ex;
+        } catch (Exception ex) {
+            throw new BusinessException(failurePrefix, HttpStatus.BAD_REQUEST);
+        }
+    }
+
+    private String request(String url, String failurePrefix) {
+        try {
+            return get(url, currentAccessToken());
         } catch (RestClientResponseException ex) {
             if (ex.getStatusCode().value() != HttpStatus.UNAUTHORIZED.value()) {
-                throw new BusinessException(failureMessage(ex), HttpStatus.BAD_REQUEST);
+                throw new BusinessException(failureMessage(failurePrefix, ex), HttpStatus.BAD_REQUEST);
             }
             clearAccessToken();
             try {
-                return getStatistic(spaceId, currentAccessToken());
+                return get(url, currentAccessToken());
             } catch (RestClientException retryEx) {
-                throw new BusinessException(failureMessage(retryEx), HttpStatus.BAD_REQUEST);
+                throw new BusinessException(failureMessage(failurePrefix, retryEx), HttpStatus.BAD_REQUEST);
             }
         } catch (RestClientException ex) {
-            throw new BusinessException(failureMessage(ex), HttpStatus.BAD_REQUEST);
+            throw new BusinessException(failureMessage(failurePrefix, ex), HttpStatus.BAD_REQUEST);
         }
     }
 
-    private String failureMessage(RestClientException ex) {
+    private String failureMessage(String failurePrefix, RestClientException ex) {
         if (ex instanceof RestClientResponseException responseException) {
-            return "查询空间分类统计失败：HTTP " + responseException.getStatusCode().value()
+            return failurePrefix + "：HTTP " + responseException.getStatusCode().value()
                     + " " + StringUtils.abbreviate(responseException.getResponseBodyAsString(), 200);
         }
-        return "查询空间分类统计失败：" + StringUtils.abbreviate(ex.getMessage(), 200);
+        return failurePrefix + "：" + StringUtils.abbreviate(ex.getMessage(), 200);
     }
 
-    private String getStatistic(Integer spaceId, String token) {
+    private String get(String url, String token) {
         return restClient.get()
-                .uri(ontologyProperties.getCategoryStatisticUrl() + "?spaceId=" + spaceId)
+                .uri(url)
                 .header(ACCESS_TOKEN, token)
                 .retrieve()
                 .body(String.class);
@@ -142,25 +175,41 @@ public class OntologySpaceStatisticClient {
 
     @Data
     @JsonIgnoreProperties(ignoreUnknown = true)
-    public static class CategoryStatisticResponse {
+    public static class CategoryTreeResponse {
         private Integer code;
         private String message;
-        private SpaceCategoryStatistic data;
+        private CategoryNode data;
     }
 
     @Data
     @JsonIgnoreProperties(ignoreUnknown = true)
-    public static class SpaceCategoryStatistic {
-        private Integer spaceId;
-        private Integer targetCount;
-        private List<SpaceCategoryStat> categories;
-    }
-
-    @Data
-    @JsonIgnoreProperties(ignoreUnknown = true)
-    public static class SpaceCategoryStat {
+    public static class CategoryNode {
         private Integer categoryId;
         private String name;
-        private Integer instanceCount;
+        private List<MetaInfo> ontologyMetaInfos;
+        private List<CategoryNode> children;
+    }
+
+    @Data
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public static class MetaInfo {
+        private String uniqueIdentifier;
+        private String displayName;
+        private Integer ontologyCategoryId;
+    }
+
+    @Data
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public static class MetaStatisticResponse {
+        private Integer code;
+        private String message;
+        private MetaStatistic data;
+    }
+
+    @Data
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public static class MetaStatistic {
+        private String uniqueIdentifier;
+        private Integer entityCount;
     }
 }
