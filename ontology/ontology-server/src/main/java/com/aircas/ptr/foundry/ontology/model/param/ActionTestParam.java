@@ -47,7 +47,8 @@ public class ActionTestParam {
             + "行为绑定关系时用保留键 from、to 分别传关系两端的实例主键，与按对象 id 传的实例互不混用；"
             + "应用行为要新建实例的那一端可以不传，只传另一端：缺的一端必须是行为请求对象，且该对象只写主表、不被入参读取；"
             + "自关系仍需两端都传；"
-            + "实例主键可以写成数组（如 {\"from\":[1,2]}）作为批量测试的候选值，按 inputMode 展开成多组",
+            + "实例主键可以写成数组（如 {\"from\":[1,2]}）作为批量测试的候选值，按 inputMode 展开成多组；"
+            + "没选的一端可以给空数组（如 {\"from\":[1],\"to\":[]}），空数组按没传处理，用于只传一端、另一端由本次新建实例补齐",
             example = "{\"3f2a9c1e-7b4d-4a86-9e21-5c8d1f0a6b34\":1,\"a5e8c206-3f17-4d92-8b74-1c6f9d3e5028\":2}")
     private Map<String, Object> entityPrimaryKeys;
 
@@ -74,7 +75,8 @@ public class ActionTestParam {
             + "按子级键给位置时不传 ontologyIdentifier，读哪个对象由创建行为时的绑定行决定，传了报错；"
             + "按元素给位置时一条列表可以由不同对象的行拼成，绑定跨多个对象时元素里必须传 ontologyIdentifier；"
             + "命中时优先于 entityPrimaryKeys，只影响该入参的读取，不影响出参写回和关系落库；"
-            + "绑定落在关系端点对象上也按这里指定的实例读，关系边仍由 from/to 决定；不绑算子的行为也不支持",
+            + "绑定落在关系端点对象上也按这里指定的实例读，关系边仍由 from/to 决定；不绑算子的行为也不支持；"
+            + "某个入参还没选数据位置时给空数组等同没配",
             example = "{\"name\":[{\"entityPrimaryKey\":11}],"
                     + "\"tracks.longitude\":[[{\"entityPrimaryKey\":1,\"dataPrimaryKeys\":{\"track\":11}},"
                     + "{\"entityPrimaryKey\":1,\"dataPrimaryKeys\":{\"track\":12}}],"

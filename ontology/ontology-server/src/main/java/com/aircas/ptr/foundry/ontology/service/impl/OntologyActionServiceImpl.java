@@ -5817,9 +5817,9 @@ public class OntologyActionServiceImpl extends ServiceImpl<OntologyActionMapper,
                 .ontologySpaceId(param.getOntologySpaceId())
                 .actionApi(param.getActionApi())
                 .entityPrimaryKey(param.getEntityPrimaryKey())
-                .entityPrimaryKeys(param.getEntityPrimaryKeys())
+                .entityPrimaryKeys(normalizeEmptySelections(param.getEntityPrimaryKeys()))
                 .writeBackEntityPrimaryKey(param.getWriteBackEntityPrimaryKey())
-                .inputParams(param.getInputParams())
+                .inputParams(normalizeEmptyPositions(param.getInputParams()))
                 .outputParams(param.getOutputParams())
                 .dataPrimaryKey(param.getDataPrimaryKey())
                 .linkEntityPrimaryKey(param.getLinkEntityPrimaryKey())
@@ -5829,6 +5829,40 @@ public class OntologyActionServiceImpl extends ServiceImpl<OntologyActionMapper,
                 .inputMode(param.getInputMode())
                 .listReadRules(param.getListReadRules())
                 .build();
+    }
+
+    /**
+     * 前端没选实例时会把键留着、值给成空数组（如关系只传一端 {"from":[1],"to":[]}）。
+     * 空数组按「没给」处理：不成候选值轴，也不作为实例主键传给执行侧。
+     */
+    private Map<String, Object> normalizeEmptySelections(Map<String, Object> entityPrimaryKeys) {
+        if (entityPrimaryKeys == null || entityPrimaryKeys.isEmpty()) {
+            return entityPrimaryKeys;
+        }
+        var normalized = new LinkedHashMap<String, Object>(entityPrimaryKeys.size());
+        entityPrimaryKeys.forEach((objectId, primaryKey) -> {
+            if (primaryKey instanceof List<?> list && list.isEmpty()) {
+                return;
+            }
+            normalized.put(objectId, primaryKey);
+        });
+        return normalized.size() == entityPrimaryKeys.size() ? entityPrimaryKeys : normalized;
+    }
+
+    /** 入参方向没选数据位置时前端同样给空数组，按「没配」处理，不参与取值轴也不报错 */
+    private Map<String, ActionInputPositionsParam> normalizeEmptyPositions(
+            Map<String, ActionInputPositionsParam> inputParams) {
+        if (inputParams == null || inputParams.isEmpty()) {
+            return inputParams;
+        }
+        var normalized = new LinkedHashMap<String, ActionInputPositionsParam>(inputParams.size());
+        inputParams.forEach((paramName, positions) -> {
+            if (positions == null || positions.isEmpty()) {
+                return;
+            }
+            normalized.put(paramName, positions);
+        });
+        return normalized.size() == inputParams.size() ? inputParams : normalized;
     }
 
     /**
