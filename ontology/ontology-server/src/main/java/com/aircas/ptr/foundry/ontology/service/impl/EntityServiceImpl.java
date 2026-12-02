@@ -1421,6 +1421,17 @@ public class EntityServiceImpl implements EntityService {
                                           Integer pageNum,
                                           Integer pageSize,
                                           Boolean needFilterVisibility) {
+        return getEntities(ontologyUniqueIdentifier, propertyName, propertyValue, null, pageNum, pageSize, needFilterVisibility);
+    }
+
+    @Override
+    public Page<EntityInfoVO> getEntities(String ontologyUniqueIdentifier,
+                                          String propertyName,
+                                          Object propertyValue,
+                                          String keyword,
+                                          Integer pageNum,
+                                          Integer pageSize,
+                                          Boolean needFilterVisibility) {
         var ontologyMeta = metaMapper.selectOne(new LambdaQueryWrapper<OntologyMeta>().eq(OntologyMeta::getUniqueIdentifier, ontologyUniqueIdentifier));
         Page<EntityInfoVO> result = new Page<EntityInfoVO>().setSize(pageSize).setCurrent(pageNum);
         var props = propertyMapper.selectList(new LambdaQueryWrapper<OntologyProperty>().eq(OntologyProperty::getOntologyUniqueIdentifier, ontologyUniqueIdentifier));
@@ -1445,12 +1456,19 @@ public class EntityServiceImpl implements EntityService {
         var titleKey = primaryPropMap.values().stream().filter(v -> v.getIsTitleKey() == 1).findFirst();
 
         String columnName = null;
-        if (StringUtils.isNotEmpty(propertyName) && propertyValue != null) {
+        Object filterValue = null;
+        String filterOp = null;
+        if (StringUtils.isNotBlank(keyword)) {
+            // 关键字按名称键模糊匹配，对象没有名称键时回退主键列
+            var keywordProp = titleKey.orElse(primaryProperty);
+            columnName = keywordProp.getDatasourceColumnName();
+            filterValue = keyword.trim();
+            filterOp = "LIKE";
+        } else if (StringUtils.isNotEmpty(propertyName) && propertyValue != null) {
             var property = props.stream().filter(v -> v.getDisplayName().equals(propertyName)).findFirst();
             PreconditionUtils.checkArgument(property.isPresent() && StringUtils.isNotEmpty(property.get().getDatasourceColumnName()), "属性名称不存在或没有关联数据源：" + propertyName, HttpStatus.BAD_REQUEST);
             columnName = property.get().getDatasourceColumnName();
-            var propertyType = property.get().getPropertyType();
-            propertyValue = OntologyDataTypeEnum.convert(propertyType, propertyValue);
+            filterValue = OntologyDataTypeEnum.convert(property.get().getPropertyType(), propertyValue);
         }
         //分页查询实体数据
         var hasDeletedField = tableMetadataMapper.isColumnExist(schemaName, primaryDatasource, "is_deleted");
@@ -1459,12 +1477,13 @@ public class EntityServiceImpl implements EntityService {
                 primaryDatasource,
                 primaryPropMap.values().stream().map(v -> v.getDatasourceColumnName()).collect(Collectors.toList()),
                 columnName,
-                propertyValue,
+                filterValue,
                 pageSize,
                 (pageNum - 1) * pageSize,
-                hasDeletedField
+                hasDeletedField,
+                filterOp
         );
-        var total = objectMapper.queryCount(schemaName, primaryDatasource, columnName, propertyValue, hasDeletedField);
+        var total = objectMapper.queryCount(schemaName, primaryDatasource, columnName, filterValue, hasDeletedField, filterOp);
 
         var entityRecords = records.stream().map(r -> {
             var entityPK = r.entrySet().stream()
@@ -2240,7 +2259,10 @@ public class EntityServiceImpl implements EntityService {
         if (param != null && StringUtils.isNotEmpty(param.getOntologyUniqueIdentifier())
                 && legacyMappingNeedsInstance(context.getActionDetailVO())) {
             objectIds.add(param.getOntologyUniqueIdentifier());
-            readObjectIds.add(param.getOntologyUniqueIdentifier());
+            // 只有入参要读实例才必须选：老数据出参写属性没选实例时按写回规则处理（子表报错、主表新建）
+            if (legacyMappingNeedsReadInstance(context.getActionDetailVO())) {
+                readObjectIds.add(param.getOntologyUniqueIdentifier());
+            }
         }
         var coveredObjects = paramCoveredObjects(context, param, excludeObjectId);
         for (var objectId : objectIds) {
@@ -2259,6 +2281,14 @@ public class EntityServiceImpl implements EntityService {
             // 集合入参没选实例时，按同一对象在别的入参上选过的实例兜底读取；写回方向仍需显式选实例
             if (primaryKey == null && readsObject) {
                 primaryKey = paramTargetPrimaryKey(context, param, objectId);
+            }
+            // 只写出参的对象没选实例：绑定全在主表时按新建实例处理，不需要读实例数据，跳过加载
+            if (primaryKey == null && !readsObject) {
+                PreconditionUtils.checkArgument(!writebackRequiresInstance(context, objectId),
+                        "对象[" + objectDisplayName(objectId) + "]的子表属性回写需要选择实例："
+                                + "子表新增的行要挂到具体实例上，请在 entityPrimaryKeys 里按对象传实例主键，"
+                                + "或用 outputEntities/outputParams 指定实例", HttpStatus.BAD_REQUEST);
+                continue;
             }
             PreconditionUtils.checkNotNull(primaryKey,
                     "对象[" + objectId + "]未选择实例数据，无法执行行为："
@@ -2854,6 +2884,60 @@ public class EntityServiceImpl implements EntityService {
             var outputWritesProperty = mapping.getCategory() == FunctionParamCategoryEnum.OUTPUT
                     && mapping.getOutputMode() == ActionOutputModeEnum.WRITE_PROPERTY;
             if (inputNeedsInstance || outputWritesProperty) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** 老数据里没写对象id的入参绑定行是否有需要实例数据的：只有这些行决定对象是否必须读实例 */
+    private boolean legacyMappingNeedsReadInstance(OntologyActionDetailVO detail) {
+        if (detail == null || CollectionUtils.isEmpty(detail.getMappingIns())) {
+            return false;
+        }
+        return detail.getMappingIns().stream()
+                .filter(mapping -> StringUtils.isEmpty(mapping.getOntologyUniqueIdentifier()))
+                .anyMatch(this::isInstanceInputRow);
+    }
+
+    /**
+     * 只写出参、不读实例的对象，写回属性是否落在子表，且这条子表绑定没有按行单独指定实例。
+     * <p>只有这种行在对象级没选实例时无处置：子表新增的行要挂到具体实例上。
+     * 子表行已经在 outputParams 里逐行点了实例时，对象级不选实例是合法的（其余主表列按新建实例处理）。
+     * 属性元数据缺失（绑定已失效）时返回 false，交给回写链路按原口径告警跳过。</p>
+     */
+    private boolean writebackRequiresInstance(ActionContextInfoDTO context, String objectId) {
+        var props = context.getObjectProperties() == null ? null : context.getObjectProperties().get(objectId);
+        if (CollectionUtils.isEmpty(props)) {
+            return false;
+        }
+        var primaryProp = props.stream()
+                .filter(prop -> Integer.valueOf(1).equals(prop.getIsPrimaryKey()))
+                .findFirst().orElse(null);
+        if (primaryProp == null) {
+            return false;
+        }
+        var propById = props.stream().collect(Collectors.toMap(
+                OntologyProperty::getUniqueIdentifier, prop -> prop, (existing, ignored) -> existing));
+        var legacyObjectId = legacyActionObject(context, context.getEntityActionExecuteParam());
+        for (var mapping : CollectionUtils.emptyIfNull(context.getMappings())) {
+            if (!isPropertyWriteOutputRow(mapping) || mapping.getPropertyUniqueIdentifier() == null) {
+                continue;
+            }
+            var rowObjectId = StringUtils.isNotEmpty(mapping.getOntologyUniqueIdentifier())
+                    ? mapping.getOntologyUniqueIdentifier() : legacyObjectId;
+            if (!StringUtils.equals(objectId, rowObjectId)) {
+                continue;
+            }
+            var prop = propById.get(mapping.getPropertyUniqueIdentifier());
+            if (prop == null) {
+                continue;
+            }
+            if (Objects.equals(prop.getDatasourceId(), primaryProp.getDatasourceId())) {
+                continue;
+            }
+            var rowTarget = outputTargetFor(context, mapping);
+            if (rowTarget == null || rowTarget.getEntityPrimaryKey() == null) {
                 return true;
             }
         }
@@ -3579,9 +3663,13 @@ public class EntityServiceImpl implements EntityService {
     }
 
     /**
-     * 按出参绑定把算子输出写回对象属性：主表列走 update，分组表补一行 insert。
+     * 按出参绑定把算子输出写回对象属性：主表列有实例走 update，分组表补一行 insert。
+     * <p>主表没选实例时本次执行新建一个实例（主键由表上的序列/默认值生成），写入的列就是这一行；
+     * 子表写回必须选实例——新增的行要挂到具体实例上，没实例无处可挂。</p>
      * <p>写回按「对象 + 实例主键」分组，不是只按对象：同一对象的两个出参各写一个实例时（outputParams）
      * 会分成两组，各自用自己的主键更新，不会把两行的值合并写到同一个实例。</p>
+     * <p>出参声明为集合（LIST）且主表没选实例时，每个元素新建一条实例：集合列逐元素成行，
+     * 同目标的单值列每行填同一个值；选了实例则只更新那一个实例，取最后一条元素。</p>
      */
     private void writeFunctionOutputToProperties(String jsonString, ActionContextInfoDTO actionContext) {
         //更新实体属性值
@@ -3627,6 +3715,10 @@ public class EntityServiceImpl implements EntityService {
         var param = actionContext.getEntityActionExecuteParam();
         Map<WriteTarget, List<EntityUpdateParam.ColumnUpdate>> columnUpdatesByTarget = new LinkedHashMap<>();
         Map<WriteTarget, Map<String, Map<String, Object>>> insertMap = new LinkedHashMap<>();
+        // 未选实例的主表出参：本次调用为这个对象新建一个实例，写入的列由这些绑定攒出来
+        Map<WriteTarget, Map<String, Object>> mainInsertMap = new LinkedHashMap<>();
+        // 未选实例的主表集合出参：一列取一批值，最后和同目标的单值列逐元素成行走批量新增
+        Map<WriteTarget, List<WildcardColumn>> batchInsertMap = new LinkedHashMap<>();
         // 指定了分组行主键的出参：写回目标 -> 分组表 -> (行主键 + 待更新列)，按行改而不是插新行
         Map<WriteTarget, Map<String, RowUpdate>> updateRowMap = new LinkedHashMap<>();
         // 取值路径含 [*] 的出参：按「写回目标 + 分组表 + 循环数组」攒成一组，最后逐元素 zip 成多行插子表
@@ -3652,12 +3744,19 @@ public class EntityServiceImpl implements EntityService {
             var primaryProp = primaryPropByObject.get(objectId);
             PreconditionUtils.checkNotNull(primaryProp,
                     "对象[" + objectId + "]未配置主键属性，无法写回", HttpStatus.BAD_REQUEST);
-            var entityPrimaryKey = datalakeKey(primaryProp.getDatasourceSchema(), primaryProp.getDatasourceId(),
-                    primaryProp.getDatasourceColumnName(), resolveOutputPrimaryKey(actionContext, param, out, objectId));
-            PreconditionUtils.checkNotNull(entityPrimaryKey,
-                    "对象[" + objectId + "]未选择实例数据，无法写回", HttpStatus.BAD_REQUEST);
-            var writeTarget = new WriteTarget(objectId, entityPrimaryKey);
+            PreconditionUtils.checkArgument(StringUtils.isNotEmpty(prop.getDatasourceId()),
+                    "出参回写的属性[" + prop.getDisplayName() + "]还没有关联数据源字段，值落不到列上", HttpStatus.BAD_REQUEST);
+            var selectedPrimaryKey = resolveOutputPrimaryKey(actionContext, param, out, objectId);
             var toMainTable = prop.getDatasourceId().equals(primaryProp.getDatasourceId());
+            // 子表写回要挂到具体实例上，没选实例必须报错；主表没选实例时本次执行新建一个实例
+            PreconditionUtils.checkArgument(selectedPrimaryKey != null || toMainTable,
+                    "对象[" + objectDisplayName(objectId) + "]的子表属性[" + prop.getDisplayName()
+                            + "]回写需要选择实例：子表新增的行要挂到具体实例上，请在 entityPrimaryKeys 里按对象传实例主键，"
+                            + "或用 outputEntities/outputParams 指定实例", HttpStatus.BAD_REQUEST);
+            var entityPrimaryKey = selectedPrimaryKey == null ? null
+                    : datalakeKey(primaryProp.getDatasourceSchema(), primaryProp.getDatasourceId(),
+                    primaryProp.getDatasourceColumnName(), selectedPrimaryKey);
+            var writeTarget = new WriteTarget(objectId, entityPrimaryKey);
             var rowKey = toMainTable ? null
                     : outputRowKeyFor(actionContext, out, objectId, prop.getStorageGroup());
             // 通配出参：一列取一批值，先攒着，最后和同组其它列逐元素成行插子表
@@ -3669,21 +3768,50 @@ public class EntityServiceImpl implements EntityService {
                                 readWildcardValues(wildcardRoot, out, outParamName, prop, toMainTable, rowKey)));
                 return;
             }
-            // 取不到值：改已有的行必须报错，用 null 会把原值抹掉；新增子表行没有原值，按空值补齐继续插
+            // 集合出参绑主表：没选实例一个元素新建一条实例；选了实例用最后一条元素更新那一条
+            var outParam = outputParamOf(functionOutputParams, out.getFunctionParamId());
+            if (toMainTable && isBatchOutput(outParam)) {
+                var values = readBatchOutputValues(jsonString, out, outParamName, outParam, prop);
+                if (entityPrimaryKey == null) {
+                    batchInsertMap.computeIfAbsent(writeTarget, key -> new ArrayList<>())
+                            .add(new WildcardColumn(prop.getDatasourceColumnName(), prop.getDisplayName(), values));
+                } else {
+                    PreconditionUtils.checkArgument(!values.isEmpty(),
+                            "集合出参为空，选中的实例没有可写回的值：属性[" + prop.getDisplayName() + "]",
+                            HttpStatus.BAD_REQUEST);
+                    var lastValue = values.get(values.size() - 1);
+                    PreconditionUtils.checkNotNull(lastValue,
+                            "集合出参最后一条元素里没有属性[" + prop.getDisplayName()
+                                    + "]的值，选中的实例无法更新", HttpStatus.BAD_REQUEST);
+                    columnUpdatesByTarget.computeIfAbsent(writeTarget, key -> Lists.newArrayList())
+                            .add(EntityUpdateParam.ColumnUpdate.builder()
+                                    .datasourceColumnName(prop.getDatasourceColumnName())
+                                    .columnValue(lastValue)
+                                    .propertyUniqIdentifier(out.getPropertyUniqueIdentifier())
+                                    .build());
+                }
+                return;
+            }
+            // 取不到值：改已有的行必须报错，用 null 会把原值抹掉；新增的行（子表新行、未选实例的主表新行）没有原值可抹，按空值补齐继续插
             if (actualValue == null) {
-                PreconditionUtils.checkArgument(!toMainTable && rowKey == null,
+                PreconditionUtils.checkArgument(entityPrimaryKey == null || (!toMainTable && rowKey == null),
                         "出参回写取不到值：属性[" + prop.getDisplayName()
                                 + "]的取值路径 " + out.getFunctionParamExpression()
                                 + " 在算子返回结果里不存在或值为 null", HttpStatus.BAD_REQUEST);
             }
-            //主数据源列
+            //主数据源列：选了实例改那一个实例，没选实例攒成新实例的插入列
             if (toMainTable) {
-                columnUpdatesByTarget.computeIfAbsent(writeTarget, key -> Lists.newArrayList())
-                        .add(EntityUpdateParam.ColumnUpdate.builder()
-                                .datasourceColumnName(prop.getDatasourceColumnName())
-                                .columnValue(actualValue)
-                                .propertyUniqIdentifier(out.getPropertyUniqueIdentifier())
-                                .build());
+                if (entityPrimaryKey == null) {
+                    mainInsertMap.computeIfAbsent(writeTarget, key -> new LinkedHashMap<>())
+                            .put(prop.getDatasourceColumnName(), actualValue);
+                } else {
+                    columnUpdatesByTarget.computeIfAbsent(writeTarget, key -> Lists.newArrayList())
+                            .add(EntityUpdateParam.ColumnUpdate.builder()
+                                    .datasourceColumnName(prop.getDatasourceColumnName())
+                                    .columnValue(actualValue)
+                                    .propertyUniqIdentifier(out.getPropertyUniqueIdentifier())
+                                    .build());
+                }
             } else {
                 if (rowKey != null) {
                     updateRowMap.computeIfAbsent(writeTarget, key -> new LinkedHashMap<>())
@@ -3759,6 +3887,8 @@ public class EntityServiceImpl implements EntityService {
             });
         }
         insertWildcardRows(wildcardGroups, primaryPropByObject, propMap);
+        insertBatchGeneratedInstances(batchInsertMap, mainInsertMap, primaryPropByObject, propMap, actionContext);
+        insertGeneratedInstances(mainInsertMap, primaryPropByObject, propMap, actionContext);
     }
 
     /**
@@ -3989,6 +4119,244 @@ public class EntityServiceImpl implements EntityService {
                 .map(OntologyProperty::getDatasourceColumnName)
                 .filter(StringUtils::isNotEmpty)
                 .forEach(columnName -> columns.putIfAbsent(columnName, null));
+    }
+
+    /**
+     * 未选实例的主表写回：为每个「对象 + 空实例」目标新建一个实例。
+     * <p>主键优先用出参绑定的主键值，没绑就由表上的序列/默认值生成；插入后补实例节点，
+     * 否则实例列表和关系页看不到这一行。生成的主键记回本次上下文，后面的关系边要按它定位本端实例。</p>
+     */
+    private void insertGeneratedInstances(Map<WriteTarget, Map<String, Object>> rows,
+                                          Map<String, OntologyProperty> primaryPropByObject,
+                                          Map<String, OntologyProperty> propMap,
+                                          ActionContextInfoDTO actionContext) {
+        rows.forEach((target, columns) -> {
+            var primaryProp = primaryPropByObject.get(target.objectId());
+            PreconditionUtils.checkNotNull(primaryProp,
+                    "对象[" + objectDisplayName(target.objectId()) + "]未配置主键属性，无法新建实例", HttpStatus.BAD_REQUEST);
+            var schema = primaryProp.getDatasourceSchema();
+            var table = primaryProp.getDatasourceId();
+            var primaryColumn = primaryProp.getDatasourceColumnName();
+            checkGeneratedInstanceColumns(target.objectId(), schema, table, primaryColumn, columns, propMap);
+            var inserted = objectMapper.batchInsertObjectReturnKey(schema, table,
+                    Lists.newArrayList(columns), primaryColumn);
+            var primaryKey = CollectionUtils.isEmpty(inserted) ? null : inserted.get(0);
+            PreconditionUtils.checkNotNull(primaryKey,
+                    "对象[" + objectDisplayName(target.objectId()) + "]主表的主键列[" + primaryColumn
+                            + "]没有默认值/序列，无法自动生成实例主键：请在出参里绑定主键属性，或给主表主键列加序列",
+                    HttpStatus.BAD_REQUEST);
+            var entityPropertyMap = new LinkedHashMap<String, Object>(columns);
+            entityPropertyMap.put(primaryColumn, primaryKey);
+            completeEntityNode(target.objectId(), entityPropertyMap);
+            rememberGeneratedPrimaryKey(actionContext, target.objectId(), primaryKey);
+            log.info("行为写回：对象[{}]未选实例，已新建实例，主键={}",
+                    objectDisplayName(target.objectId()), primaryKey);
+        });
+    }
+
+    /**
+     * 集合出参批量新建主表实例：同一「对象 + 空实例」目标下，集合列按元素逐个成行，
+     * 单值列（标量出参、外部入参）每行填同一个值。
+     * <p>各集合列的元素个数必须一致：不一致说明有列的路径指向了别的数组，截到最短会留下错位的行，整组一行都不建。
+     * 空集合本次不建实例；建出来的每个实例都补节点，主键按第一行记回上下文，关系边继续按它定位本端。</p>
+     */
+    private void insertBatchGeneratedInstances(Map<WriteTarget, List<WildcardColumn>> batchRows,
+                                               Map<WriteTarget, Map<String, Object>> plainRows,
+                                               Map<String, OntologyProperty> primaryPropByObject,
+                                               Map<String, OntologyProperty> propMap,
+                                               ActionContextInfoDTO actionContext) {
+        batchRows.forEach((target, batchColumns) -> {
+            var primaryProp = primaryPropByObject.get(target.objectId());
+            PreconditionUtils.checkNotNull(primaryProp,
+                    "对象[" + objectDisplayName(target.objectId()) + "]未配置主键属性，无法新建实例", HttpStatus.BAD_REQUEST);
+            var sizes = batchColumns.stream().map(column -> column.values().size()).distinct().toList();
+            PreconditionUtils.checkArgument(sizes.size() == 1,
+                    "对象[" + objectDisplayName(target.objectId()) + "]的集合出参元素个数不一致，无法逐元素成行："
+                            + describeWildcardColumns(batchColumns)
+                            + "，请检查这些列的取值路径是否都指向同一个数组", HttpStatus.BAD_REQUEST);
+            var rowCount = sizes.get(0);
+            var plainColumns = plainRows.remove(target);
+            if (rowCount == 0) {
+                log.warn("集合出参数组为空，本次不新建实例：对象={}，{}", objectDisplayName(target.objectId()),
+                        describeWildcardColumns(batchColumns));
+                return;
+            }
+            var schema = primaryProp.getDatasourceSchema();
+            var table = primaryProp.getDatasourceId();
+            var primaryColumn = primaryProp.getDatasourceColumnName();
+            var rows = new ArrayList<Map<String, Object>>(rowCount);
+            for (int i = 0; i < rowCount; i++) {
+                var row = new LinkedHashMap<String, Object>();
+                if (MapUtils.isNotEmpty(plainColumns)) {
+                    row.putAll(plainColumns);
+                }
+                for (var column : batchColumns) {
+                    row.put(column.columnName(), column.values().get(i));
+                }
+                rows.add(row);
+            }
+            checkGeneratedInstanceColumns(target.objectId(), schema, table, primaryColumn, rows.get(0), propMap);
+            var inserted = objectMapper.batchInsertObjectReturnKey(schema, table, rows, primaryColumn);
+            PreconditionUtils.checkArgument(inserted != null && inserted.size() == rowCount,
+                    "对象[" + objectDisplayName(target.objectId()) + "]批量新建实例失败：期望 " + rowCount
+                            + " 行，实际返回主键 " + (inserted == null ? 0 : inserted.size()) + " 个",
+                    HttpStatus.BAD_REQUEST);
+            for (int i = 0; i < rowCount; i++) {
+                var primaryKey = inserted.get(i);
+                PreconditionUtils.checkNotNull(primaryKey,
+                        "对象[" + objectDisplayName(target.objectId()) + "]主表的主键列[" + primaryColumn
+                                + "]没有默认值/序列，无法自动生成实例主键：请在出参里绑定主键属性，或给主表主键列加序列",
+                        HttpStatus.BAD_REQUEST);
+                var entityPropertyMap = new LinkedHashMap<String, Object>(rows.get(i));
+                entityPropertyMap.put(primaryColumn, primaryKey);
+                completeEntityNode(target.objectId(), entityPropertyMap);
+                if (i == 0) {
+                    rememberGeneratedPrimaryKey(actionContext, target.objectId(), primaryKey);
+                }
+            }
+            log.info("行为写回：对象[{}]集合出参已批量新建实例 {} 个，主键={}",
+                    objectDisplayName(target.objectId()), rowCount, inserted);
+        });
+    }
+
+    /** 出参是否声明为集合：集合出参绑主表且没选实例时按元素各建一条实例 */
+    private boolean isBatchOutput(FunctionParameterVO param) {
+        return param != null && param.paramTypeEnum() == FunctionParamTypeEnum.LIST;
+    }
+
+    private FunctionParameterVO outputParamOf(List<FunctionParameterVO> params, Long functionParamId) {
+        if (functionParamId == null) {
+            return null;
+        }
+        return params.stream()
+                .filter(p -> Objects.equals(p.getParamId(), functionParamId))
+                .findFirst().orElse(null);
+    }
+
+    /**
+     * 集合出参按元素取值：出参声明为 LIST 就是「一个元素一条实例」，取值路径自动按元素展开（等同手工写 [*]）。
+     * <p>路径只写到出参名、定位不到元素内字段时直接报错，不把整个对象当值；空数组合法（本次不新增）；
+     * 整批全是 null、元素形状与属性类型不匹配都在落库前拦住。</p>
+     */
+    private List<Object> readBatchOutputValues(String jsonString, ActionParamMappingVO out, String outParamName,
+                                               FunctionParameterVO outParam, OntologyProperty prop) {
+        var expression = batchElementExpression(out.getFunctionParamExpression(), outParam);
+        PreconditionUtils.checkArgument(FunctionOutputValueReader.hasWildcard(expression),
+                "集合出参的取值路径无法定位到元素：属性[" + prop.getDisplayName() + "]的取值路径 "
+                        + out.getFunctionParamExpression() + " 请写到元素内的字段（如 出参名.字段名）",
+                HttpStatus.BAD_REQUEST);
+        var root = FunctionOutputValueReader.parse(jsonString);
+        PreconditionUtils.checkNotNull(root,
+                "集合出参取不到数组：算子返回结果不是合法 JSON，属性[" + prop.getDisplayName() + "]",
+                HttpStatus.BAD_REQUEST);
+        var values = FunctionOutputValueReader.readMany(root, expression, outParamName);
+        PreconditionUtils.checkArgument(values != null,
+                "集合出参取不到数组：属性[" + prop.getDisplayName() + "]的取值路径 "
+                        + expression + " 在算子返回结果里定位不到数组", HttpStatus.BAD_REQUEST);
+        if (values.isEmpty()) {
+            return values;
+        }
+        PreconditionUtils.checkArgument(values.stream().anyMatch(Objects::nonNull),
+                "集合出参取不到值：属性[" + prop.getDisplayName() + "]的取值路径 "
+                        + expression + " 在数组元素里没有对应字段", HttpStatus.BAD_REQUEST);
+        var sample = values.stream().filter(Objects::nonNull).findFirst().orElse(null);
+        PreconditionUtils.checkArgument(FunctionOutputValueReader.shapeMatches(sample, prop.getPropertyType()),
+                "集合出参的元素形状与属性类型不匹配：属性[" + prop.getDisplayName() + "]取不到标量值，"
+                        + "请把取值路径写到元素内的具体字段（如 " + expression + ".字段名）", HttpStatus.BAD_REQUEST);
+        return convertWildcardValues(values, prop);
+    }
+
+    /** 集合出参的取值路径按元素展开：在出参名（没写就 $）后插入 [*]，前提是下一段确实是元素内的字段 */
+    private String batchElementExpression(String expression, FunctionParameterVO outParam) {
+        if (StringUtils.isBlank(expression) || FunctionOutputValueReader.hasWildcard(expression)) {
+            return expression;
+        }
+        var elementFieldNames = CollectionUtils.isEmpty(outParam.getFields()) ? Set.<String>of()
+                : outParam.getFields().stream().map(FunctionParameterVO::getParamName)
+                .filter(StringUtils::isNotEmpty).collect(Collectors.toSet());
+        var paramName = outParam.getParamName();
+        int insertAt = -1;
+        if (StringUtils.isNotEmpty(paramName) && expression.contains(paramName + ".")) {
+            insertAt = expression.indexOf(paramName + ".") + paramName.length();
+        } else if (expression.startsWith("$")) {
+            insertAt = 1;
+        }
+        if (insertAt < 0) {
+            return expression;
+        }
+        var next = segmentName(expression, insertAt);
+        if (next == null || (!elementFieldNames.isEmpty() && !elementFieldNames.contains(next))) {
+            return expression;
+        }
+        return expression.substring(0, insertAt) + "[*]" + expression.substring(insertAt);
+    }
+
+    /** 取路径中 from 位置之后的第一段名字（跳过 . 与 [） */
+    private String segmentName(String expression, int from) {
+        int start = from;
+        while (start < expression.length()
+                && (expression.charAt(start) == '.' || expression.charAt(start) == '[')) {
+            start++;
+        }
+        int end = start;
+        while (end < expression.length()
+                && expression.charAt(end) != '.' && expression.charAt(end) != '[') {
+            end++;
+        }
+        return start == end ? null : expression.substring(start, end);
+    }
+
+    /**
+     * 新建实例前确认必填列都有人给：UPDATE 可以只写绑定列，INSERT 缺非空列会被数据库直接拒掉，
+     * 先在这里点名，报错点才是行为配置而不是写库。
+     */
+    private void checkGeneratedInstanceColumns(String objectId, String schema, String table, String primaryColumn,
+                                               Map<String, Object> columns, Map<String, OntologyProperty> propMap) {
+        var notNullColumns = tableMetadataMapper.queryNotNullColumns(schema, table);
+        if (CollectionUtils.isEmpty(notNullColumns)) {
+            return;
+        }
+        var writtenColumns = columns.keySet().stream()
+                .filter(StringUtils::isNotEmpty)
+                .map(String::toLowerCase)
+                .collect(Collectors.toSet());
+        var missing = notNullColumns.stream()
+                .filter(column -> !writtenColumns.contains(column.toLowerCase()))
+                .collect(Collectors.toList());
+        if (missing.isEmpty()) {
+            return;
+        }
+        PreconditionUtils.checkArgument(missing.stream()
+                        .noneMatch(column -> StringUtils.equalsIgnoreCase(primaryColumn, column)),
+                "对象[" + objectDisplayName(objectId) + "]主表的主键列[" + primaryColumn
+                        + "]没有默认值/序列，无法自动生成实例主键：请在出参里绑定主键属性，或给主表主键列加序列",
+                HttpStatus.BAD_REQUEST);
+        var labels = missing.stream()
+                .map(column -> propMap.values().stream()
+                        .filter(prop -> Objects.equals(prop.getOntologyUniqueIdentifier(), objectId)
+                                && Objects.equals(prop.getDatasourceId(), table)
+                                && StringUtils.equalsIgnoreCase(prop.getDatasourceColumnName(), column))
+                        .map(OntologyProperty::getDisplayName)
+                        .filter(StringUtils::isNotEmpty)
+                        .findFirst().orElse(column))
+                .collect(Collectors.joining("、"));
+        throw new BusinessException("对象[" + objectDisplayName(objectId) + "]主表有必填列没有配回写绑定，"
+                + "新建实例落不下去：" + labels + "。请给这些字段补上绑定，或在主表里放开它们的非空约束",
+                HttpStatus.BAD_REQUEST);
+    }
+
+    /**
+     * 新建实例后把主键记回本次上下文：关系边按本端主键定位端点，不记的话刚建出来的实例边会按空端点跳过。
+     * <p>只改这一次调用的上下文，不动调用方传进来的共享 map——关系行为按对端并行执行时，
+     * 每个对端各自新建实例，共享 map 会被互相覆盖。</p>
+     */
+    private void rememberGeneratedPrimaryKey(ActionContextInfoDTO actionContext, String objectId, Object primaryKey) {
+        var keys = new LinkedHashMap<String, Object>();
+        if (MapUtils.isNotEmpty(actionContext.getEntityPrimaryKeys())) {
+            keys.putAll(actionContext.getEntityPrimaryKeys());
+        }
+        keys.put(objectId, primaryKey);
+        actionContext.setEntityPrimaryKeys(keys);
     }
 
     /** 一次写回的目标：对象 + 本次落到该对象的实例主键；同一对象的不同出参可以写到不同实例 */

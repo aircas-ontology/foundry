@@ -1,5 +1,6 @@
 package com.aircas.ptr.foundry.ontology.model.vo;
 
+import com.aircas.ptr.foundry.ontology.model.enums.OntologySourceEnum;
 import com.fasterxml.jackson.annotation.JsonFormat;
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.AllArgsConstructor;
@@ -93,6 +94,12 @@ public class OntologyMetaInfoVO {
 
     @Schema(name = "parentOntologyDisplayName", description = "父对象名称")
     private String parentOntologyDisplayName;
+
+    @Schema(name = "source", description = "对象创建来源：MANUAL 手动创建 / ASSET_BUILD 资产构建 / DATASOURCE_BUILD 数据源构建 / LLM_BUILD 大模型构建 / IMPORT 导入创建 / TOPIC_COPY 主题创建 / CANVAS 画布构建；存量对象为空")
+    private OntologySourceEnum source;
+
+    @Schema(name = "sourceName", description = "对象创建来源名称")
+    private String sourceName;
 
     @Schema(name = "entityCount", description = "实例数量")
     private Integer entityCount;

@@ -19,6 +19,7 @@ import com.aircas.ptr.foundry.ontology.model.enums.FunctionParamCategoryEnum;
 import com.aircas.ptr.foundry.ontology.model.enums.FunctionTypeEnum;
 import com.aircas.ptr.foundry.ontology.model.enums.OntologyExportTypeEnum;
 import com.aircas.ptr.foundry.ontology.model.enums.OntologyLinkTypeEnum;
+import com.aircas.ptr.foundry.ontology.model.enums.OntologySourceEnum;
 import com.aircas.ptr.foundry.ontology.model.enums.SpaceTypeEnum;
 import com.aircas.ptr.foundry.ontology.model.enums.Status;
 import com.aircas.ptr.foundry.ontology.model.param.ActionBasicFunctionConfig;
@@ -793,7 +794,7 @@ public class OntologySpaceServiceImpl extends ServiceImpl<OntologySpaceMapper, O
                     .setIconUrl(create.getIconUrl())
                     .setCategoryId(defaultOntologyCategoryId);
             metaParam.setSpaceId(spaceId);
-            String uid = ontologyMetaService.createOntology(metaParam);
+            String uid = ontologyMetaService.createOntology(metaParam, OntologySourceEnum.CANVAS);
             createdOntologyUid.put(create, uid);
             uidByFinalApiName.put(create.getApiName(), uid);
             summary.setCreatedOntologyCount(summary.getCreatedOntologyCount() + 1);
@@ -3723,7 +3724,7 @@ public class OntologySpaceServiceImpl extends ServiceImpl<OntologySpaceMapper, O
                 .categoryId(targetCategoryId)
                 .spaceId(spaceId)
                 .build();
-        return ontologyMetaService.createOntology(metaParam);
+        return ontologyMetaService.createOntology(metaParam, OntologySourceEnum.TOPIC_COPY);
     }
 
     private String createPropertyInSubspace(String ontologyIdentifier, OntologyProperty sourceProp, Integer categoryId) {

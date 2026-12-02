@@ -1,6 +1,7 @@
 package com.aircas.ptr.foundry.ontology.model.param;
 
 import com.aircas.ptr.foundry.common.constant.FunctionParamTypeEnum;
+import com.fasterxml.jackson.annotation.JsonCreator;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.AllArgsConstructor;
@@ -14,7 +15,9 @@ import java.util.List;
 
 @Data
 @Builder
-@AllArgsConstructor
+// 全参构造不参与 JSON 创建：Jackson 3 会把带参数名的构造当属性构造器，内部标记 paramValueSpecified
+// 缺省为 null 时触发 FAIL_ON_NULL_FOR_PRIMITIVES，任何入参请求都会解析失败
+@AllArgsConstructor(onConstructor_ = @JsonCreator(mode = JsonCreator.Mode.DISABLED))
 @NoArgsConstructor
 @Accessors(chain = true)
 @Schema(description = "参数")

@@ -33,13 +33,14 @@ public class OntologyEntityController {
     }
 
 
-    @Operation(summary = "实体分页查询（只返回实体主属性信息列表）")
+    @Operation(summary = "实体分页查询（只返回实体主属性信息列表，可按名称键关键字模糊搜索）")
     @GetMapping("/list")
     public RestResult<Page<EntityInfoVO>> getEntities(
             @RequestParam(required = true, name = "ontologyUniqueIdentifier") @Parameter(description = "对象id") @OntologyIdVerify String ontologyUniqueIdentifier,
+            @RequestParam(required = false) @Parameter(description = "关键字，按名称键模糊匹配；对象无名称键时回退主键列") String keyword,
             @RequestParam(required = false, defaultValue = "1") Integer pageNum,
             @RequestParam(required = false, defaultValue = "10") Integer pageSize) {
-        return RestResult.ofData(entityService.getEntities(ontologyUniqueIdentifier, "", "", pageNum, pageSize, false));
+        return RestResult.ofData(entityService.getEntities(ontologyUniqueIdentifier, "", "", keyword, pageNum, pageSize, false));
     }
 
 

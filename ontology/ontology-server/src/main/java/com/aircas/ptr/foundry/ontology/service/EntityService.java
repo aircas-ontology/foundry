@@ -74,6 +74,12 @@ public interface EntityService {
 
     Page<EntityInfoVO> getEntities(String ontologyUniqueIdentifier, String propertyName, Object propertyValue, Integer pageNum, Integer pageSize, Boolean needFilterVisibility);
 
+    /**
+     * 带关键字模糊搜索的分页查询：keyword 非空时按名称键（无名称键回退主键）模糊匹配，忽略 propertyName/propertyValue。
+     */
+    Page<EntityInfoVO> getEntities(String ontologyUniqueIdentifier, String propertyName, Object propertyValue, String keyword,
+                                   Integer pageNum, Integer pageSize, Boolean needFilterVisibility);
+
     List<EntityNode> getByByOntologyUniqIdentifier(String ontologyIdentifier);
 
     String executeAction(EntityActionExecuteParam param) throws Exception;

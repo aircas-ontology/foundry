@@ -5145,7 +5145,8 @@ public class OntologyActionServiceImpl extends ServiceImpl<OntologyActionMapper,
                 null,
                 Integer.MAX_VALUE,
                 0,
-                hasDeletedField);
+                hasDeletedField,
+                null);
         //执行每个实体的行为
         //获取行为关联关系下的对象的所有实体详情
         List<List<EntityPropertyDetailVO>> linkedEntities = entityService.getLinkedEntities(contextInfoDTO);

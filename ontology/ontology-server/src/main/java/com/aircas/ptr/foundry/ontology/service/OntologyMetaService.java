@@ -1,6 +1,7 @@
 package com.aircas.ptr.foundry.ontology.service;
 
 import com.aircas.ptr.foundry.ontology.model.enums.OntologyExportTypeEnum;
+import com.aircas.ptr.foundry.ontology.model.enums.OntologySourceEnum;
 import com.aircas.ptr.foundry.ontology.model.enums.QuerySortEnum;
 import com.aircas.ptr.foundry.ontology.model.enums.OntologyOrderByEnum;
 import com.aircas.ptr.foundry.ontology.model.dto.OntologyCreateDTO;
@@ -28,6 +29,15 @@ public interface OntologyMetaService extends IService<OntologyMeta> {
     String createOntology(OntologyMetaCreateParam ontologyCreateParam);
 
     /**
+     * 创建对象并记录创建来源。
+     *
+     * @param ontologyCreateParam 对象信息
+     * @param source              创建来源，为空按手动创建处理
+     * @return 新建对象的 uniqueIdentifier
+     */
+    String createOntology(OntologyMetaCreateParam ontologyCreateParam, OntologySourceEnum source);
+
+    /**
      * 资产构建对象：先创建对象元数据，再在该对象下逐条创建属性，全程一个事务，任一步失败整单回滚。
      *
      * <p>与 {@link #createOntology(OntologyMetaCreateParam)} 的区别仅在于属性随请求一起落库，
@@ -45,6 +55,15 @@ public interface OntologyMetaService extends IService<OntologyMeta> {
      * @return 新建对象的 uniqueIdentifier
      */
     String createOntologyWithProperties(OntologyAssetBuildParam param);
+
+    /**
+     * 资产构建对象并记录创建来源。
+     *
+     * @param param  对象信息 + 属性列表
+     * @param source 创建来源，为空按资产构建处理
+     * @return 新建对象的 uniqueIdentifier
+     */
+    String createOntologyWithProperties(OntologyAssetBuildParam param, OntologySourceEnum source);
 
     List<OntologyGroupMetaVO> getByGroupId(String groupId, OntologyOrderByEnum orderBy, QuerySortEnum sort);
 
@@ -135,6 +154,15 @@ public interface OntologyMetaService extends IService<OntologyMeta> {
     List<String> importOntologiesFromJson(String jsonContent);
 
     /**
+     * 从 JSON 字符串导入对象并记录创建来源（经 MCP 工具导入时记大模型构建）。
+     *
+     * @param jsonContent JSON 字符串，格式与导出模板一致
+     * @param source      创建来源，为空按导入创建处理
+     * @return 导入失败的对象 displayName 列表
+     */
+    List<String> importOntologiesFromJson(String jsonContent, OntologySourceEnum source);
+
+    /**
      * 导入对象到指定空间（不验证 displayName 唯一性，自动使用目标空间 ID）。
      *
      * @param targetSpaceId 目标空间 ID
@@ -151,6 +179,16 @@ public interface OntologyMetaService extends IService<OntologyMeta> {
      * @return 导入失败的对象 displayName 列表
      */
     List<String> importOntologiesToSpaceFromJson(Integer targetSpaceId, String jsonContent);
+
+    /**
+     * 从 JSON 字符串导入对象到指定空间并记录创建来源（经 MCP 工具导入时记大模型构建）。
+     *
+     * @param targetSpaceId 目标空间 ID
+     * @param jsonContent   JSON 字符串，格式与导出模板一致
+     * @param source        创建来源，为空按导入创建处理
+     * @return 导入失败的对象 displayName 列表
+     */
+    List<String> importOntologiesToSpaceFromJson(Integer targetSpaceId, String jsonContent, OntologySourceEnum source);
 
     /**
      * 导出对象（含 schema、对象级关系，可选实例数据），结构对齐导入模板。

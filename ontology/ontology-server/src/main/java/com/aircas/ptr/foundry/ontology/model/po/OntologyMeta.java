@@ -1,6 +1,7 @@
 package com.aircas.ptr.foundry.ontology.model.po;
 
 import com.aircas.ptr.foundry.common.util.DebeziumDateReader;
+import com.aircas.ptr.foundry.ontology.model.enums.OntologySourceEnum;
 import com.alibaba.fastjson2.annotation.JSONField;
 import com.baomidou.mybatisplus.annotation.*;
 import lombok.AllArgsConstructor;
@@ -107,5 +108,10 @@ public class OntologyMeta implements Serializable {
      * 对象分类id
      */
     private Integer ontologyCategoryId;
+
+    /**
+     * 对象创建来源，存量对象为空
+     */
+    private OntologySourceEnum source;
 
 }
