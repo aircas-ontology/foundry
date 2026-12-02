@@ -17,11 +17,13 @@ import com.aircas.ptr.foundry.topic.repository.EventAggMapper;
 import com.aircas.ptr.foundry.topic.repository.EventStageMapper;
 import com.aircas.ptr.foundry.topic.repository.TaskTopicMapper;
 import com.aircas.ptr.foundry.topic.service.TaskTopicService;
+import com.aircas.ptr.foundry.topic.service.support.OntologySpaceStatisticClient;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.spring.service.impl.ServiceImpl;
+import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -32,11 +34,14 @@ import org.springframework.transaction.annotation.Transactional;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.Date;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.stream.Collectors;
 
+@Slf4j
 @Service
 public class TaskTopicServiceImpl extends ServiceImpl<TaskTopicMapper, TaskTopic> implements TaskTopicService {
 
@@ -47,6 +52,9 @@ public class TaskTopicServiceImpl extends ServiceImpl<TaskTopicMapper, TaskTopic
 
     @Resource
     private EventAggMapper eventAggMapper;
+
+    @Resource
+    private OntologySpaceStatisticClient ontologySpaceStatisticClient;
 
     @Transactional
     @Override
@@ -106,7 +114,112 @@ public class TaskTopicServiceImpl extends ServiceImpl<TaskTopicMapper, TaskTopic
                 .eq(TaskTopic::getDeleted, DeletedFlagEnum.NOT_DELETED.getCode())
                 .orderByDesc(TaskTopic::getStartTime)
                 .orderByAsc(TaskTopic::getId));
-        return tasks.stream().map(this::toVO).toList();
+        Map<Long, Integer> eventCountByTask = countEventAggByTask(tasks);
+        Map<Integer, Optional<OntologySpaceStatisticClient.SpaceCategoryStatistic>> spaceStatisticCache = new HashMap<>();
+        return tasks.stream()
+                .map(task -> toVO(task, computeSpaceStatistic(task, spaceStatisticCache),
+                        eventCountByTask.getOrDefault(task.getId(), 0)))
+                .toList();
+    }
+
+    /**
+     * 目标/分类数量取任务关联空间的一级分类实例数；任务未配置有效空间id或统计接口不可用时保留库里存的值
+     */
+    private SpaceStatistic computeSpaceStatistic(TaskTopic task,
+                                                 Map<Integer, Optional<OntologySpaceStatisticClient.SpaceCategoryStatistic>> cache) {
+        List<Integer> spaceIds = parseSpaceIds(task.getOntologySpace());
+        if (spaceIds.isEmpty()) {
+            return null;
+        }
+        Map<Integer, String> categoryNames = new LinkedHashMap<>();
+        Map<Integer, Integer> categoryCounts = new HashMap<>();
+        int targetCount = 0;
+        for (Integer spaceId : spaceIds) {
+            Optional<OntologySpaceStatisticClient.SpaceCategoryStatistic> statistic =
+                    cache.computeIfAbsent(spaceId, this::loadSpaceStatistic);
+            if (statistic.isEmpty()) {
+                return null;
+            }
+            targetCount += statistic.get().getTargetCount() == null ? 0 : statistic.get().getTargetCount();
+            if (statistic.get().getCategories() == null) {
+                continue;
+            }
+            for (OntologySpaceStatisticClient.SpaceCategoryStat category : statistic.get().getCategories()) {
+                categoryNames.putIfAbsent(category.getCategoryId(), category.getName());
+                categoryCounts.merge(category.getCategoryId(),
+                        category.getInstanceCount() == null ? 0 : category.getInstanceCount(), Integer::sum);
+            }
+        }
+        List<Map<String, Object>> items = categoryNames.entrySet().stream()
+                .map(entry -> {
+                    Map<String, Object> item = new LinkedHashMap<>();
+                    item.put("name", entry.getValue());
+                    item.put("count", categoryCounts.getOrDefault(entry.getKey(), 0));
+                    return item;
+                })
+                .toList();
+        return new SpaceStatistic(targetCount, writeTaskTypeStat(items));
+    }
+
+    private Optional<OntologySpaceStatisticClient.SpaceCategoryStatistic> loadSpaceStatistic(Integer spaceId) {
+        try {
+            return Optional.of(ontologySpaceStatisticClient.query(spaceId));
+        } catch (RuntimeException ex) {
+            log.warn("查询对象空间 {} 的分类统计失败，本次列表使用库中统计值", spaceId, ex);
+            return Optional.empty();
+        }
+    }
+
+    private List<Integer> parseSpaceIds(String ontologySpace) {
+        if (StringUtils.isBlank(ontologySpace)) {
+            return Collections.emptyList();
+        }
+        return Arrays.stream(ontologySpace.split(","))
+                .map(String::trim)
+                .filter(spaceId -> spaceId.matches("\\d+"))
+                .map(Integer::valueOf)
+                .distinct()
+                .toList();
+    }
+
+    private String writeTaskTypeStat(List<Map<String, Object>> items) {
+        try {
+            return TASK_TYPE_STAT_MAPPER.writeValueAsString(items);
+        } catch (Exception ex) {
+            return "[]";
+        }
+    }
+
+    /**
+     * 事件数量取任务下未删除阶段在 event_agg 中的聚合事件条数
+     */
+    private Map<Long, Integer> countEventAggByTask(List<TaskTopic> tasks) {
+        if (tasks.isEmpty()) {
+            return Collections.emptyMap();
+        }
+        List<EventStage> stages = eventStageMapper.selectList(new LambdaQueryWrapper<EventStage>()
+                .select(EventStage::getId, EventStage::getTaskCode)
+                .in(EventStage::getTaskCode, tasks.stream().map(TaskTopic::getId).toList())
+                .eq(EventStage::getDeleted, DeletedFlagEnum.NOT_DELETED.getCode()));
+        if (stages.isEmpty()) {
+            return Collections.emptyMap();
+        }
+        Map<Long, Long> taskCodeByStage = stages.stream()
+                .collect(Collectors.toMap(EventStage::getId, EventStage::getTaskCode));
+        Map<Long, Integer> eventCountByTask = new HashMap<>();
+        eventAggMapper.selectList(new LambdaQueryWrapper<EventAgg>()
+                        .select(EventAgg::getStageId)
+                        .in(EventAgg::getStageId, taskCodeByStage.keySet()))
+                .forEach(event -> {
+                    Long taskCode = taskCodeByStage.get(event.getStageId());
+                    if (taskCode != null) {
+                        eventCountByTask.merge(taskCode, 1, Integer::sum);
+                    }
+                });
+        return eventCountByTask;
+    }
+
+    private record SpaceStatistic(int targetCount, String taskTypeStat) {
     }
 
     @Transactional
@@ -237,7 +350,7 @@ public class TaskTopicServiceImpl extends ServiceImpl<TaskTopicMapper, TaskTopic
                 .build();
     }
 
-    private TaskTopicVO toVO(TaskTopic taskTopic) {
+    private TaskTopicVO toVO(TaskTopic taskTopic, SpaceStatistic spaceStatistic, int eventCount) {
         return TaskTopicVO.builder()
                 .id(taskTopic.getId())
                 .taskName(taskTopic.getTaskName())
@@ -251,9 +364,9 @@ public class TaskTopicServiceImpl extends ServiceImpl<TaskTopicMapper, TaskTopic
                 .status(taskTopic.getStatus())
                 .creator(taskTopic.getCreator())
                 .createTime(taskTopic.getCreateTime())
-                .targetCount(taskTopic.getTargetCount())
-                .taskTypeStat(taskTopic.getTaskTypeStat())
-                .eventCount(taskTopic.getEventCount())
+                .targetCount(spaceStatistic == null ? taskTopic.getTargetCount() : spaceStatistic.targetCount())
+                .taskTypeStat(spaceStatistic == null ? taskTopic.getTaskTypeStat() : spaceStatistic.taskTypeStat())
+                .eventCount(eventCount)
                 .build();
     }
 }

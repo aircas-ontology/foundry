@@ -52,6 +52,8 @@ import com.aircas.ptr.foundry.ontology.model.po.OntologySpace;
 import com.aircas.ptr.foundry.ontology.model.view.OntologyStatisticsCountView;
 import com.aircas.ptr.foundry.ontology.model.view.SpaceStatisticsCountView;
 import com.aircas.ptr.foundry.ontology.model.vo.OntologySpaceCanvasCreateVO;
+import com.aircas.ptr.foundry.ontology.model.vo.OntologySpaceCategoryStatisticVO;
+import com.aircas.ptr.foundry.ontology.model.vo.OntologyCategoryInstanceStatVO;
 import com.aircas.ptr.foundry.ontology.model.vo.OntologySpaceStatisticVO;
 import com.aircas.ptr.foundry.ontology.model.vo.OntologySpaceVO;
 import com.aircas.ptr.foundry.ontology.repository.mainMapper.*;
@@ -1628,6 +1630,101 @@ public class OntologySpaceServiceImpl extends ServiceImpl<OntologySpaceMapper, O
                 .entityCount(entityCount)
                 .datasourceSizeBytes(datasourceSizeBytes)
                 .build();
+    }
+
+    @Override
+    public OntologySpaceCategoryStatisticVO getCategoryStatistic(Integer spaceId) {
+        var space = spaceMapper.selectById(spaceId);
+        PreconditionUtils.checkNotNull(space, "空间id不存在", HttpStatus.BAD_REQUEST);
+
+        var metas = metaMapper.selectList(new LambdaQueryWrapper<OntologyMeta>()
+                .eq(OntologyMeta::getOntologySpaceId, spaceId)
+                .eq(OntologyMeta::getStatus, Status.ENABLE.getValue())
+                .orderByAsc(OntologyMeta::getId));
+        var ontologyIds = metas.stream().map(OntologyMeta::getUniqueIdentifier).collect(Collectors.toList());
+
+        var categories = categoryMapper.selectList(new LambdaQueryWrapper<OntologyCategory>()
+                .eq(OntologyCategory::getOntologySpaceId, spaceId)
+                .orderByAsc(OntologyCategory::getId));
+        var categoryStats = buildCategoryInstanceStats(categories, metas, countInstanceByOntology(ontologyIds));
+        var targetCount = categoryStats.stream().mapToInt(OntologyCategoryInstanceStatVO::getInstanceCount).sum();
+        return OntologySpaceCategoryStatisticVO.builder()
+                .spaceId(spaceId)
+                .targetCount(targetCount)
+                .categories(categoryStats)
+                .build();
+    }
+
+    /**
+     * 一级分类实例数：分类树只有根节点“全部”时取它的下一层，实例数汇总该分类下所有层级的对象
+     */
+    private List<OntologyCategoryInstanceStatVO> buildCategoryInstanceStats(List<OntologyCategory> categories,
+                                                                            List<OntologyMeta> metas,
+                                                                            Map<String, Integer> instanceCountByOntology) {
+        if (CollectionUtils.isEmpty(categories)) {
+            return new ArrayList<>();
+        }
+        Map<Integer, List<OntologyCategory>> childrenByParent = categories.stream()
+                .collect(Collectors.groupingBy(
+                        category -> category.getParentId() == null ? 0 : category.getParentId(),
+                        LinkedHashMap::new, Collectors.toList()));
+        var roots = childrenByParent.getOrDefault(0, List.of());
+        var firstLevel = roots.size() == 1 && childrenByParent.containsKey(roots.get(0).getId())
+                ? childrenByParent.get(roots.get(0).getId()) : roots;
+        if (CollectionUtils.isEmpty(firstLevel)) {
+            return new ArrayList<>();
+        }
+        Map<Integer, List<String>> ontologyIdsByCategory = metas.stream()
+                .filter(meta -> meta.getOntologyCategoryId() != null)
+                .collect(Collectors.groupingBy(OntologyMeta::getOntologyCategoryId,
+                        Collectors.mapping(OntologyMeta::getUniqueIdentifier, Collectors.toList())));
+
+        return firstLevel.stream()
+                .map(category -> {
+                    int instanceCount = collectCategoryIds(category.getId(), childrenByParent).stream()
+                            .flatMap(categoryId -> ontologyIdsByCategory.getOrDefault(categoryId, List.of()).stream())
+                            .mapToInt(ontologyId -> instanceCountByOntology.getOrDefault(ontologyId, 0))
+                            .sum();
+                    return OntologyCategoryInstanceStatVO.builder()
+                            .categoryId(category.getId())
+                            .name(category.getName())
+                            .instanceCount(instanceCount)
+                            .build();
+                })
+                .collect(Collectors.toList());
+    }
+
+    private List<Integer> collectCategoryIds(Integer categoryId, Map<Integer, List<OntologyCategory>> childrenByParent) {
+        List<Integer> ids = new ArrayList<>();
+        ids.add(categoryId);
+        for (OntologyCategory child : childrenByParent.getOrDefault(categoryId, List.of())) {
+            ids.addAll(collectCategoryIds(child.getId(), childrenByParent));
+        }
+        return ids;
+    }
+
+    /**
+     * 对象实例数取自主键属性绑定的数据湖主表行数，未绑定数据源的对象记 0
+     */
+    private Map<String, Integer> countInstanceByOntology(List<String> ontologyIds) {
+        Map<String, Integer> instanceCountByOntology = new HashMap<>();
+        if (CollectionUtils.isEmpty(ontologyIds)) {
+            return instanceCountByOntology;
+        }
+        var primaryKeyProperties = propertyMapper.selectList(new LambdaQueryWrapper<OntologyProperty>()
+                .in(OntologyProperty::getOntologyUniqueIdentifier, ontologyIds)
+                .eq(OntologyProperty::getIsPrimaryKey, 1));
+        Map<String, Integer> tableCountCache = new HashMap<>();
+        for (OntologyProperty property : primaryKeyProperties) {
+            if (StringUtils.isAnyEmpty(property.getDatasourceSchema(), property.getDatasourceId())) {
+                continue;
+            }
+            String tableKey = property.getDatasourceSchema() + "." + property.getDatasourceId();
+            Integer count = tableCountCache.computeIfAbsent(tableKey,
+                    key -> entityService.countEntity(property.getDatasourceSchema(), property.getDatasourceId()));
+            instanceCountByOntology.put(property.getOntologyUniqueIdentifier(), count == null ? 0 : count);
+        }
+        return instanceCountByOntology;
     }
 
     /**

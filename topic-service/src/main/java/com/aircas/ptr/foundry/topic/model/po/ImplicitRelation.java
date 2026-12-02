@@ -26,14 +26,19 @@ public class ImplicitRelation {
     private Long id;
 
     /**
-     * 起始节点编号
+     * 对象开始id
      */
-    private String startNodeCode;
+    private String ontologyFrom;
 
     /**
-     * 起始节点名称
+     * 实体开始id
      */
-    private String startNodeName;
+    private String entityPrimaryKeyFrom;
+
+    /**
+     * 开始实体名称
+     */
+    private String displayNameFrom;
 
     /**
      * 所属空间

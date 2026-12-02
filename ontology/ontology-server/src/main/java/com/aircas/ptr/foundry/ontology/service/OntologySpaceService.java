@@ -8,6 +8,7 @@ import com.aircas.ptr.foundry.ontology.model.dto.OntologySpaceCreateDTO;
 import com.aircas.ptr.foundry.ontology.model.param.OntologySubspaceCreateParam;
 import com.aircas.ptr.foundry.ontology.model.po.OntologySpace;
 import com.aircas.ptr.foundry.ontology.model.vo.OntologySpaceCanvasCreateVO;
+import com.aircas.ptr.foundry.ontology.model.vo.OntologySpaceCategoryStatisticVO;
 import com.aircas.ptr.foundry.ontology.model.vo.OntologySpaceStatisticVO;
 import com.aircas.ptr.foundry.ontology.model.vo.OntologySpaceVO;
 import com.aircas.ptr.foundry.ontology.model.vo.OntologySubspaceCreateVO;
@@ -58,6 +59,17 @@ public interface OntologySpaceService extends IService<OntologySpace> {
     List<OntologySpaceVO> querySpaceByName(String name);
 
     OntologySpaceStatisticVO getStatistic(Integer spaceId);
+
+    /**
+     * 按空间统计一级分类的实例数量。
+     *
+     * <p>一级分类取分类树根节点（“全部”）的下一层；实例数按主键属性绑定的主表行数统计，
+     * 并汇总该分类下所有下级分类。</p>
+     *
+     * @param spaceId 对象空间 id
+     * @return 分类实例统计
+     */
+    OntologySpaceCategoryStatisticVO getCategoryStatistic(Integer spaceId);
 
     void deleteSpace(Integer spaceId);
 

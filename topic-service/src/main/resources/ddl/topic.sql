@@ -172,8 +172,6 @@ CREATE INDEX IF NOT EXISTS idx_event_topic_overview_event_topic_id ON topic.even
 CREATE TABLE IF NOT EXISTS topic.implicit_relation
 (
     id               bigserial    PRIMARY KEY,
-    start_node_code  varchar(64)  NOT NULL,
-    start_node_name  varchar(128) NOT NULL,
     belong_space     varchar(128) NOT NULL,
     relation_type    varchar(64)  NOT NULL,
     hop_count        integer      NOT NULL,
@@ -182,13 +180,14 @@ CREATE TABLE IF NOT EXISTS topic.implicit_relation
     creator          varchar(64),
     create_time      timestamp(6),
     updater          varchar(64),
-    update_time      timestamp(6)
+    update_time      timestamp(6),
+    ontology_from    varchar(255),
+    entity_primary_key_from varchar(128),
+    display_name_from varchar(256)
 );
 
 COMMENT ON TABLE topic.implicit_relation IS '隐含关系';
 COMMENT ON COLUMN topic.implicit_relation.id IS '编号，自增';
-COMMENT ON COLUMN topic.implicit_relation.start_node_code IS '起始节点编号';
-COMMENT ON COLUMN topic.implicit_relation.start_node_name IS '起始节点名称';
 COMMENT ON COLUMN topic.implicit_relation.belong_space IS '所属空间';
 COMMENT ON COLUMN topic.implicit_relation.relation_type IS '关联类型，由页面传入';
 COMMENT ON COLUMN topic.implicit_relation.hop_count IS '关系跳数，由页面传入';
@@ -199,7 +198,11 @@ COMMENT ON COLUMN topic.implicit_relation.create_time IS '创建时间';
 COMMENT ON COLUMN topic.implicit_relation.updater IS '更新人，默认admin';
 COMMENT ON COLUMN topic.implicit_relation.update_time IS '更新时间';
 
-CREATE INDEX IF NOT EXISTS idx_implicit_relation_start_node_code ON topic.implicit_relation (start_node_code);
+COMMENT ON COLUMN topic.implicit_relation.ontology_from IS '对象开始id';
+COMMENT ON COLUMN topic.implicit_relation.entity_primary_key_from IS '实体开始id';
+COMMENT ON COLUMN topic.implicit_relation.display_name_from IS '开始实体名称';
+
+DROP INDEX IF EXISTS topic.idx_implicit_relation_start_node_code;
 
 CREATE TABLE IF NOT EXISTS topic.implicit_relation_overview
 (
@@ -245,6 +248,7 @@ CREATE TABLE IF NOT EXISTS topic.upload_file
     uploader             varchar(64),
     extract_time         timestamp(6),
     deleted              smallint     DEFAULT 0 NOT NULL,
+    context              text,
     create_time          timestamp(6)
 );
 
@@ -260,6 +264,9 @@ COMMENT ON COLUMN topic.upload_file.uploader IS '上传人员，由页面传入�
 COMMENT ON COLUMN topic.upload_file.extract_time IS '抽取时间';
 COMMENT ON COLUMN topic.upload_file.deleted IS '是否删除：0未删除，1已删除';
 COMMENT ON COLUMN topic.upload_file.create_time IS '创建时间';
+
+ALTER TABLE topic.upload_file ADD COLUMN IF NOT EXISTS context text;
+COMMENT ON COLUMN topic.upload_file.context IS '文件内容。txt、doc、docx、pdf、xlsx读取正文，png、jpg暂不识别';
 
 CREATE INDEX IF NOT EXISTS idx_upload_file_name ON topic.upload_file (file_name);
 
@@ -286,5 +293,29 @@ COMMENT ON COLUMN topic.upload_file_overview.creator IS '创建人';
 COMMENT ON COLUMN topic.upload_file_overview.create_time IS '创建时间';
 
 CREATE INDEX IF NOT EXISTS idx_upload_file_overview_file_id ON topic.upload_file_overview (file_id);
+
+CREATE TABLE IF NOT EXISTS topic.implicit_relation_check
+(
+    id                   bigserial    PRIMARY KEY,
+    implicit_relation_id bigint       NOT NULL,
+    ontology_from        varchar(255),
+    entity_primary_key_from varchar(128),
+    display_name_from    varchar(256),
+    ontology_to          varchar(255),
+    entity_primary_key_to varchar(128),
+    display_name_to      varchar(256),
+    relation_chain       text         NOT NULL,
+    status               smallint     DEFAULT 0 NOT NULL,
+    creator              varchar(64),
+    create_time          timestamp(6)
+);
+
+COMMENT ON TABLE topic.implicit_relation_check IS '隐含关系校验';
+COMMENT ON COLUMN topic.implicit_relation_check.id IS '编号，自增';
+COMMENT ON COLUMN topic.implicit_relation_check.implicit_relation_id IS '隐含关系编号';
+COMMENT ON COLUMN topic.implicit_relation_check.relation_chain IS '关系链路，每一层为开始实体名称和结束实体名称拼接，多层逗号分割';
+
+CREATE INDEX IF NOT EXISTS idx_implicit_relation_check_relation_id
+    ON topic.implicit_relation_check (implicit_relation_id);
 
 
