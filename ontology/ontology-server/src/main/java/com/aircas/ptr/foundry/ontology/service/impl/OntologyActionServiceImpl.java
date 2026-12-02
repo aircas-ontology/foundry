@@ -6259,12 +6259,12 @@ public class OntologyActionServiceImpl extends ServiceImpl<OntologyActionMapper,
     }
 
     /**
-     * allowGeneratedOwnEnd 只对算子类行为测试放开：from、to 可以只传一端，缺的那一端由本次执行新建实例补上。
-     * <p>缺的必须是请求对象所在的那一端——对端按单个实例遍历执行，缺对端时没法限定只为新建的那一个实例建边；
+     * allowGeneratedEnd 只对算子类行为测试放开：from、to 可以只传一端，缺的那一端由本次写回新建的实例补上。
+     * <p>缺的一端必须在该对象上有写属性出参，执行完才建得出实例（由调用方按出参校验）；
      * 自关系两端是同一个对象，分不出哪端是新建的，仍要求成对传。</p>
      */
     private TestLinkEndpoints resolveTestLinkEndpoints(ActionInvokeParam param, OntologyAction action,
-                                                      OntologyLinkGroup linkGroup, boolean allowGeneratedOwnEnd) {
+                                                      OntologyLinkGroup linkGroup, boolean allowGeneratedEnd) {
         var fromObject = linkGroup.getOntologyUniqueIdentifierFrom();
         var toObject = linkGroup.getOntologyUniqueIdentifierTo();
         var selfRelation = StringUtils.equals(fromObject, toObject);
@@ -6290,25 +6290,18 @@ public class OntologyActionServiceImpl extends ServiceImpl<OntologyActionMapper,
                 }
                 return new TestLinkEndpoints(fromPrimaryKey, toPrimaryKey, objectKeys);
             }
-            // 只给了一端：缺的一端按本次新建实例处理，它必须落在请求对象上
-            var missingObject = fromPrimaryKey == null ? fromObject : toObject;
+            // 只给了一端：缺的一端由本次写回新建的实例补上，写不写得出由调用方按出参校验
             var passedObject = fromPrimaryKey == null ? toObject : fromObject;
             if (!selfRelation) {
                 objectKeys.put(passedObject, fromPrimaryKey == null ? toPrimaryKey : fromPrimaryKey);
             }
-            if (!allowGeneratedOwnEnd) {
+            if (!allowGeneratedEnd) {
                 throw new BusinessException("关系两端实例必须成对传：entityPrimaryKeys 里的 from 和 to 都要给",
                         HttpStatus.BAD_REQUEST);
             }
             if (selfRelation) {
                 throw new BusinessException("自关系两端是同一对象，分不出哪一端是本次新建的实例，"
                         + "entityPrimaryKeys 里的 from 和 to 都要给", HttpStatus.BAD_REQUEST);
-            }
-            var ownObject = ownTestLinkObject(action, linkGroup, param);
-            if (!StringUtils.equals(missingObject, ownObject)) {
-                throw new BusinessException("只传一端时，缺的一端必须是本次请求对象（由它新建实例）：缺的是["
-                        + objectLabel(missingObject) + "]，本次请求对象是[" + objectLabel(ownObject)
-                        + "]，请补齐两端实例", HttpStatus.BAD_REQUEST);
             }
             return new TestLinkEndpoints(fromPrimaryKey, toPrimaryKey, objectKeys);
         }
@@ -6467,6 +6460,8 @@ public class OntologyActionServiceImpl extends ServiceImpl<OntologyActionMapper,
                 // 按子级字段给的数据位置：各子级按自己的实例读，未给行按默认行数
                 .inputFieldParams(param.getInputFieldParams())
                 .outputParams(param.getOutputParams());
+        // 缺的对端由本次写回新建：对端还没有实例，不能按「对端全部实例」枚举执行
+        var skipLinkedEnumeration = false;
         // 涉及关系时两端实例都由调用方给：测试只跑这一对，不遍历关系下的全部实体
         if (detail.getLinkMapping() != null) {
             var linkGroup = linkGroupMapper.selectOne(new LambdaQueryWrapper<OntologyLinkGroup>()
@@ -6483,6 +6478,7 @@ public class OntologyActionServiceImpl extends ServiceImpl<OntologyActionMapper,
                     ? endpoints.toPrimaryKey
                     : (StringUtils.equals(counterpartObject, linkGroup.getOntologyUniqueIdentifierFrom())
                     ? endpoints.fromPrimaryKey : endpoints.toPrimaryKey);
+            skipLinkedEnumeration = counterpartPrimaryKey == null;
             executeParamBuilder.ontologyUniqueIdentifier(ownObject)
                     .entityPrimaryKeys(endpoints.objectPrimaryKeys)
                     .linkedOntologyUniqueIdentifier(counterpartObject)
@@ -6495,7 +6491,8 @@ public class OntologyActionServiceImpl extends ServiceImpl<OntologyActionMapper,
         contextInfoDTO.setParamValueOverrides(param.getParamValueOverrides());
         // 行为树节点会传回填容器，执行侧把本次真正传给算子的入参写进去；对外测试不带
         contextInfoDTO.setResolvedInputs(param.getResolvedInputs());
-        var result = entityService.executeEntityAction(executeParam, contextInfoDTO, entityService.getLinkedEntities(contextInfoDTO));
+        var linkedEntities = skipLinkedEnumeration ? null : entityService.getLinkedEntities(contextInfoDTO);
+        var result = entityService.executeEntityAction(executeParam, contextInfoDTO, linkedEntities);
         // 出参可能是 WRITE_PROPERTY 落库，也可能只是 RESULT_ONLY 返回，提示不描述落库
         return testResult(action, "行为执行成功").setResult(jsonResult(result));
     }
