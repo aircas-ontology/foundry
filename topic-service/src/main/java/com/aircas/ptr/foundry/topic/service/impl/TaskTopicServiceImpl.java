@@ -115,40 +115,50 @@ public class TaskTopicServiceImpl extends ServiceImpl<TaskTopicMapper, TaskTopic
                 .orderByDesc(TaskTopic::getStartTime)
                 .orderByAsc(TaskTopic::getId));
         Map<Long, Integer> eventCountByTask = countEventAggByTask(tasks);
-        Map<Integer, Optional<OntologySpaceStatisticClient.SpaceCategoryStatistic>> spaceStatisticCache = new HashMap<>();
+        Map<Integer, Optional<OntologySpaceStatisticClient.CategoryNode>> treeCache = new HashMap<>();
+        Map<String, Optional<Integer>> instanceCountCache = new HashMap<>();
         return tasks.stream()
-                .map(task -> toVO(task, computeSpaceStatistic(task, spaceStatisticCache),
+                .map(task -> toVO(task, computeSpaceStatistic(task, treeCache, instanceCountCache),
                         eventCountByTask.getOrDefault(task.getId(), 0)))
                 .toList();
     }
 
     /**
-     * 目标/分类数量取任务关联空间的一级分类实例数；任务未配置有效空间id或统计接口不可用时保留库里存的值
+     * 目标/分类数量取任务关联空间分类树里的全部对象：各层级对象汇合去重后逐个查实例数，
+     * 目标数量为实例数合计，分类统计按对象所属分类汇总；任务未配置有效空间id或本体接口不可用时保留库里存的值
      */
     private SpaceStatistic computeSpaceStatistic(TaskTopic task,
-                                                 Map<Integer, Optional<OntologySpaceStatisticClient.SpaceCategoryStatistic>> cache) {
+                                                 Map<Integer, Optional<OntologySpaceStatisticClient.CategoryNode>> treeCache,
+                                                 Map<String, Optional<Integer>> instanceCountCache) {
         List<Integer> spaceIds = parseSpaceIds(task.getOntologySpace());
         if (spaceIds.isEmpty()) {
             return null;
         }
         Map<Integer, String> categoryNames = new LinkedHashMap<>();
-        Map<Integer, Integer> categoryCounts = new HashMap<>();
-        int targetCount = 0;
+        Map<String, Integer> objectCategory = new LinkedHashMap<>();
         for (Integer spaceId : spaceIds) {
-            Optional<OntologySpaceStatisticClient.SpaceCategoryStatistic> statistic =
-                    cache.computeIfAbsent(spaceId, this::loadSpaceStatistic);
-            if (statistic.isEmpty()) {
+            Optional<OntologySpaceStatisticClient.CategoryNode> tree =
+                    treeCache.computeIfAbsent(spaceId, this::loadCategoryTree);
+            if (tree.isEmpty()) {
                 return null;
             }
-            targetCount += statistic.get().getTargetCount() == null ? 0 : statistic.get().getTargetCount();
-            if (statistic.get().getCategories() == null) {
-                continue;
+            // 根节点“全部”是分类树的容器层，不参与统计
+            if (tree.get().getChildren() != null) {
+                for (OntologySpaceStatisticClient.CategoryNode child : tree.get().getChildren()) {
+                    collectCategoryObjects(child, categoryNames, objectCategory);
+                }
             }
-            for (OntologySpaceStatisticClient.SpaceCategoryStat category : statistic.get().getCategories()) {
-                categoryNames.putIfAbsent(category.getCategoryId(), category.getName());
-                categoryCounts.merge(category.getCategoryId(),
-                        category.getInstanceCount() == null ? 0 : category.getInstanceCount(), Integer::sum);
+        }
+        int targetCount = 0;
+        Map<Integer, Integer> categoryCounts = new HashMap<>();
+        for (Map.Entry<String, Integer> entry : objectCategory.entrySet()) {
+            Optional<Integer> instanceCount =
+                    instanceCountCache.computeIfAbsent(entry.getKey(), this::loadInstanceCount);
+            if (instanceCount.isEmpty()) {
+                return null;
             }
+            targetCount += instanceCount.get();
+            categoryCounts.merge(entry.getValue(), instanceCount.get(), Integer::sum);
         }
         List<Map<String, Object>> items = categoryNames.entrySet().stream()
                 .map(entry -> {
@@ -161,12 +171,47 @@ public class TaskTopicServiceImpl extends ServiceImpl<TaskTopicMapper, TaskTopic
         return new SpaceStatistic(targetCount, writeTaskTypeStat(items));
     }
 
-    private Optional<OntologySpaceStatisticClient.SpaceCategoryStatistic> loadSpaceStatistic(Integer spaceId) {
+    private Optional<OntologySpaceStatisticClient.CategoryNode> loadCategoryTree(Integer spaceId) {
         try {
-            return Optional.of(ontologySpaceStatisticClient.query(spaceId));
+            return Optional.of(ontologySpaceStatisticClient.queryCategoryTree(spaceId));
         } catch (RuntimeException ex) {
-            log.warn("查询对象空间 {} 的分类统计失败，本次列表使用库中统计值", spaceId, ex);
+            log.warn("查询对象空间 {} 的分类树失败，本次列表使用库中统计值", spaceId, ex);
             return Optional.empty();
+        }
+    }
+
+    private Optional<Integer> loadInstanceCount(String uniqueIdentifier) {
+        try {
+            return Optional.of(ontologySpaceStatisticClient.queryInstanceCount(uniqueIdentifier));
+        } catch (RuntimeException ex) {
+            log.warn("查询对象 {} 的实例数失败，本次列表使用库中统计值", uniqueIdentifier, ex);
+            return Optional.empty();
+        }
+    }
+
+    /**
+     * 递归收集分类树各层级的上挂对象，对象按唯一标识去重（同一对象在多个空间出现只计一次）
+     */
+    private void collectCategoryObjects(OntologySpaceStatisticClient.CategoryNode node,
+                                        Map<Integer, String> categoryNames,
+                                        Map<String, Integer> objectCategory) {
+        if (node == null) {
+            return;
+        }
+        if (node.getCategoryId() != null) {
+            categoryNames.putIfAbsent(node.getCategoryId(), node.getName());
+            if (node.getOntologyMetaInfos() != null) {
+                for (OntologySpaceStatisticClient.MetaInfo meta : node.getOntologyMetaInfos()) {
+                    if (meta != null && StringUtils.isNotBlank(meta.getUniqueIdentifier())) {
+                        objectCategory.putIfAbsent(meta.getUniqueIdentifier(), node.getCategoryId());
+                    }
+                }
+            }
+        }
+        if (node.getChildren() != null) {
+            for (OntologySpaceStatisticClient.CategoryNode child : node.getChildren()) {
+                collectCategoryObjects(child, categoryNames, objectCategory);
+            }
         }
     }
 

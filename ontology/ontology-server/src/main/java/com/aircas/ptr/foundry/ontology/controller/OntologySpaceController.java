@@ -9,7 +9,6 @@ import com.aircas.ptr.foundry.ontology.model.param.OntologySpaceCanvasCreatePara
 import com.aircas.ptr.foundry.ontology.model.param.OntologySpaceCreateParam;
 import com.aircas.ptr.foundry.ontology.model.param.OntologySpaceUpdateParam;
 import com.aircas.ptr.foundry.ontology.model.vo.OntologySpaceCanvasCreateVO;
-import com.aircas.ptr.foundry.ontology.model.vo.OntologySpaceCategoryStatisticVO;
 import com.aircas.ptr.foundry.ontology.model.vo.OntologySpaceStatisticVO;
 import com.aircas.ptr.foundry.ontology.model.vo.OntologySpaceVO;
 import com.aircas.ptr.foundry.ontology.model.param.OntologySubspaceCreateParam;
@@ -169,16 +168,6 @@ public class OntologySpaceController {
                                                              @Parameter(description = "对象空间id")
                                                              @SpaceIdVerify Integer spaceId) {
         OntologySpaceStatisticVO res = ontologySpaceService.getStatistic(spaceId);
-        return RestResult.ofData(res);
-    }
-
-    @GetMapping("/category_statistic")
-    @Operation(summary = "查询对象空间一级分类实例数",
-            description = "一级分类为分类树根节点“全部”的下一层；实例数汇总该分类下所有下级分类")
-    public RestResult<OntologySpaceCategoryStatisticVO> getCategoryStatistic(@RequestParam(required = true, name = "spaceId")
-                                                                             @Parameter(description = "对象空间id")
-                                                                             @SpaceIdVerify Integer spaceId) {
-        OntologySpaceCategoryStatisticVO res = ontologySpaceService.getCategoryStatistic(spaceId);
         return RestResult.ofData(res);
     }
 
