@@ -1,0 +1,19 @@
+CC-CEDICT
+=========
+
+This product bundles CC-CEDICT (file: cedict_ts.u8.gz, resources/dict/), a
+community-maintained Chinese-English dictionary published by MDBG.
+
+Source:  https://www.mdbg.net/chinese/dictionary?page=cc-cedict
+Wiki:    https://cc-cedict.org/wiki/
+License: Creative Commons Attribution-ShareAlike 4.0 International (CC BY-SA 4.0)
+         https://creativecommons.org/licenses/by-sa/4.0/
+
+Referenced works: CEDICT - Copyright (C) 1997, 1998 Paul Andrew Denisowski.
+
+Distribution notes:
+- The dictionary file is redistributed unmodified from the upstream release.
+- Any modification of the dictionary data must be shared under CC BY-SA 4.0
+  with attribution to CC-CEDICT.
+- The dictionary file is loaded read-only at runtime; it is not exposed as a
+  standalone download by the service.

@@ -5817,9 +5817,9 @@ public class OntologyActionServiceImpl extends ServiceImpl<OntologyActionMapper,
                 .ontologySpaceId(param.getOntologySpaceId())
                 .actionApi(param.getActionApi())
                 .entityPrimaryKey(param.getEntityPrimaryKey())
-                .entityPrimaryKeys(param.getEntityPrimaryKeys())
+                .entityPrimaryKeys(normalizeEmptySelections(param.getEntityPrimaryKeys()))
                 .writeBackEntityPrimaryKey(param.getWriteBackEntityPrimaryKey())
-                .inputParams(param.getInputParams())
+                .inputParams(normalizeEmptyPositions(param.getInputParams()))
                 .outputParams(param.getOutputParams())
                 .dataPrimaryKey(param.getDataPrimaryKey())
                 .linkEntityPrimaryKey(param.getLinkEntityPrimaryKey())
@@ -5829,6 +5829,40 @@ public class OntologyActionServiceImpl extends ServiceImpl<OntologyActionMapper,
                 .inputMode(param.getInputMode())
                 .listReadRules(param.getListReadRules())
                 .build();
+    }
+
+    /**
+     * 前端没选实例时会把键留着、值给成空数组（如关系只传一端 {"from":[1],"to":[]}）。
+     * 空数组按「没给」处理：不成候选值轴，也不作为实例主键传给执行侧。
+     */
+    private Map<String, Object> normalizeEmptySelections(Map<String, Object> entityPrimaryKeys) {
+        if (entityPrimaryKeys == null || entityPrimaryKeys.isEmpty()) {
+            return entityPrimaryKeys;
+        }
+        var normalized = new LinkedHashMap<String, Object>(entityPrimaryKeys.size());
+        entityPrimaryKeys.forEach((objectId, primaryKey) -> {
+            if (primaryKey instanceof List<?> list && list.isEmpty()) {
+                return;
+            }
+            normalized.put(objectId, primaryKey);
+        });
+        return normalized.size() == entityPrimaryKeys.size() ? entityPrimaryKeys : normalized;
+    }
+
+    /** 入参方向没选数据位置时前端同样给空数组，按「没配」处理，不参与取值轴也不报错 */
+    private Map<String, ActionInputPositionsParam> normalizeEmptyPositions(
+            Map<String, ActionInputPositionsParam> inputParams) {
+        if (inputParams == null || inputParams.isEmpty()) {
+            return inputParams;
+        }
+        var normalized = new LinkedHashMap<String, ActionInputPositionsParam>(inputParams.size());
+        inputParams.forEach((paramName, positions) -> {
+            if (positions == null || positions.isEmpty()) {
+                return;
+            }
+            normalized.put(paramName, positions);
+        });
+        return normalized.size() == inputParams.size() ? inputParams : normalized;
     }
 
     /**
@@ -6221,6 +6255,16 @@ public class OntologyActionServiceImpl extends ServiceImpl<OntologyActionMapper,
      */
     private TestLinkEndpoints resolveTestLinkEndpoints(ActionInvokeParam param, OntologyAction action,
                                                       OntologyLinkGroup linkGroup) {
+        return resolveTestLinkEndpoints(param, action, linkGroup, false);
+    }
+
+    /**
+     * allowGeneratedOwnEnd 只对算子类行为测试放开：from、to 可以只传一端，缺的那一端由本次执行新建实例补上。
+     * <p>缺的必须是请求对象所在的那一端——对端按单个实例遍历执行，缺对端时没法限定只为新建的那一个实例建边；
+     * 自关系两端是同一个对象，分不出哪端是新建的，仍要求成对传。</p>
+     */
+    private TestLinkEndpoints resolveTestLinkEndpoints(ActionInvokeParam param, OntologyAction action,
+                                                      OntologyLinkGroup linkGroup, boolean allowGeneratedOwnEnd) {
         var fromObject = linkGroup.getOntologyUniqueIdentifierFrom();
         var toObject = linkGroup.getOntologyUniqueIdentifierTo();
         var selfRelation = StringUtils.equals(fromObject, toObject);
@@ -6238,14 +6282,33 @@ public class OntologyActionServiceImpl extends ServiceImpl<OntologyActionMapper,
             });
         }
         if (fromPrimaryKey != null || toPrimaryKey != null) {
-            if (fromPrimaryKey == null || toPrimaryKey == null) {
+            if (fromPrimaryKey != null && toPrimaryKey != null) {
+                // 自关系两端是同一对象，map 里保留本端，对端由执行器按 linkEntityPrimaryKey 遍历
+                objectKeys.put(fromObject, fromPrimaryKey);
+                if (!selfRelation) {
+                    objectKeys.put(toObject, toPrimaryKey);
+                }
+                return new TestLinkEndpoints(fromPrimaryKey, toPrimaryKey, objectKeys);
+            }
+            // 只给了一端：缺的一端按本次新建实例处理，它必须落在请求对象上
+            var missingObject = fromPrimaryKey == null ? fromObject : toObject;
+            var passedObject = fromPrimaryKey == null ? toObject : fromObject;
+            if (!selfRelation) {
+                objectKeys.put(passedObject, fromPrimaryKey == null ? toPrimaryKey : fromPrimaryKey);
+            }
+            if (!allowGeneratedOwnEnd) {
                 throw new BusinessException("关系两端实例必须成对传：entityPrimaryKeys 里的 from 和 to 都要给",
                         HttpStatus.BAD_REQUEST);
             }
-            // 自关系两端是同一对象，map 里保留本端，对端由执行器按 linkEntityPrimaryKey 遍历
-            objectKeys.put(fromObject, fromPrimaryKey);
-            if (!selfRelation) {
-                objectKeys.put(toObject, toPrimaryKey);
+            if (selfRelation) {
+                throw new BusinessException("自关系两端是同一对象，分不出哪一端是本次新建的实例，"
+                        + "entityPrimaryKeys 里的 from 和 to 都要给", HttpStatus.BAD_REQUEST);
+            }
+            var ownObject = ownTestLinkObject(action, linkGroup, param);
+            if (!StringUtils.equals(missingObject, ownObject)) {
+                throw new BusinessException("只传一端时，缺的一端必须是本次请求对象（由它新建实例）：缺的是["
+                        + objectLabel(missingObject) + "]，本次请求对象是[" + objectLabel(ownObject)
+                        + "]，请补齐两端实例", HttpStatus.BAD_REQUEST);
             }
             return new TestLinkEndpoints(fromPrimaryKey, toPrimaryKey, objectKeys);
         }
@@ -6277,6 +6340,47 @@ public class OntologyActionServiceImpl extends ServiceImpl<OntologyActionMapper,
             objectKeys.put(toObject, toPrimaryKey);
         }
         return new TestLinkEndpoints(fromPrimaryKey, toPrimaryKey, objectKeys);
+    }
+
+    /**
+     * 只传一端时，缺的一端要靠本次写回新建实例：没有写该对象属性的出参，执行完也建不出实例，
+     * 关系边会因端点为空被跳过，提前拒掉而不是给一个假成功。
+     * <p>缺的一端已经从别的写法里给了实例时不在此列，按原口径正常执行。</p>
+     */
+    private void checkGeneratedEndWritesBack(TestLinkEndpoints endpoints, OntologyLinkGroup linkGroup,
+                                             OntologyActionDetailVO detail) {
+        String generatedObject = null;
+        if (endpoints.fromPrimaryKey == null
+                && !endpoints.objectPrimaryKeys.containsKey(linkGroup.getOntologyUniqueIdentifierFrom())) {
+            generatedObject = linkGroup.getOntologyUniqueIdentifierFrom();
+        } else if (endpoints.toPrimaryKey == null
+                && !endpoints.objectPrimaryKeys.containsKey(linkGroup.getOntologyUniqueIdentifierTo())) {
+            generatedObject = linkGroup.getOntologyUniqueIdentifierTo();
+        }
+        if (generatedObject == null) {
+            return;
+        }
+        var targetObject = generatedObject;
+        // 老数据的绑定行没记对象 id，写回时按属性所属对象落库，对象对不上就让执行侧照旧告警跳过
+        var writesBack = CollectionUtils.emptyIfNull(detail.getMappingIns()).stream()
+                .filter(row -> row.getCategory() == FunctionParamCategoryEnum.OUTPUT
+                        && row.getOutputMode() == ActionOutputModeEnum.WRITE_PROPERTY)
+                .anyMatch(row -> StringUtils.isEmpty(row.getOntologyUniqueIdentifier())
+                        || StringUtils.equals(row.getOntologyUniqueIdentifier(), targetObject));
+        PreconditionUtils.checkArgument(writesBack,
+                "缺的一端[" + objectLabel(generatedObject) + "]在行为里没有写回属性，本次执行不会为它新建实例："
+                        + "请选择实例，或给它配一条写属性出参", HttpStatus.BAD_REQUEST);
+    }
+
+    /** 报错里提到的对象：查得到名称时用名称，查不到回退唯一标识 */
+    private String objectLabel(String ontologyIdentifier) {
+        if (StringUtils.isEmpty(ontologyIdentifier)) {
+            return ontologyIdentifier;
+        }
+        var meta = ontologyMetaMapper.selectOne(new LambdaQueryWrapper<OntologyMeta>()
+                .eq(OntologyMeta::getUniqueIdentifier, ontologyIdentifier), false);
+        return meta == null || StringUtils.isEmpty(meta.getDisplayName())
+                ? ontologyIdentifier : meta.getDisplayName();
     }
 
     /** 关系测试归一后的两端实例；自关系时两端是同一对象 id，仍按角色区分 */
@@ -6368,7 +6472,9 @@ public class OntologyActionServiceImpl extends ServiceImpl<OntologyActionMapper,
             var linkGroup = linkGroupMapper.selectOne(new LambdaQueryWrapper<OntologyLinkGroup>()
                     .eq(OntologyLinkGroup::getUniqueIdentifier, detail.getLinkMapping().getOntologyLinkUniqIdentifier()));
             PreconditionUtils.checkArgument(linkGroup != null, "无效的对象关系：" + detail.getLinkMapping().getOntologyLinkUniqIdentifier(), HttpStatus.BAD_REQUEST);
-            var endpoints = resolveTestLinkEndpoints(param, action, linkGroup);
+            // 只写主表的对象不选实例时本次执行新建一条，关系这一端就不用在测试里选
+            var endpoints = resolveTestLinkEndpoints(param, action, linkGroup, true);
+            checkGeneratedEndWritesBack(endpoints, linkGroup, detail);
             ownObject = ownTestLinkObject(action, linkGroup, param);
             // 对端是关系的另一端，不是固定的 To：本端可能落在 To 侧
             var counterpartObject = entityService.counterpartOntology(linkGroup, ownObject);
