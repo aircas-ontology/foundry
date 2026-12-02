@@ -123,7 +123,7 @@ public class OntologyActionController {
                 param.getActionApis()));
     }
 
-
+    
     @Operation(summary = "根据actionApi获取行为详情")
     @GetMapping("")
     public RestResult<OntologyActionDetailVO> getActionByApi(@RequestParam(required = true, name = "ontologySpaceId") @Parameter(description = "对象空间id") Integer ontologySpaceId,

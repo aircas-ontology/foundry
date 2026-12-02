@@ -1369,7 +1369,7 @@ public class EntityServiceImpl implements EntityService {
 
     /**
      * 取「最近的一个存续窗口」：未结束的窗口里开始最早的那个（正在生效的窗口自然排第一）；
-     * 全部窗口都已结束时取最晚结束的那个。
+     * 没填结束时间的窗口视为一直有效；全部窗口都已结束时取最晚结束的那个。
      * <p>
      * 图库边上的一级 startTime/endTime 用它，便于按单个时间区间过滤；
      * 完整的多组时段仍留在 timeWindows 数组里，数组含被提到一级字段的那一段。
@@ -1380,7 +1380,8 @@ public class EntityServiceImpl implements EntityService {
         }
         var now = new Date();
         var nearest = windows.stream()
-                .filter(w -> w.getStartTime() != null && w.getEndTime() != null && !w.getEndTime().before(now))
+                .filter(w -> w.getStartTime() != null
+                        && (w.getEndTime() == null || !w.getEndTime().before(now)))
                 .min(Comparator.comparing(VisibilityWindow::getStartTime))
                 .orElse(null);
         if (nearest != null) {
@@ -1389,6 +1390,23 @@ public class EntityServiceImpl implements EntityService {
         return windows.stream().filter(w -> w.getEndTime() != null)
                 .max(Comparator.comparing(VisibilityWindow::getEndTime))
                 .orElse(null);
+    }
+
+    /** 该侧非空的最近窗口里的那一侧时间；所有窗口都缺这一侧时返回 null */
+    private Date nearestStartTime(List<VisibilityWindow> windows) {
+        if (CollectionUtils.isEmpty(windows)) {
+            return null;
+        }
+        var window = nearestWindow(windows.stream().filter(w -> w.getStartTime() != null).toList());
+        return window == null ? null : window.getStartTime();
+    }
+
+    private Date nearestEndTime(List<VisibilityWindow> windows) {
+        if (CollectionUtils.isEmpty(windows)) {
+            return null;
+        }
+        var window = nearestWindow(windows.stream().filter(w -> w.getEndTime() != null).toList());
+        return window == null ? null : window.getEndTime();
     }
 
 
@@ -4382,8 +4400,9 @@ public class EntityServiceImpl implements EntityService {
     }
 
     /**
-     * 按算子结果落关系边：算子在 {@link FunctionResultVO} 里返回可见窗口（startTime + endTime）即这条关系成立，
-     * 算子没返回顶层窗口时依次回落到算子的可见窗口列表、行为定义里固定的持续时段，三者都取不到才跳过并记 warn。
+     * 按算子结果落关系边：算子在 {@link FunctionResultVO} 里返回起止时间中的至少一个即这条关系成立。
+     * 一级起止缺哪一侧就从可见窗口里按该侧补——算子返回的 timeWindows 优先，没有可用的再回落行为定义里
+     * 固定的持续时段；窗口里也补不到的一侧留空，两侧都补不到才跳过并记 warn。
      * <p>
      * 不建也不删：一个只想回写属性的行为不能顺带把图库里已有的边置为删除；
      * 边的启停由实例关系行为负责，它按人工指定的目标状态改边，不走算子结果。
@@ -4400,23 +4419,25 @@ public class EntityServiceImpl implements EntityService {
         Date startTime = resultVO.getStartTime();
         Date endTime = resultVO.getEndTime();
         List<VisibilityWindow> timeWindows = resultVO.getTimeWindows();
-        // 一级起止缺失时逐级回落：算子返回的窗口列表 → 行为定义里固定的持续时段；算子返回了顶层起止的旧路径取值完全不变
+        // 一级缺侧按该侧从窗口补：算子返回的窗口列表 → 行为定义里固定的持续时段；
+        // 顶层已经给了的一侧保留，窗口里也补不到就留空——实际应用里关系可能只有开始或结束一个时间
         if (startTime == null || endTime == null) {
-            var nearest = nearestWindow(timeWindows);
-            if (nearest == null) {
-                var definedWindows = actionContext.getLink().getVisibilityWindows();
-                nearest = nearestWindow(definedWindows);
-                if (nearest != null) {
-                    timeWindows = definedWindows;
+            var sourceWindows = timeWindows;
+            if (nearestWindow(sourceWindows) == null) {
+                sourceWindows = actionContext.getLink().getVisibilityWindows();
+                if (nearestWindow(sourceWindows) != null) {
+                    timeWindows = sourceWindows;
                 }
             }
-            if (nearest != null) {
-                startTime = nearest.getStartTime();
-                endTime = nearest.getEndTime();
+            if (startTime == null) {
+                startTime = nearestStartTime(sourceWindows);
+            }
+            if (endTime == null) {
+                endTime = nearestEndTime(sourceWindows);
             }
         }
-        if (startTime == null || endTime == null) {
-            log.warn("行为 {} 实例关系边落位跳过：算子既没返回顶层起止也没返回可见窗口，行为定义没有可用的持续时段，link={}",
+        if (startTime == null && endTime == null) {
+            log.warn("行为 {} 实例关系边落位跳过：算子没有返回可见窗口的起止时间，行为定义也没有可用的持续时段，link={}",
                     actionContext.getActionDetailVO().getActionApi(),
                     actionContext.getLink().getOntologyLinkUniqIdentifier());
             return;

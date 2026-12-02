@@ -45,6 +45,8 @@ public class ActionTestParam {
     @Schema(name = "entityPrimaryKeys", description = "各对象选中的实例主键：对象id -> 实例主键；"
             + "应用行为的入参/出参可能跨对象，映射涉及的对象都要提供；某个算子入参要单独读别的实例时用 inputParams；"
             + "行为绑定关系时用保留键 from、to 分别传关系两端的实例主键，与按对象 id 传的实例互不混用；"
+            + "应用行为要新建实例的那一端可以不传，只传另一端：缺的一端必须是行为请求对象，且该对象只写主表、不被入参读取；"
+            + "自关系仍需两端都传；"
             + "实例主键可以写成数组（如 {\"from\":[1,2]}）作为批量测试的候选值，按 inputMode 展开成多组",
             example = "{\"3f2a9c1e-7b4d-4a86-9e21-5c8d1f0a6b34\":1,\"a5e8c206-3f17-4d92-8b74-1c6f9d3e5028\":2}")
     private Map<String, Object> entityPrimaryKeys;
