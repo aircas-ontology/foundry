@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.aircas.ptr.foundry.topic.repository.ImplicitRelationCheckMapper">
+
+    <select id="pageData" resultType="com.aircas.ptr.foundry.topic.model.vo.ImplicitRelationCheckPageVO">
+        SELECT c.id,
+               c.implicit_relation_id,
+               c.ontology_from,
+               c.entity_primary_key_from,
+               c.display_name_from,
+               c.ontology_to,
+               c.entity_primary_key_to,
+               c.display_name_to,
+               r.relation_type,
+               r.update_time
+        FROM topic.implicit_relation_check c
+        JOIN topic.implicit_relation r ON r.id = c.implicit_relation_id
+        WHERE c.status &lt;&gt; #{ignoredStatus}
+          AND c.deleted = #{deletedFlag}
+        <if test="keyword != null and keyword != ''">
+            AND (c.display_name_from LIKE CONCAT('%', #{keyword}, '%')
+                OR r.relation_type LIKE CONCAT('%', #{keyword}, '%')
+                OR c.display_name_to LIKE CONCAT('%', #{keyword}, '%'))
+        </if>
+        ORDER BY c.id ASC
+    </select>
+</mapper>

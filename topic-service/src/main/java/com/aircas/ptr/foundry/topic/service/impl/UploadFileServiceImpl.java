@@ -3,9 +3,11 @@ package com.aircas.ptr.foundry.topic.service.impl;
 import com.aircas.ptr.foundry.common.util.PreconditionUtils;
 import com.aircas.ptr.foundry.topic.model.enums.DeletedFlagEnum;
 import com.aircas.ptr.foundry.topic.model.param.UploadFileCreateParam;
+import com.aircas.ptr.foundry.topic.model.param.UploadFilePageQueryParam;
 import com.aircas.ptr.foundry.topic.model.param.UploadFileQueryParam;
 import com.aircas.ptr.foundry.topic.model.po.UploadFile;
 import com.aircas.ptr.foundry.topic.model.vo.UploadFileDetailVO;
+import com.aircas.ptr.foundry.topic.model.vo.UploadFilePageVO;
 import com.aircas.ptr.foundry.topic.model.vo.UploadFileVO;
 import com.aircas.ptr.foundry.topic.repository.UploadFileMapper;
 import com.aircas.ptr.foundry.topic.service.UploadFileService;
@@ -13,6 +15,8 @@ import com.aircas.ptr.foundry.topic.service.support.UploadFileContentReader;
 import com.aircas.ptr.foundry.topic.service.support.UploadFileStorage;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
+import com.baomidou.mybatisplus.core.metadata.IPage;
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.spring.service.impl.ServiceImpl;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.http.HttpStatus;
@@ -104,6 +108,25 @@ public class UploadFileServiceImpl extends ServiceImpl<UploadFileMapper, UploadF
         return files;
     }
 
+    @Override
+    public IPage<UploadFilePageVO> pageFiles(UploadFilePageQueryParam param) {
+        UploadFilePageQueryParam query = param == null ? new UploadFilePageQueryParam() : param;
+        int pageNum = query.getPageNum() == null ? 1 : query.getPageNum();
+        int pageSize = query.getPageSize() == null ? 10 : query.getPageSize();
+        String keyword = StringUtils.trimToEmpty(query.getKeyword());
+        Page<UploadFile> page = page(new Page<>(pageNum, pageSize), new LambdaQueryWrapper<UploadFile>()
+                .eq(UploadFile::getDeleted, DeletedFlagEnum.NOT_DELETED.getCode())
+                .and(StringUtils.isNotBlank(keyword), w -> w
+                        .like(UploadFile::getFileName, keyword)
+                        .or().like(UploadFile::getOntologySpaceName, keyword)
+                        .or().apply("cast(id as varchar) like {0}", "%" + keyword + "%"))
+                .orderByDesc(UploadFile::getCreateTime)
+                .orderByDesc(UploadFile::getId));
+        Page<UploadFilePageVO> result = new Page<>(page.getCurrent(), page.getSize(), page.getTotal());
+        result.setRecords(page.getRecords().stream().map(this::toPageVO).toList());
+        return result;
+    }
+
     @Transactional
     @Override
     public void delete(Long id) {
@@ -139,6 +162,17 @@ public class UploadFileServiceImpl extends ServiceImpl<UploadFileMapper, UploadF
                 .uploader(file.getUploader())
                 .extractTime(file.getExtractTime())
                 .deleted(file.getDeleted())
+                .build();
+    }
+
+    private UploadFilePageVO toPageVO(UploadFile file) {
+        return UploadFilePageVO.builder()
+                .id(file.getId())
+                .fileName(file.getFileName())
+                .fileType(file.getFileType())
+                .uploader(file.getUploader())
+                .createTime(file.getCreateTime())
+                .extractTime(file.getExtractTime())
                 .build();
     }
 

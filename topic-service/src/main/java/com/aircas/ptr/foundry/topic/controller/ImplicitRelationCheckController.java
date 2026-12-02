@@ -1,13 +1,19 @@
 package com.aircas.ptr.foundry.topic.controller;
 
 import com.aircas.ptr.foundry.common.base.RestResult;
+import com.aircas.ptr.foundry.topic.model.param.ImplicitRelationCheckQueryParam;
+import com.aircas.ptr.foundry.topic.model.vo.ImplicitRelationCheckPageVO;
 import com.aircas.ptr.foundry.topic.model.vo.ImplicitRelationCheckVO;
+import com.aircas.ptr.foundry.topic.model.vo.ImplicitRelationPathVO;
 import com.aircas.ptr.foundry.topic.service.ImplicitRelationCheckService;
+import com.baomidou.mybatisplus.core.metadata.IPage;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
 import lombok.RequiredArgsConstructor;
 import org.springframework.validation.annotation.Validated;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PutMapping;
@@ -31,6 +37,26 @@ public class ImplicitRelationCheckController {
     public RestResult<List<ImplicitRelationCheckVO>> list(
             @RequestParam @NotNull(message = "隐含关系编号不能为空") Long implicitRelationId) {
         return RestResult.ofData(implicitRelationCheckService.listByRelation(implicitRelationId));
+    }
+
+    @GetMapping("/page")
+    @Operation(summary = "分页查询隐含关系数据，不返回已忽略数据")
+    public RestResult<IPage<ImplicitRelationCheckPageVO>> page(@Valid ImplicitRelationCheckQueryParam param) {
+        return RestResult.ofData(implicitRelationCheckService.pageData(param));
+    }
+
+    @GetMapping("/paths")
+    @Operation(summary = "查询关系路径，返回起始实体到终止实体的全部路径")
+    public RestResult<ImplicitRelationPathVO> paths(
+            @RequestParam @NotNull(message = "隐含关系校验编号不能为空") Long checkId) {
+        return RestResult.ofData(implicitRelationCheckService.getPaths(checkId));
+    }
+
+    @DeleteMapping
+    @Operation(summary = "逻辑删除隐含关系数据")
+    public RestResult<Void> delete(@RequestParam @NotNull(message = "隐含关系校验编号不能为空") Long id) {
+        implicitRelationCheckService.delete(id);
+        return RestResult.success();
     }
 
     @PutMapping("/{id}/save")
