@@ -18,6 +18,9 @@ public interface TaskTopicService extends IService<TaskTopic> {
 
     TaskTopicDetailVO get(String taskCode);
 
+    /**
+     * 任务列表，按任务关联空间统计目标数量与一级分类实例数，并统计任务下的聚合事件数量
+     */
     List<TaskTopicVO> list(TaskTopicQueryParam param);
 
     void update(TaskTopicUpdateParam param);

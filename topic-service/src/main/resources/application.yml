@@ -33,8 +33,11 @@ management:
       enabled: false
 
 ontology:
-  entity-link-url: http://172.16.18.58:37002/ontology/entity/link
-  login-url: http://172.16.18.58:37002/ontology/user/login
+  # 本体服务地址（协议 + IP + 端口），各接口地址共用该前缀
+  host: http://172.16.18.58:37002
+  entity-link-url: ${ontology.host}/ontology/entity/link
+  category-statistic-url: ${ontology.host}/ontology/space/category_statistic
+  login-url: ${ontology.host}/ontology/user/login
   username: admin
   password: a123456
 
