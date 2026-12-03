@@ -16,8 +16,11 @@ import lombok.experimental.Accessors;
 @Schema(description = "对象空间资源统计")
 public class OntologySpaceStatisticVO {
 
-    @Schema(name = "spaceId", description = "对象空间id")
+    @Schema(name = "spaceId", description = "对象空间id（主题统计中为主题id）")
     private Integer spaceId;
+
+    @Schema(name = "displayName", description = "空间/主题名称")
+    private String displayName;
 
     @Schema(name = "ontologyCount", description = "对象数量")
     private Integer ontologyCount;

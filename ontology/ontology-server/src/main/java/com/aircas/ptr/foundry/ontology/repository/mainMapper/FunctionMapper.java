@@ -37,8 +37,8 @@ public interface FunctionMapper extends BaseMapper<Function> {
     /**
      * 按 api 去重统计函数个数，同一函数的多个版本只计一次，与 {@link #pageLatestVersion} 的展示口径一致
      *
-     * @param ontologySpaceId 对象空间 id，可空（空=不限空间）
-     * @return 去重后的函数个数
+     * @param ontologySpaceIds 对象空间 id 列表，为空时不限空间（统计全库）
+     * @return 去重后的函数个数；同一 api 出现在多个空间下也只计一次
      */
-    Long countDistinctApi(@Param("ontologySpaceId") Integer ontologySpaceId);
+    Long countDistinctApi(@Param("ontologySpaceIds") List<Integer> ontologySpaceIds);
 }

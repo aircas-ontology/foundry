@@ -45,9 +45,10 @@ import java.util.stream.Collectors;
  * 只做向量，不做全文：词面检索留在 ES。因此每个集合仅一路 FLOAT_VECTOR，
  * 也就绕开了 Milvus “analyzer 建后不可改、只能重建集合” 的约束。
  * <p>
- * 实例的 embed_text 只取实例名本身，不拼对象名/空间名——这不是省事：
- * 拼了之后对象或空间改名就必须重算该对象下全部实例向量（改名回刷链路会从 ES 一路扩到向量重算），
- * 名称检索的收益抵不上这个代价。要改就在 {@link #buildInstanceText} 一处改。
+ * embed_text 只取该类自身的名称：空间 / 对象 / 属性 / 关系 / 实例都是名称一列，apiName、描述、上级名都不参与：
+ * 拼了上级名，对象或空间改名就必须重算其下全部属性/关系/实例向量（改名回刷链路会从 ES 一路扩到向量重算），
+ * 名称检索的收益抵不上这个代价。
+ * 名称以外的字段照样作为标量列写入，检索回显不看 embed_text。
  */
 @Slf4j
 @Service
@@ -161,7 +162,7 @@ public class VectorSyncServiceImpl implements VectorSyncService {
         if (dto == null || dto.getId() == null) {
             return null;
         }
-        String text = buildText(dto.getDisplayName(), dto.getApiName(), dto.getDescription());
+        String text = buildText(dto.getDisplayName());
         // 空间文档的 space_id 就是它自己的 id，与 ES 侧“空间索引按 _id 过滤”保持一致；
         // ES 的空间 DTO 没有 status 字段（空间索引不按状态过滤），向量侧同样落有效
         JsonObject row = baseRow(dto.getId(), dto.getId(), STATUS_VALID,
@@ -176,7 +177,7 @@ public class VectorSyncServiceImpl implements VectorSyncService {
         if (dto == null || dto.getId() == null) {
             return null;
         }
-        String text = buildText(dto.getDisplayName(), dto.getApiName(), dto.getDescription(), dto.getSpaceName());
+        String text = buildText(dto.getDisplayName());
         JsonObject row = baseRow(dto.getId(), num(dto.getOntologySpaceId()), dto.getStatus(),
                 dto.getDisplayName(), dto.getApiName(), text);
         row.addProperty("uid", str(dto.getUniqueIdentifier()));
@@ -190,8 +191,8 @@ public class VectorSyncServiceImpl implements VectorSyncService {
         if (dto == null || dto.getId() == null) {
             return null;
         }
-        // 只按名称/apiName 召回；description 与所属对象名仍作标量列写入，检索回显不受影响
-        String text = buildText(dto.getDisplayName(), dto.getApiName());
+        // 只有属性名参与向量化；apiName/description/所属对象名仍作标量列写入，检索回显不受影响
+        String text = buildText(dto.getDisplayName());
         JsonObject row = baseRow(dto.getId(), num(dto.getOntologySpaceId()), dto.getStatus(),
                 dto.getDisplayName(), dto.getApiName(), text);
         row.addProperty("uid", str(dto.getUniqueIdentifier()));
@@ -208,10 +209,10 @@ public class VectorSyncServiceImpl implements VectorSyncService {
         if (dto == null || dto.getId() == null) {
             return null;
         }
-        // Milvus 没有 join，关系两端的名字必须冗余进来
+        // Milvus 没有 join，两端对象名冗余进 from_name/to_name 供过滤，但不进向量文本
         List<String> endNames = resolveOntologyNames(Arrays.asList(
                 dto.getOntologyUniqueIdentifierFrom(), dto.getOntologyUniqueIdentifierTo()));
-        String text = buildText(dto.getName(), dto.getType(), endNames.get(0), endNames.get(1), dto.getSpaceName());
+        String text = buildText(dto.getName());
         JsonObject row = baseRow(dto.getId(), num(dto.getOntologySpaceId()), dto.getStatus(),
                 dto.getName(), str(dto.getType()), text);
         row.addProperty("uid", str(dto.getUniqueIdentifier()));
@@ -250,6 +251,7 @@ public class VectorSyncServiceImpl implements VectorSyncService {
         List<String> names = resolveOntologyNames(uids);
         String objectNames = names.stream().filter(StringUtils::isNotBlank).collect(Collectors.joining(" "));
         // 行为树的 definition 是整棵树的 JSON，节点 id 会把向量带偏，绝不进文本
+        // 行为仍按旧口径：文本含 api、描述与绑定对象名（其余五类只取名称）
         String text = buildText(dto.getDisplayName(), dto.getApi(), dto.getDescription(), objectNames);
 
         OntologySpace space = dto.getOntologySpaceId() == null

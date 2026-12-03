@@ -57,8 +57,11 @@
         select count(distinct f.api)
         from ontology.function f
         <where>
-            <if test="ontologySpaceId != null">
-                and f.ontology_space_id = #{ontologySpaceId}
+            <if test="ontologySpaceIds != null and ontologySpaceIds.size() > 0">
+                and f.ontology_space_id in
+                <foreach collection="ontologySpaceIds" item="spaceId" open="(" separator="," close=")">
+                    #{spaceId}
+                </foreach>
             </if>
         </where>
     </select>

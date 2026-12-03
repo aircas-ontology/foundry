@@ -54,6 +54,7 @@ import com.aircas.ptr.foundry.ontology.model.view.SpaceStatisticsCountView;
 import com.aircas.ptr.foundry.ontology.model.vo.OntologySpaceCanvasCreateVO;
 import com.aircas.ptr.foundry.ontology.model.vo.OntologySpaceStatisticVO;
 import com.aircas.ptr.foundry.ontology.model.vo.OntologySpaceVO;
+import com.aircas.ptr.foundry.ontology.model.vo.OntologyTopicStatisticVO;
 import com.aircas.ptr.foundry.ontology.repository.mainMapper.*;
 import com.aircas.ptr.foundry.ontology.service.OntologyCategoryService;
 import com.aircas.ptr.foundry.ontology.service.ActionCategoryService;
@@ -1464,12 +1465,7 @@ public class OntologySpaceServiceImpl extends ServiceImpl<OntologySpaceMapper, O
         var userContext = UserContextHolder.get();
         List<OntologySpace> spaces;
         if (SpaceTypeEnum.TOPIC.getValue().equals(SpaceTypeEnum.normalize(type))) {
-            // 主题：按创建用户名过滤，admin/admin1 不过滤
-            var username = userContext == null ? null : userContext.getUsername();
-            var skipUserFilter = username != null && TOPIC_ADMIN_USERNAMES.contains(username);
-            spaces = list(new LambdaQueryWrapper<OntologySpace>()
-                    .eq(OntologySpace::getType, SpaceTypeEnum.TOPIC.getValue())
-                    .eq(!skipUserFilter, OntologySpace::getUsername, username));
+            spaces = listAuthorizedTopics();
         } else {
             // 空间：当前用户配置了绑定空间时仅返回该空间，未配置则返回全部空间
             var bindSpaceId = userContext == null ? null : userContext.getSpaceId();
@@ -1594,7 +1590,62 @@ public class OntologySpaceServiceImpl extends ServiceImpl<OntologySpaceMapper, O
         //check space
         var space = spaceMapper.selectById(spaceId);
         PreconditionUtils.checkNotNull(space, "空间id不存在", HttpStatus.BAD_REQUEST);
+        return buildStatistic(space);
+    }
 
+    /**
+     * 当前用户可见的主题。
+     *
+     * <p>主题即 ontology_space 中 type=TOPIC 的行，可见性口径为"创建人=当前用户"，
+     * admin/admin1 不限创建人。GET /space?type=1 与主题统计接口共用此方法，避免两处口径漂移。</p>
+     */
+    private List<OntologySpace> listAuthorizedTopics() {
+        var userContext = UserContextHolder.get();
+        var username = userContext == null ? null : userContext.getUsername();
+        var skipUserFilter = username != null && TOPIC_ADMIN_USERNAMES.contains(username);
+        return list(new LambdaQueryWrapper<OntologySpace>()
+                .eq(OntologySpace::getType, SpaceTypeEnum.TOPIC.getValue())
+                .eq(!skipUserFilter, OntologySpace::getUsername, username)
+                .orderByDesc(OntologySpace::getId));
+    }
+
+    @Override
+    public OntologyTopicStatisticVO getTopicStatistic() {
+        var topics = listAuthorizedTopics();
+        if (CollectionUtils.isEmpty(topics)) {
+            // 无可访问主题时不查库，直接返回空列表与零值合计
+            return OntologyTopicStatisticVO.builder()
+                    .topics(Lists.newArrayList())
+                    .overall(OntologySpaceStatisticVO.builder()
+                            .ontologyCount(0).linkCount(0).functionCount(0).actionCount(0)
+                            .actionSchedulingCount(0).entityCount(0).datasourceSizeBytes(0L)
+                            .build())
+                    .build();
+        }
+        var items = topics.stream().map(this::buildStatistic).collect(Collectors.toList());
+        var topicIds = topics.stream().map(OntologySpace::getId).collect(Collectors.toList());
+        // 合计：对象/关系/行为/调度/实例/存储量按主题归属互不共享，直接相加；
+        // 函数数按 api 跨主题去重，同一 api 出现在多个主题下只计一次
+        var overall = OntologySpaceStatisticVO.builder()
+                .ontologyCount(items.stream().mapToInt(OntologySpaceStatisticVO::getOntologyCount).sum())
+                .linkCount(items.stream().mapToInt(OntologySpaceStatisticVO::getLinkCount).sum())
+                .functionCount(Math.toIntExact(functionMapper.countDistinctApi(topicIds)))
+                .actionCount(items.stream().mapToInt(OntologySpaceStatisticVO::getActionCount).sum())
+                .actionSchedulingCount(items.stream().mapToInt(OntologySpaceStatisticVO::getActionSchedulingCount).sum())
+                .entityCount(items.stream().mapToInt(OntologySpaceStatisticVO::getEntityCount).sum())
+                .datasourceSizeBytes(items.stream().mapToLong(OntologySpaceStatisticVO::getDatasourceSizeBytes).sum())
+                .build();
+        return OntologyTopicStatisticVO.builder().topics(items).overall(overall).build();
+    }
+
+    /**
+     * 单个空间/主题的资源统计，口径与 GET /space/statistic 完全一致。
+     *
+     * <p>入参用已加载的 {@link OntologySpace} 而非 id：实例数量与存储量要用 apiName 定位数据湖 schema，
+     * 主题统计已在外层批量拿到空间列表，不必逐个主题再回查一次 ontology_space。</p>
+     */
+    private OntologySpaceStatisticVO buildStatistic(OntologySpace space) {
+        var spaceId = space.getId();
         // 对象数量
         var ontologyCount = metaMapper.selectCount(new LambdaQueryWrapper<OntologyMeta>()
                 .eq(OntologyMeta::getOntologySpaceId, spaceId));
@@ -1602,7 +1653,7 @@ public class OntologySpaceServiceImpl extends ServiceImpl<OntologySpaceMapper, O
         var linkCount = linkMapper.selectCount(new LambdaQueryWrapper<OntologyLinkGroup>()
                 .eq(OntologyLinkGroup::getOntologySpaceId, spaceId));
         // 函数算子数量：function 表按 api+version 存多版本行，按 api 去重才与函数列表页一致
-        var functionCount = functionMapper.countDistinctApi(spaceId);
+        var functionCount = functionMapper.countDistinctApi(List.of(spaceId));
         // 行为数量（行为树单独统计口径，不计入；类别为空的历史行为要保留，所以只排 TREE）
         var actionCount = actionMapper.selectCount(new LambdaQueryWrapper<OntologyAction>()
                 .eq(OntologyAction::getOntologySpaceId, spaceId)
@@ -1619,6 +1670,7 @@ public class OntologySpaceServiceImpl extends ServiceImpl<OntologySpaceMapper, O
 
         return OntologySpaceStatisticVO.builder()
                 .spaceId(spaceId)
+                .displayName(space.getDisplayName())
                 .ontologyCount(Math.toIntExact(ontologyCount))
                 .linkCount(Math.toIntExact(linkCount))
                 .functionCount(Math.toIntExact(functionCount))
