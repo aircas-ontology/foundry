@@ -16,15 +16,19 @@ public class ImplicitRelationUpdateParam {
     @NotNull(message = "编号不能为空")
     private Long id;
 
-    @Schema(description = "起始节点编号", example = "N1001")
-    @NotBlank(message = "起始节点编号不能为空")
-    @Size(max = 64, message = "起始节点编号最长64个字符")
-    private String startNodeCode;
+    @Schema(description = "对象开始id", example = "ea512d439cd34c6ebbcde6b692261ab5")
+    @NotBlank(message = "对象开始id不能为空")
+    @Size(max = 255, message = "对象开始id最长255个字符")
+    private String ontologyFrom;
 
-    @Schema(description = "起始节点名称", example = "舰船A")
-    @NotBlank(message = "起始节点名称不能为空")
-    @Size(max = 128, message = "起始节点名称最长128个字符")
-    private String startNodeName;
+    @Schema(description = "实体开始id", example = "4")
+    @NotBlank(message = "实体开始id不能为空")
+    @Size(max = 128, message = "实体开始id最长128个字符")
+    private String entityPrimaryKeyFrom;
+
+    @Schema(description = "开始实体名称", example = "qxh-test")
+    @Size(max = 256, message = "开始实体名称最长256个字符")
+    private String displayNameFrom;
 
     @Schema(description = "所属空间", example = "space-a")
     @NotBlank(message = "所属空间不能为空")
