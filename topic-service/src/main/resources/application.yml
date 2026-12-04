@@ -42,6 +42,12 @@ ontology:
   username: admin
   password: a123456
 
+event-aggregate:
+  analyze-url: http://127.0.0.1:9000/v1/event-aggregate/analyze
+
+text-extract:
+  extract-url: http://127.0.0.1:9000/v1/text-extract/extract
+
 knife4j:
   enable: true
   setting:

@@ -42,7 +42,7 @@ public class UploadFileOverviewController {
     }
 
     @GetMapping
-    @Operation(summary = "查询文件总览统计")
+    @Operation(summary = "查询文件总览统计，按未删除文件和抽取进度汇总")
     public RestResult<List<UploadFileOverviewStatVO>> list() {
         return RestResult.ofData(uploadFileOverviewService.listStats());
     }

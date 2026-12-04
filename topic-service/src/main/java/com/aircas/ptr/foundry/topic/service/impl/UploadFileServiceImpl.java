@@ -2,15 +2,14 @@ package com.aircas.ptr.foundry.topic.service.impl;
 
 import com.aircas.ptr.foundry.common.util.PreconditionUtils;
 import com.aircas.ptr.foundry.topic.model.enums.DeletedFlagEnum;
-import com.aircas.ptr.foundry.topic.model.param.UploadFileCreateParam;
-import com.aircas.ptr.foundry.topic.model.param.UploadFilePageQueryParam;
-import com.aircas.ptr.foundry.topic.model.param.UploadFileQueryParam;
+import com.aircas.ptr.foundry.topic.model.param.*;
 import com.aircas.ptr.foundry.topic.model.po.UploadFile;
 import com.aircas.ptr.foundry.topic.model.vo.UploadFileDetailVO;
 import com.aircas.ptr.foundry.topic.model.vo.UploadFilePageVO;
 import com.aircas.ptr.foundry.topic.model.vo.UploadFileVO;
 import com.aircas.ptr.foundry.topic.repository.UploadFileMapper;
 import com.aircas.ptr.foundry.topic.service.UploadFileService;
+import com.aircas.ptr.foundry.topic.service.support.TextExtractService;
 import com.aircas.ptr.foundry.topic.service.support.UploadFileContentReader;
 import com.aircas.ptr.foundry.topic.service.support.UploadFileStorage;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
@@ -41,6 +40,9 @@ public class UploadFileServiceImpl extends ServiceImpl<UploadFileMapper, UploadF
 
     @Resource
     private UploadFileContentReader uploadFileContentReader;
+
+    @Resource
+    private TextExtractService textExtractService;
 
     @Transactional
     @Override
@@ -90,6 +92,22 @@ public class UploadFileServiceImpl extends ServiceImpl<UploadFileMapper, UploadF
         PreconditionUtils.checkArgument(FILE_TYPES.contains(type),
                 "文件类型只支持txt、doc、docx、pdf、xlsx、png、jpg", HttpStatus.BAD_REQUEST);
         return type;
+    }
+
+    @Transactional
+    @Override
+    public void updateExtractProgress(UploadFileExtractProgressParam param) {
+        requireFile(param.getId());
+        update(new LambdaUpdateWrapper<UploadFile>()
+                .eq(UploadFile::getId, param.getId())
+                .eq(UploadFile::getDeleted, DeletedFlagEnum.NOT_DELETED.getCode())
+                .set(UploadFile::getExtractProgress, param.getExtractProgress()));
+    }
+
+    @Override
+    public void extract(UploadFileExtractParam param) {
+        requireFile(param.getFileId());
+        textExtractService.extract(param.getFileId(), param.getText().trim(), List.copyOf(param.getInstances()));
     }
 
     @Override

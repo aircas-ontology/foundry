@@ -259,7 +259,7 @@ COMMENT ON COLUMN topic.upload_file.file_type IS '文件类型';
 COMMENT ON COLUMN topic.upload_file.ontology_space IS '关联本体空间编号，多个用逗号分割';
 COMMENT ON COLUMN topic.upload_file.ontology_space_name IS '关联本体空间名称';
 COMMENT ON COLUMN topic.upload_file.upload_path IS '文件上传路径，网盘上传后续补充';
-COMMENT ON COLUMN topic.upload_file.extract_progress IS '抽取进度';
+COMMENT ON COLUMN topic.upload_file.extract_progress IS '抽取进度：0未抽取，1抽取中，2抽取完成，3抽取失败';
 COMMENT ON COLUMN topic.upload_file.uploader IS '上传人员，由页面传入，默认admin';
 COMMENT ON COLUMN topic.upload_file.extract_time IS '抽取时间';
 COMMENT ON COLUMN topic.upload_file.deleted IS '是否删除：0未删除，1已删除';
@@ -317,5 +317,58 @@ COMMENT ON COLUMN topic.implicit_relation_check.relation_chain IS '关系链路�
 
 CREATE INDEX IF NOT EXISTS idx_implicit_relation_check_relation_id
     ON topic.implicit_relation_check (implicit_relation_id);
+
+CREATE TABLE IF NOT EXISTS topic.intelligent_qa_history
+(
+    id                 bigserial PRIMARY KEY,
+    dialogue_group_id  bigint   NOT NULL,
+    task_topic_id      bigint   NOT NULL,
+    content            text     NOT NULL,
+    return_result      text,
+    deleted            smallint DEFAULT 0 NOT NULL,
+    create_time        timestamp(6)
+);
+
+ALTER TABLE topic.intelligent_qa_history ADD COLUMN IF NOT EXISTS dialogue_group_id bigint;
+ALTER TABLE topic.intelligent_qa_history ALTER COLUMN return_result DROP NOT NULL;
+
+COMMENT ON TABLE topic.intelligent_qa_history IS '智能问答历史';
+COMMENT ON COLUMN topic.intelligent_qa_history.id IS '编号，自增';
+COMMENT ON COLUMN topic.intelligent_qa_history.dialogue_group_id IS '对话组编号';
+COMMENT ON COLUMN topic.intelligent_qa_history.task_topic_id IS '任务主题编号';
+COMMENT ON COLUMN topic.intelligent_qa_history.content IS '内容';
+COMMENT ON COLUMN topic.intelligent_qa_history.return_result IS '返回结果';
+COMMENT ON COLUMN topic.intelligent_qa_history.deleted IS '是否删除：0未删除，1已删除';
+COMMENT ON COLUMN topic.intelligent_qa_history.create_time IS '创建时间';
+
+CREATE INDEX IF NOT EXISTS idx_intelligent_qa_history_task_topic_id
+    ON topic.intelligent_qa_history (task_topic_id);
+
+CREATE TABLE IF NOT EXISTS topic.entity_property_record
+(
+    id                           bigserial PRIMARY KEY,
+    file_id                      bigint NOT NULL,
+    entity_primary_key           varchar(128),
+    ontology_unique_identifier   varchar(255),
+    property_api_name            varchar(128),
+    property_display_name        varchar(256),
+    property_uniq_identifier     varchar(255),
+    property_values              text,
+    create_time                  timestamp(6)
+);
+
+COMMENT ON TABLE topic.entity_property_record IS '实体属性记录';
+COMMENT ON COLUMN topic.entity_property_record.id IS '编号，自增';
+COMMENT ON COLUMN topic.entity_property_record.file_id IS '文件编号';
+COMMENT ON COLUMN topic.entity_property_record.entity_primary_key IS '实例主键';
+COMMENT ON COLUMN topic.entity_property_record.ontology_unique_identifier IS '对象编号';
+COMMENT ON COLUMN topic.entity_property_record.property_api_name IS '属性接口名称';
+COMMENT ON COLUMN topic.entity_property_record.property_display_name IS '属性显示名称';
+COMMENT ON COLUMN topic.entity_property_record.property_uniq_identifier IS '属性唯一标识';
+COMMENT ON COLUMN topic.entity_property_record.property_values IS '属性值，JSON文本，如[8]';
+COMMENT ON COLUMN topic.entity_property_record.create_time IS '创建时间';
+
+CREATE INDEX IF NOT EXISTS idx_entity_property_record_file_id
+    ON topic.entity_property_record (file_id);
 
 

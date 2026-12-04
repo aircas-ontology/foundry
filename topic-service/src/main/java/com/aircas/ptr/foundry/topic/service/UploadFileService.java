@@ -1,8 +1,6 @@
 package com.aircas.ptr.foundry.topic.service;
 
-import com.aircas.ptr.foundry.topic.model.param.UploadFileCreateParam;
-import com.aircas.ptr.foundry.topic.model.param.UploadFilePageQueryParam;
-import com.aircas.ptr.foundry.topic.model.param.UploadFileQueryParam;
+import com.aircas.ptr.foundry.topic.model.param.*;
 import com.aircas.ptr.foundry.topic.model.po.UploadFile;
 import com.aircas.ptr.foundry.topic.model.vo.UploadFileDetailVO;
 import com.aircas.ptr.foundry.topic.model.vo.UploadFilePageVO;
@@ -16,6 +14,10 @@ import java.util.List;
 public interface UploadFileService extends IService<UploadFile> {
 
     Long create(MultipartFile file, UploadFileCreateParam param);
+
+    void updateExtractProgress(UploadFileExtractProgressParam param);
+
+    void extract(UploadFileExtractParam param);
 
     List<UploadFileVO> listFiles(UploadFileQueryParam param);
 
