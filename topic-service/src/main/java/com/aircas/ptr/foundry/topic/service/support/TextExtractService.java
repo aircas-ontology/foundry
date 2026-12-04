@@ -1,8 +1,13 @@
 package com.aircas.ptr.foundry.topic.service.support;
 
+import com.aircas.ptr.foundry.topic.model.enums.DeletedFlagEnum;
+import com.aircas.ptr.foundry.topic.model.enums.ExtractProgressEnum;
 import com.aircas.ptr.foundry.topic.model.param.UploadFileExtractParam;
 import com.aircas.ptr.foundry.topic.model.po.EntityPropertyRecord;
+import com.aircas.ptr.foundry.topic.model.po.UploadFile;
 import com.aircas.ptr.foundry.topic.repository.EntityPropertyRecordMapper;
+import com.aircas.ptr.foundry.topic.repository.UploadFileMapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.aircas.ptr.foundry.topic.service.support.TextExtractClient.ExtractGroup;
 import com.aircas.ptr.foundry.topic.service.support.TextExtractClient.ExtractProperty;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -27,6 +32,9 @@ public class TextExtractService {
     private EntityPropertyRecordMapper entityPropertyRecordMapper;
 
     @Resource
+    private UploadFileMapper uploadFileMapper;
+
+    @Resource
     private ObjectMapper objectMapper;
 
     @Resource
@@ -41,10 +49,19 @@ public class TextExtractService {
                     .mapToInt(group -> group.getList() == null ? 0 : group.getList().size())
                     .sum();
             new TransactionTemplate(transactionManager).executeWithoutResult(status -> save(fileId, groups));
+            updateProgress(fileId, ExtractProgressEnum.FINISHED.getCode());
             log.info("文本抽取完成，fileId={}，属性{}", fileId, count);
         } catch (RuntimeException ex) {
             log.warn("文本抽取失败，fileId={}", fileId, ex);
+            updateProgress(fileId, ExtractProgressEnum.FAILED.getCode());
         }
+    }
+
+    private void updateProgress(Long fileId, int progress) {
+        uploadFileMapper.update(null, new LambdaUpdateWrapper<UploadFile>()
+                .eq(UploadFile::getId, fileId)
+                .eq(UploadFile::getDeleted, DeletedFlagEnum.NOT_DELETED.getCode())
+                .set(UploadFile::getExtractProgress, progress));
     }
 
     private void save(Long fileId, List<ExtractGroup> groups) {

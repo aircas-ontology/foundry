@@ -4,6 +4,8 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Builder;
 import lombok.Data;
 
+import java.util.List;
+
 @Data
 @Builder
 @Schema(description = "上传文件详情")
@@ -18,6 +20,12 @@ public class UploadFileDetailVO {
     @Schema(description = "文件URL地址")
     private String fileUrl;
 
+    @Schema(description = "隐含关系编号")
+    private Long implicitRelationId;
+
     @Schema(description = "是否删除：0未删除，1已删除")
     private Integer deleted;
+
+    @Schema(description = "实例属性列表")
+    private List<EntityPropertyRecordVO> instancePropertyList;
 }

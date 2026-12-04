@@ -18,6 +18,7 @@ import com.aircas.ptr.foundry.topic.service.ImplicitRelationService;
 import com.aircas.ptr.foundry.topic.service.support.ImplicitRelationPathCollector;
 import com.aircas.ptr.foundry.topic.service.support.ImplicitRelationPathCollector.RelationHop;
 import com.aircas.ptr.foundry.topic.service.support.ImplicitRelationPathCollector.RelationPath;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
@@ -30,7 +31,10 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import jakarta.annotation.Resource;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 @Service
 public class ImplicitRelationServiceImpl extends ServiceImpl<ImplicitRelationMapper, ImplicitRelation>
@@ -41,6 +45,9 @@ public class ImplicitRelationServiceImpl extends ServiceImpl<ImplicitRelationMap
 
     @Resource
     private ImplicitRelationCheckService implicitRelationCheckService;
+
+    @Resource
+    private ObjectMapper objectMapper;
 
     @Resource
     private ImplicitRelationOverviewService implicitRelationOverviewService;
@@ -103,11 +110,43 @@ public class ImplicitRelationServiceImpl extends ServiceImpl<ImplicitRelationMap
                     .entityPrimaryKeyTo(last.entityPrimaryKeyTo())
                     .displayNameTo(last.displayNameTo())
                     .relationChain(relationChain)
+                    .instanceList(instanceList(path.hops()))
                     .status(ImplicitRelationCheckStatusEnum.PENDING.getCode())
                     .creator(creator)
                     .build();
         }).toList();
         implicitRelationCheckService.saveBatch(checks);
+    }
+
+    private String instanceList(List<RelationHop> hops) {
+        List<Map<String, String>> instances = new ArrayList<>();
+        String previous = null;
+        for (RelationHop hop : hops) {
+            previous = addInstance(instances, previous, hop.entityPrimaryKeyFrom(), hop.ontologyFrom());
+            previous = addInstance(instances, previous, hop.entityPrimaryKeyTo(), hop.ontologyTo());
+        }
+        try {
+            return objectMapper.writeValueAsString(instances);
+        } catch (Exception ex) {
+            return "[]";
+        }
+    }
+
+    private String addInstance(List<Map<String, String>> instances, String previous, String entityPrimaryKey, String ontology) {
+        String entity = StringUtils.trimToEmpty(entityPrimaryKey);
+        String ontologyId = StringUtils.trimToEmpty(ontology);
+        if (entity.isEmpty() && ontologyId.isEmpty()) {
+            return previous;
+        }
+        String current = entity + "|" + ontologyId;
+        if (current.equals(previous)) {
+            return previous;
+        }
+        Map<String, String> instance = new LinkedHashMap<>();
+        instance.put("entityPrimaryKey", entity);
+        instance.put("ontologyUniqueIdentifier", ontologyId);
+        instances.add(instance);
+        return current;
     }
 
     @Transactional

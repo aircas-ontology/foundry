@@ -66,6 +66,11 @@ public class ImplicitRelationCheck {
     private String relationChain;
 
     /**
+     * 对象实例集合，JSON 数组
+     */
+    private String instanceList;
+
+    /**
      * 状态：0待校验，1已保存，2已忽略
      */
     private Integer status;

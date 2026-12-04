@@ -56,6 +56,11 @@ public class UploadFile {
     private String fileUrl;
 
     /**
+     * 隐含关系编号
+     */
+    private Long implicitRelationId;
+
+    /**
      * 抽取进度
      */
     private Integer extractProgress;

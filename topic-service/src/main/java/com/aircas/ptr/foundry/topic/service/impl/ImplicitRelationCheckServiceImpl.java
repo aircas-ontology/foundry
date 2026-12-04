@@ -8,12 +8,15 @@ import com.aircas.ptr.foundry.topic.model.po.ImplicitRelation;
 import com.aircas.ptr.foundry.topic.model.po.ImplicitRelationCheck;
 import com.aircas.ptr.foundry.topic.model.vo.ImplicitRelationCheckPageVO;
 import com.aircas.ptr.foundry.topic.model.vo.ImplicitRelationCheckVO;
+import com.aircas.ptr.foundry.topic.model.vo.RelationInstanceVO;
 import com.aircas.ptr.foundry.topic.model.vo.ImplicitRelationPathItemVO;
 import com.aircas.ptr.foundry.topic.model.vo.ImplicitRelationPathNodeVO;
 import com.aircas.ptr.foundry.topic.model.vo.ImplicitRelationPathVO;
 import com.aircas.ptr.foundry.topic.repository.ImplicitRelationCheckMapper;
 import com.aircas.ptr.foundry.topic.repository.ImplicitRelationMapper;
 import com.aircas.ptr.foundry.topic.service.ImplicitRelationCheckService;
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.core.metadata.IPage;
@@ -35,6 +38,9 @@ public class ImplicitRelationCheckServiceImpl extends ServiceImpl<ImplicitRelati
 
     @Resource
     private ImplicitRelationMapper implicitRelationMapper;
+
+    @Resource
+    private ObjectMapper objectMapper;
 
     @Override
     public List<ImplicitRelationCheckVO> listByRelation(Long implicitRelationId) {
@@ -153,6 +159,18 @@ public class ImplicitRelationCheckServiceImpl extends ServiceImpl<ImplicitRelati
         return relation;
     }
 
+    private List<RelationInstanceVO> readInstances(String instanceList) {
+        if (StringUtils.isBlank(instanceList)) {
+            return List.of();
+        }
+        try {
+            return objectMapper.readValue(instanceList, new TypeReference<List<RelationInstanceVO>>() {
+            });
+        } catch (Exception ex) {
+            return List.of();
+        }
+    }
+
     private ImplicitRelationCheck requireCheck(Long id) {
         ImplicitRelationCheck check = getOne(new LambdaQueryWrapper<ImplicitRelationCheck>()
                 .eq(ImplicitRelationCheck::getId, id)
@@ -172,6 +190,7 @@ public class ImplicitRelationCheckServiceImpl extends ServiceImpl<ImplicitRelati
                 .entityPrimaryKeyTo(check.getEntityPrimaryKeyTo())
                 .displayNameTo(check.getDisplayNameTo())
                 .relationChain(check.getRelationChain())
+                .instanceList(readInstances(check.getInstanceList()))
                 .status(check.getStatus())
                 .build();
     }

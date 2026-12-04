@@ -15,8 +15,6 @@ public interface UploadFileService extends IService<UploadFile> {
 
     Long create(MultipartFile file, UploadFileCreateParam param);
 
-    void updateExtractProgress(UploadFileExtractProgressParam param);
-
     void extract(UploadFileExtractParam param);
 
     List<UploadFileVO> listFiles(UploadFileQueryParam param);

@@ -250,6 +250,7 @@ CREATE TABLE IF NOT EXISTS topic.upload_file
     ontology_space_name  varchar(1024),
     upload_path          varchar(1024),
     file_url             varchar(1024),
+    implicit_relation_id bigint,
     extract_progress     integer      DEFAULT 0 NOT NULL,
     uploader             varchar(64),
     extract_time         timestamp(6),
@@ -266,6 +267,7 @@ COMMENT ON COLUMN topic.upload_file.ontology_space IS '关联本体空间编号�
 COMMENT ON COLUMN topic.upload_file.ontology_space_name IS '关联本体空间名称';
 COMMENT ON COLUMN topic.upload_file.upload_path IS '文件上传路径，网盘上传后续补充';
 COMMENT ON COLUMN topic.upload_file.file_url IS '文件URL地址';
+COMMENT ON COLUMN topic.upload_file.implicit_relation_id IS '隐含关系编号';
 COMMENT ON COLUMN topic.upload_file.extract_progress IS '抽取进度：0未抽取，1抽取中，2抽取完成，3抽取失败';
 COMMENT ON COLUMN topic.upload_file.uploader IS '上传人员，由页面传入，默认admin';
 COMMENT ON COLUMN topic.upload_file.extract_time IS '抽取时间';
@@ -274,6 +276,8 @@ COMMENT ON COLUMN topic.upload_file.create_time IS '创建时间';
 
 ALTER TABLE topic.upload_file ADD COLUMN IF NOT EXISTS file_url varchar(1024);
 COMMENT ON COLUMN topic.upload_file.file_url IS '文件URL地址';
+ALTER TABLE topic.upload_file ADD COLUMN IF NOT EXISTS implicit_relation_id bigint;
+COMMENT ON COLUMN topic.upload_file.implicit_relation_id IS '隐含关系编号';
 ALTER TABLE topic.upload_file ADD COLUMN IF NOT EXISTS context text;
 COMMENT ON COLUMN topic.upload_file.context IS '文件内容。txt、doc、docx、pdf、xlsx读取正文，png、jpg暂不识别';
 
@@ -314,6 +318,7 @@ CREATE TABLE IF NOT EXISTS topic.implicit_relation_check
     entity_primary_key_to varchar(128),
     display_name_to      varchar(256),
     relation_chain       text         NOT NULL,
+    instance_list        text,
     status               smallint     DEFAULT 0 NOT NULL,
     creator              varchar(64),
     create_time          timestamp(6)
@@ -323,6 +328,8 @@ COMMENT ON TABLE topic.implicit_relation_check IS '隐含关系校验';
 COMMENT ON COLUMN topic.implicit_relation_check.id IS '编号，自增';
 COMMENT ON COLUMN topic.implicit_relation_check.implicit_relation_id IS '隐含关系编号';
 COMMENT ON COLUMN topic.implicit_relation_check.relation_chain IS '关系链路，每一层为开始实体名称和结束实体名称拼接，多层逗号分割';
+COMMENT ON COLUMN topic.implicit_relation_check.instance_list IS '对象实例集合，如[{"entityPrimaryKey":"4","ontologyUniqueIdentifier":"ea512d439cd34c6ebbcde6b692261ab5"}]';
+ALTER TABLE topic.implicit_relation_check ADD COLUMN IF NOT EXISTS instance_list text;
 
 CREATE INDEX IF NOT EXISTS idx_implicit_relation_check_relation_id
     ON topic.implicit_relation_check (implicit_relation_id);

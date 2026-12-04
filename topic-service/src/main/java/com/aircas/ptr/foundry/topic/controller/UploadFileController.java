@@ -18,7 +18,6 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
-import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -47,13 +46,6 @@ public class UploadFileController {
     @Operation(summary = "抽取上传文件")
     public RestResult<Void> extract(@RequestBody @Valid UploadFileExtractParam param) {
         uploadFileService.extract(param);
-        return RestResult.success();
-    }
-
-    @PutMapping
-    @Operation(summary = "按文件编号更新抽取进度")
-    public RestResult<Void> updateExtractProgress(@RequestBody @Valid UploadFileExtractProgressParam param) {
-        uploadFileService.updateExtractProgress(param);
         return RestResult.success();
     }
 

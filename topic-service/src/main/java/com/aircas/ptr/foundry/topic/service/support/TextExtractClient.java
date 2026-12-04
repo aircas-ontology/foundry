@@ -4,9 +4,9 @@ import com.aircas.ptr.foundry.common.exception.BusinessException;
 import com.aircas.ptr.foundry.topic.config.TextExtractProperties;
 import com.aircas.ptr.foundry.topic.model.param.UploadFileExtractParam;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
-import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.Data;
+import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -21,6 +21,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
+@Slf4j
 @Component
 public class TextExtractClient {
 
@@ -52,6 +53,7 @@ public class TextExtractClient {
             instanceBody.add(item);
         }
         body.put("instances", instanceBody);
+        log.info("调用文本抽取，fileId={}，body={}", fileId, writeBody(body));
         String raw;
         try {
             raw = restClient.post()
@@ -63,15 +65,39 @@ public class TextExtractClient {
         } catch (RestClientException ex) {
             throw new BusinessException("文本抽取失败", HttpStatus.BAD_REQUEST);
         }
+        log.info("文本抽取返回，fileId={}，body={}", fileId, raw);
         if (StringUtils.isBlank(raw)) {
             return List.of();
         }
         try {
-            return objectMapper.readValue(raw, new TypeReference<List<ExtractGroup>>() {
-            });
+            ExtractResponse response = objectMapper.readValue(raw, ExtractResponse.class);
+            if (response == null || !Boolean.TRUE.equals(response.getSuccess())) {
+                throw new BusinessException(response == null || StringUtils.isBlank(response.getMessage())
+                        ? "文本抽取失败" : "文本抽取失败：" + response.getMessage(), HttpStatus.BAD_REQUEST);
+            }
+            return response.getData() == null ? List.of() : response.getData();
+        } catch (BusinessException ex) {
+            throw ex;
         } catch (Exception ex) {
             throw new BusinessException("文本抽取失败", HttpStatus.BAD_REQUEST);
         }
+    }
+
+    private String writeBody(Map<String, Object> body) {
+        try {
+            return objectMapper.writeValueAsString(body);
+        } catch (Exception ex) {
+            return String.valueOf(body);
+        }
+    }
+
+    @Data
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public static class ExtractResponse {
+        private Boolean success;
+        private String message;
+        private Long fileId;
+        private List<ExtractGroup> data;
     }
 
     @Data
