@@ -43,10 +43,10 @@ ontology:
   password: a123456
 
 event-aggregate:
-  analyze-url: http://127.0.0.1:9100/v1/event-aggregate/analyze
+  analyze-url: http://172.16.18.58:9100/v1/event-aggregate/analyze
 
 text-extract:
-  extract-url: http://127.0.0.1:9100/v1/text-extract/extract
+  extract-url: http://172.16.18.58:9100/v1/text-extract/extract
 
 knife4j:
   enable: true
