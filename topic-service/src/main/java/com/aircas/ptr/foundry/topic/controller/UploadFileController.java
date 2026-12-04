@@ -2,10 +2,13 @@ package com.aircas.ptr.foundry.topic.controller;
 
 import com.aircas.ptr.foundry.common.base.RestResult;
 import com.aircas.ptr.foundry.topic.model.param.UploadFileCreateParam;
+import com.aircas.ptr.foundry.topic.model.param.UploadFilePageQueryParam;
 import com.aircas.ptr.foundry.topic.model.param.UploadFileQueryParam;
 import com.aircas.ptr.foundry.topic.model.vo.UploadFileDetailVO;
+import com.aircas.ptr.foundry.topic.model.vo.UploadFilePageVO;
 import com.aircas.ptr.foundry.topic.model.vo.UploadFileVO;
 import com.aircas.ptr.foundry.topic.service.UploadFileService;
+import com.baomidou.mybatisplus.core.metadata.IPage;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -44,6 +47,12 @@ public class UploadFileController {
     @Operation(summary = "按关键词查询未删除的上传文件")
     public RestResult<List<UploadFileVO>> list(@Valid UploadFileQueryParam param) {
         return RestResult.ofData(uploadFileService.listFiles(param));
+    }
+
+    @GetMapping("/page")
+    @Operation(summary = "分页查询未删除的上传文件")
+    public RestResult<IPage<UploadFilePageVO>> page(@Valid UploadFilePageQueryParam param) {
+        return RestResult.ofData(uploadFileService.pageFiles(param));
     }
 
     @DeleteMapping("/{id}")

@@ -15,6 +15,16 @@ public class OntologyProperties {
     private String entityLinkUrl;
 
     /**
+     * 空间分类树（分类及分类下对象）查询地址
+     */
+    private String categoryTreeUrl;
+
+    /**
+     * 对象实例数查询地址
+     */
+    private String metaStatisticUrl;
+
+    /**
      * 登录地址
      */
     private String loginUrl;

@@ -8,10 +8,12 @@ import com.aircas.ptr.foundry.topic.model.param.ImplicitRelationQueryParam;
 import com.aircas.ptr.foundry.topic.model.param.ImplicitRelationUpdateParam;
 import com.aircas.ptr.foundry.topic.model.po.ImplicitRelation;
 import com.aircas.ptr.foundry.topic.model.po.ImplicitRelationCheck;
+import com.aircas.ptr.foundry.topic.model.po.ImplicitRelationOverview;
 import com.aircas.ptr.foundry.topic.model.vo.ImplicitRelationDetailVO;
 import com.aircas.ptr.foundry.topic.model.vo.ImplicitRelationVO;
 import com.aircas.ptr.foundry.topic.repository.ImplicitRelationMapper;
 import com.aircas.ptr.foundry.topic.service.ImplicitRelationCheckService;
+import com.aircas.ptr.foundry.topic.service.ImplicitRelationOverviewService;
 import com.aircas.ptr.foundry.topic.service.ImplicitRelationService;
 import com.aircas.ptr.foundry.topic.service.support.ImplicitRelationPathCollector;
 import com.aircas.ptr.foundry.topic.service.support.ImplicitRelationPathCollector.RelationHop;
@@ -39,6 +41,9 @@ public class ImplicitRelationServiceImpl extends ServiceImpl<ImplicitRelationMap
 
     @Resource
     private ImplicitRelationCheckService implicitRelationCheckService;
+
+    @Resource
+    private ImplicitRelationOverviewService implicitRelationOverviewService;
 
     @Resource
     private PlatformTransactionManager transactionManager;
@@ -145,6 +150,9 @@ public class ImplicitRelationServiceImpl extends ServiceImpl<ImplicitRelationMap
     public void delete(Long id) {
         requireRelation(id);
         removeById(id);
+        implicitRelationCheckService.deleteByRelation(id);
+        implicitRelationOverviewService.remove(new LambdaQueryWrapper<ImplicitRelationOverview>()
+                .eq(ImplicitRelationOverview::getImplicitRelationId, id));
     }
 
     @Override

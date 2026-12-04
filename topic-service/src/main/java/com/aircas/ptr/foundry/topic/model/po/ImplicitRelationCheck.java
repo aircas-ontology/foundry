@@ -71,6 +71,11 @@ public class ImplicitRelationCheck {
     private Integer status;
 
     /**
+     * 是否删除：0未删除，1已删除
+     */
+    private Integer deleted;
+
+    /**
      * 创建人
      */
     private String creator;
