@@ -250,7 +250,8 @@ CREATE TABLE IF NOT EXISTS topic.upload_file
     ontology_space_name  varchar(1024),
     upload_path          varchar(1024),
     file_url             varchar(1024),
-    implicit_relation_id bigint,
+    entity_primary_key   varchar(128) NOT NULL,
+    ontology_unique_identifier varchar(255) NOT NULL,
     extract_progress     integer      DEFAULT 0 NOT NULL,
     uploader             varchar(64),
     extract_time         timestamp(6),
@@ -267,7 +268,8 @@ COMMENT ON COLUMN topic.upload_file.ontology_space IS '关联本体空间编号�
 COMMENT ON COLUMN topic.upload_file.ontology_space_name IS '关联本体空间名称';
 COMMENT ON COLUMN topic.upload_file.upload_path IS '文件上传路径，网盘上传后续补充';
 COMMENT ON COLUMN topic.upload_file.file_url IS '文件URL地址';
-COMMENT ON COLUMN topic.upload_file.implicit_relation_id IS '隐含关系编号';
+COMMENT ON COLUMN topic.upload_file.entity_primary_key IS '实例主键';
+COMMENT ON COLUMN topic.upload_file.ontology_unique_identifier IS '对象编号';
 COMMENT ON COLUMN topic.upload_file.extract_progress IS '抽取进度：0未抽取，1抽取中，2抽取完成，3抽取失败';
 COMMENT ON COLUMN topic.upload_file.uploader IS '上传人员，由页面传入，默认admin';
 COMMENT ON COLUMN topic.upload_file.extract_time IS '抽取时间';
@@ -276,8 +278,11 @@ COMMENT ON COLUMN topic.upload_file.create_time IS '创建时间';
 
 ALTER TABLE topic.upload_file ADD COLUMN IF NOT EXISTS file_url varchar(1024);
 COMMENT ON COLUMN topic.upload_file.file_url IS '文件URL地址';
-ALTER TABLE topic.upload_file ADD COLUMN IF NOT EXISTS implicit_relation_id bigint;
-COMMENT ON COLUMN topic.upload_file.implicit_relation_id IS '隐含关系编号';
+ALTER TABLE topic.upload_file ADD COLUMN IF NOT EXISTS entity_primary_key varchar(128);
+COMMENT ON COLUMN topic.upload_file.entity_primary_key IS '实例主键';
+ALTER TABLE topic.upload_file ADD COLUMN IF NOT EXISTS ontology_unique_identifier varchar(255);
+COMMENT ON COLUMN topic.upload_file.ontology_unique_identifier IS '对象编号';
+ALTER TABLE topic.upload_file DROP COLUMN IF EXISTS implicit_relation_id;
 ALTER TABLE topic.upload_file ADD COLUMN IF NOT EXISTS context text;
 COMMENT ON COLUMN topic.upload_file.context IS '文件内容。txt、doc、docx、pdf、xlsx读取正文，png、jpg暂不识别';
 

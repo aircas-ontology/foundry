@@ -3,7 +3,7 @@ package com.aircas.ptr.foundry.topic.model.param;
 import com.aircas.ptr.foundry.common.constant.DateFormat;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.Min;
-import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 import lombok.Data;
 import org.springframework.format.annotation.DateTimeFormat;
@@ -26,9 +26,15 @@ public class UploadFileCreateParam {
     @Size(max = 1024, message = "文件URL地址最长1024个字符")
     private String fileUrl;
 
-    @Schema(description = "隐含关系编号", example = "1")
-    @NotNull(message = "隐含关系编号不能为空")
-    private Long implicitRelationId;
+    @Schema(description = "实例主键", example = "3")
+    @NotBlank(message = "实例主键不能为空")
+    @Size(max = 128, message = "实例主键最长128个字符")
+    private String entityPrimaryKey;
+
+    @Schema(description = "对象编号", example = "ea512d439cd34c6ebbcde6b692261ab5")
+    @NotBlank(message = "对象编号不能为空")
+    @Size(max = 255, message = "对象编号最长255个字符")
+    private String ontologyUniqueIdentifier;
 
     @Schema(description = "抽取进度，不传默认为0", example = "0")
     @Min(value = 0, message = "抽取进度不能小于0")

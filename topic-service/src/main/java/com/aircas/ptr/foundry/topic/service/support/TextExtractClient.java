@@ -2,7 +2,6 @@ package com.aircas.ptr.foundry.topic.service.support;
 
 import com.aircas.ptr.foundry.common.exception.BusinessException;
 import com.aircas.ptr.foundry.topic.config.TextExtractProperties;
-import com.aircas.ptr.foundry.topic.model.param.UploadFileExtractParam;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.Data;
@@ -16,7 +15,6 @@ import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 
 import java.time.Duration;
-import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -38,21 +36,15 @@ public class TextExtractClient {
         this.restClient = RestClient.builder().requestFactory(requestFactory).build();
     }
 
-    public List<ExtractGroup> extract(Long fileId, String text, List<UploadFileExtractParam.Instance> instances) {
+    public List<ExtractGroup> extract(Long fileId, String text, Object entityPrimaryKey, String ontologyUniqueIdentifier) {
         if (StringUtils.isBlank(properties.getExtractUrl())) {
             throw new BusinessException("文本抽取接口未配置", HttpStatus.BAD_REQUEST);
         }
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("fileId", fileId);
         body.put("text", text);
-        List<Map<String, Object>> instanceBody = new ArrayList<>();
-        for (UploadFileExtractParam.Instance instance : instances) {
-            Map<String, Object> item = new LinkedHashMap<>();
-            item.put("entityPrimaryKey", instance.getEntityPrimaryKey());
-            item.put("ontologyUniqueIdentifier", instance.getOntologyUniqueIdentifier());
-            instanceBody.add(item);
-        }
-        body.put("instances", instanceBody);
+        body.put("entityPrimaryKey", entityPrimaryKey);
+        body.put("ontologyUniqueIdentifier", ontologyUniqueIdentifier);
         log.info("调用文本抽取，fileId={}，body={}", fileId, writeBody(body));
         String raw;
         try {

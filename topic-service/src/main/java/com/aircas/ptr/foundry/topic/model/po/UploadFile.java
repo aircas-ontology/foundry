@@ -56,9 +56,14 @@ public class UploadFile {
     private String fileUrl;
 
     /**
-     * 隐含关系编号
+     * 实例主键
      */
-    private Long implicitRelationId;
+    private String entityPrimaryKey;
+
+    /**
+     * 对象编号
+     */
+    private String ontologyUniqueIdentifier;
 
     /**
      * 抽取进度

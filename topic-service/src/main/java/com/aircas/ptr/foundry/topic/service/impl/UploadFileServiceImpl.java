@@ -3,34 +3,25 @@ package com.aircas.ptr.foundry.topic.service.impl;
 import com.aircas.ptr.foundry.common.util.PreconditionUtils;
 import com.aircas.ptr.foundry.topic.model.enums.DeletedFlagEnum;
 import com.aircas.ptr.foundry.topic.model.enums.ExtractProgressEnum;
-import com.aircas.ptr.foundry.topic.model.enums.ImplicitRelationCheckStatusEnum;
 import com.aircas.ptr.foundry.topic.model.param.*;
 import com.aircas.ptr.foundry.topic.model.po.EntityPropertyRecord;
-import com.aircas.ptr.foundry.topic.model.po.ImplicitRelation;
-import com.aircas.ptr.foundry.topic.model.po.ImplicitRelationCheck;
 import com.aircas.ptr.foundry.topic.model.po.UploadFile;
 import com.aircas.ptr.foundry.topic.model.vo.EntityPropertyRecordVO;
-import com.aircas.ptr.foundry.topic.model.vo.RelationInstanceVO;
 import com.aircas.ptr.foundry.topic.model.vo.UploadFileDetailVO;
 import com.aircas.ptr.foundry.topic.model.vo.UploadFilePageVO;
 import com.aircas.ptr.foundry.topic.model.vo.UploadFileVO;
 import com.aircas.ptr.foundry.topic.repository.EntityPropertyRecordMapper;
-import com.aircas.ptr.foundry.topic.repository.ImplicitRelationCheckMapper;
-import com.aircas.ptr.foundry.topic.repository.ImplicitRelationMapper;
 import com.aircas.ptr.foundry.topic.repository.UploadFileMapper;
 import com.aircas.ptr.foundry.topic.service.UploadFileService;
 import com.aircas.ptr.foundry.topic.service.support.TextExtractService;
 import com.aircas.ptr.foundry.topic.service.support.UploadFileContentReader;
 import com.aircas.ptr.foundry.topic.service.support.UploadFileStorage;
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.spring.service.impl.ServiceImpl;
 import org.apache.commons.lang3.StringUtils;
-import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -38,15 +29,11 @@ import org.springframework.web.multipart.MultipartFile;
 
 import jakarta.annotation.Resource;
 import java.nio.file.Path;
-import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
-@Slf4j
 @Service
 public class UploadFileServiceImpl extends ServiceImpl<UploadFileMapper, UploadFile> implements UploadFileService {
 
@@ -62,22 +49,14 @@ public class UploadFileServiceImpl extends ServiceImpl<UploadFileMapper, UploadF
     private TextExtractService textExtractService;
 
     @Resource
-    private ImplicitRelationMapper implicitRelationMapper;
-
-    @Resource
-    private ImplicitRelationCheckMapper implicitRelationCheckMapper;
-
-    @Resource
     private EntityPropertyRecordMapper entityPropertyRecordMapper;
-
-    @Resource
-    private ObjectMapper objectMapper;
 
     @Transactional
     @Override
     public Long create(MultipartFile file, UploadFileCreateParam param) {
         PreconditionUtils.checkArgument(file != null && !file.isEmpty(), "上传文件不能为空", HttpStatus.BAD_REQUEST);
-        requireImplicitRelation(param.getImplicitRelationId());
+        String entityPrimaryKey = param.getEntityPrimaryKey().trim();
+        String ontologyUniqueIdentifier = param.getOntologyUniqueIdentifier().trim();
         String fileName = originalFileName(file);
         PreconditionUtils.checkArgument(fileName.length() <= 256, "文件名称最长256个字符", HttpStatus.BAD_REQUEST);
         String fileType = fileType(fileName);
@@ -93,7 +72,8 @@ public class UploadFileServiceImpl extends ServiceImpl<UploadFileMapper, UploadF
                     .ontologySpaceName(StringUtils.trimToNull(param.getOntologySpaceName()))
                     .uploadPath(saved.toString())
                     .fileUrl(StringUtils.trimToNull(param.getFileUrl()))
-                    .implicitRelationId(param.getImplicitRelationId())
+                    .entityPrimaryKey(entityPrimaryKey)
+                    .ontologyUniqueIdentifier(ontologyUniqueIdentifier)
                     .extractProgress(param.getExtractProgress() == null ? 0 : param.getExtractProgress())
                     .uploader(StringUtils.isBlank(param.getUploader()) ? "admin" : param.getUploader().trim())
                     .extractTime(param.getExtractTime())
@@ -130,68 +110,19 @@ public class UploadFileServiceImpl extends ServiceImpl<UploadFileMapper, UploadF
     public void extract(UploadFileExtractParam param) {
         UploadFile file = requireFile(param.getFileId());
         PreconditionUtils.checkArgument(StringUtils.isNotBlank(file.getContext()), "文件内容为空", HttpStatus.BAD_REQUEST);
-        PreconditionUtils.checkNotNull(file.getImplicitRelationId(), "隐含关系编号不能为空", HttpStatus.BAD_REQUEST);
-        requireImplicitRelation(file.getImplicitRelationId());
-        List<UploadFileExtractParam.Instance> instances = savedInstances(file.getImplicitRelationId());
-        if (instances.isEmpty()) {
-            log.warn("抽取失败，fileId={}，implicitRelationId={}，没有已保存的对象实例",
-                    file.getId(), file.getImplicitRelationId());
-        }
-        PreconditionUtils.checkArgument(!instances.isEmpty(), "没有已保存的对象实例", HttpStatus.BAD_REQUEST);
+        String entityPrimaryKey = StringUtils.trimToEmpty(file.getEntityPrimaryKey());
+        String ontologyUniqueIdentifier = StringUtils.trimToEmpty(file.getOntologyUniqueIdentifier());
+        PreconditionUtils.checkArgument(!entityPrimaryKey.isEmpty(), "实例主键不能为空", HttpStatus.BAD_REQUEST);
+        PreconditionUtils.checkArgument(!ontologyUniqueIdentifier.isEmpty(), "对象编号不能为空", HttpStatus.BAD_REQUEST);
         update(new LambdaUpdateWrapper<UploadFile>()
                 .eq(UploadFile::getId, file.getId())
                 .eq(UploadFile::getDeleted, DeletedFlagEnum.NOT_DELETED.getCode())
                 .set(UploadFile::getExtractProgress, ExtractProgressEnum.EXTRACTING.getCode()));
-        textExtractService.extract(file.getId(), file.getContext(), instances);
+        textExtractService.extract(file.getId(), file.getContext(), entityPrimaryKeyValue(entityPrimaryKey), ontologyUniqueIdentifier);
     }
 
-    private void requireImplicitRelation(Long implicitRelationId) {
-        ImplicitRelation relation = implicitRelationMapper.selectById(implicitRelationId);
-        PreconditionUtils.checkNotNull(relation, "隐含关系不存在", HttpStatus.BAD_REQUEST);
-    }
-
-    private List<UploadFileExtractParam.Instance> savedInstances(Long implicitRelationId) {
-        Map<String, UploadFileExtractParam.Instance> instances = new LinkedHashMap<>();
-        List<ImplicitRelationCheck> checks = implicitRelationCheckMapper.selectList(new LambdaQueryWrapper<ImplicitRelationCheck>()
-                .eq(ImplicitRelationCheck::getImplicitRelationId, implicitRelationId)
-                .eq(ImplicitRelationCheck::getDeleted, DeletedFlagEnum.NOT_DELETED.getCode())
-                .eq(ImplicitRelationCheck::getStatus, ImplicitRelationCheckStatusEnum.SAVED.getCode()));
-        for (ImplicitRelationCheck check : checks) {
-            addInstance(instances, check.getEntityPrimaryKeyFrom(), check.getOntologyFrom());
-            addInstance(instances, check.getEntityPrimaryKeyTo(), check.getOntologyTo());
-            for (RelationInstanceVO instance : readInstances(check.getInstanceList())) {
-                addInstance(instances, instance.getEntityPrimaryKey(), instance.getOntologyUniqueIdentifier());
-            }
-        }
-        return new ArrayList<>(instances.values());
-    }
-
-    private void addInstance(Map<String, UploadFileExtractParam.Instance> instances, String entityPrimaryKey, String ontologyUniqueIdentifier) {
-        String entity = StringUtils.trimToEmpty(entityPrimaryKey);
-        String ontology = StringUtils.trimToEmpty(ontologyUniqueIdentifier);
-        if (entity.isEmpty() || ontology.isEmpty()) {
-            return;
-        }
-        instances.putIfAbsent(entity + "|" + ontology, toExtractInstance(entity, ontology));
-    }
-
-    private UploadFileExtractParam.Instance toExtractInstance(String entityPrimaryKey, String ontologyUniqueIdentifier) {
-        UploadFileExtractParam.Instance instance = new UploadFileExtractParam.Instance();
-        instance.setEntityPrimaryKey(entityPrimaryKey.matches("\\d+") ? Long.valueOf(entityPrimaryKey) : entityPrimaryKey);
-        instance.setOntologyUniqueIdentifier(ontologyUniqueIdentifier);
-        return instance;
-    }
-
-    private List<RelationInstanceVO> readInstances(String instanceList) {
-        if (StringUtils.isBlank(instanceList)) {
-            return List.of();
-        }
-        try {
-            return objectMapper.readValue(instanceList, new TypeReference<List<RelationInstanceVO>>() {
-            });
-        } catch (Exception ex) {
-            return List.of();
-        }
+    private Object entityPrimaryKeyValue(String entityPrimaryKey) {
+        return entityPrimaryKey.matches("\\d+") ? Long.valueOf(entityPrimaryKey) : entityPrimaryKey;
     }
 
     @Override
@@ -261,6 +192,8 @@ public class UploadFileServiceImpl extends ServiceImpl<UploadFileMapper, UploadF
                 .ontologySpaceName(file.getOntologySpaceName())
                 .uploadPath(file.getUploadPath())
                 .fileUrl(file.getFileUrl())
+                .entityPrimaryKey(file.getEntityPrimaryKey())
+                .ontologyUniqueIdentifier(file.getOntologyUniqueIdentifier())
                 .extractProgress(file.getExtractProgress())
                 .uploader(file.getUploader())
                 .extractTime(file.getExtractTime())
@@ -274,6 +207,8 @@ public class UploadFileServiceImpl extends ServiceImpl<UploadFileMapper, UploadF
                 .fileName(file.getFileName())
                 .fileType(file.getFileType())
                 .fileUrl(file.getFileUrl())
+                .entityPrimaryKey(file.getEntityPrimaryKey())
+                .ontologyUniqueIdentifier(file.getOntologyUniqueIdentifier())
                 .uploader(file.getUploader())
                 .createTime(file.getCreateTime())
                 .extractTime(file.getExtractTime())
@@ -285,7 +220,8 @@ public class UploadFileServiceImpl extends ServiceImpl<UploadFileMapper, UploadF
                 .id(file.getId())
                 .fileName(file.getFileName())
                 .fileUrl(file.getFileUrl())
-                .implicitRelationId(file.getImplicitRelationId())
+                .entityPrimaryKey(file.getEntityPrimaryKey())
+                .ontologyUniqueIdentifier(file.getOntologyUniqueIdentifier())
                 .deleted(file.getDeleted())
                 .instancePropertyList(listInstanceProperties(file.getId()))
                 .build();

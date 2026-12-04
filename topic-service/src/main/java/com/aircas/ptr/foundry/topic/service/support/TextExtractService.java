@@ -2,7 +2,6 @@ package com.aircas.ptr.foundry.topic.service.support;
 
 import com.aircas.ptr.foundry.topic.model.enums.DeletedFlagEnum;
 import com.aircas.ptr.foundry.topic.model.enums.ExtractProgressEnum;
-import com.aircas.ptr.foundry.topic.model.param.UploadFileExtractParam;
 import com.aircas.ptr.foundry.topic.model.po.EntityPropertyRecord;
 import com.aircas.ptr.foundry.topic.model.po.UploadFile;
 import com.aircas.ptr.foundry.topic.repository.EntityPropertyRecordMapper;
@@ -41,10 +40,10 @@ public class TextExtractService {
     private PlatformTransactionManager transactionManager;
 
     @Async
-    public void extract(Long fileId, String text, List<UploadFileExtractParam.Instance> instances) {
+    public void extract(Long fileId, String text, Object entityPrimaryKey, String ontologyUniqueIdentifier) {
         try {
             log.info("调用文本抽取，fileId={}", fileId);
-            List<ExtractGroup> groups = textExtractClient.extract(fileId, text, instances);
+            List<ExtractGroup> groups = textExtractClient.extract(fileId, text, entityPrimaryKey, ontologyUniqueIdentifier);
             int count = groups == null ? 0 : groups.stream()
                     .mapToInt(group -> group.getList() == null ? 0 : group.getList().size())
                     .sum();

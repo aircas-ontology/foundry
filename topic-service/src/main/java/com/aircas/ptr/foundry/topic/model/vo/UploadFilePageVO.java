@@ -27,6 +27,12 @@ public class UploadFilePageVO {
     @Schema(description = "文件URL地址")
     private String fileUrl;
 
+    @Schema(description = "实例主键")
+    private String entityPrimaryKey;
+
+    @Schema(description = "对象编号")
+    private String ontologyUniqueIdentifier;
+
     @Schema(description = "上传人员")
     private String uploader;
 
