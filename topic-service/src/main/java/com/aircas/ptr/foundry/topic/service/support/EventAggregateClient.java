@@ -4,8 +4,10 @@ import com.aircas.ptr.foundry.common.exception.BusinessException;
 import com.aircas.ptr.foundry.topic.config.EventAggregateProperties;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonProperty;
+import com.fasterxml.jackson.core.JsonParser;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.Data;
+import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -19,6 +21,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
+@Slf4j
 @Component
 public class EventAggregateClient {
 
@@ -28,7 +31,8 @@ public class EventAggregateClient {
 
     public EventAggregateClient(EventAggregateProperties properties, ObjectMapper objectMapper) {
         this.properties = properties;
-        this.objectMapper = objectMapper;
+        this.objectMapper = objectMapper.copy();
+        this.objectMapper.enable(JsonParser.Feature.ALLOW_TRAILING_COMMA);
         SimpleClientHttpRequestFactory requestFactory = new SimpleClientHttpRequestFactory();
         requestFactory.setConnectTimeout(Duration.ofSeconds(5));
         requestFactory.setReadTimeout(Duration.ofSeconds(120));
@@ -52,9 +56,11 @@ public class EventAggregateClient {
         } catch (RestClientException ex) {
             throw new BusinessException("事件聚合分析失败", HttpStatus.BAD_REQUEST);
         }
+        log.info("事件聚合分析返回，task_code={}，body={}", taskCode, raw);
         try {
             return objectMapper.readValue(raw, AnalyzeResponse.class);
         } catch (Exception ex) {
+            log.warn("事件聚合分析返回无法解析，task_code={}，reason={}", taskCode, ex.getMessage());
             throw new BusinessException("事件聚合分析失败", HttpStatus.BAD_REQUEST);
         }
     }

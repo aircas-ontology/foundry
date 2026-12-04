@@ -24,6 +24,9 @@ public class UploadFilePageVO {
     @Schema(description = "文件类型")
     private String fileType;
 
+    @Schema(description = "文件URL地址")
+    private String fileUrl;
+
     @Schema(description = "上传人员")
     private String uploader;
 

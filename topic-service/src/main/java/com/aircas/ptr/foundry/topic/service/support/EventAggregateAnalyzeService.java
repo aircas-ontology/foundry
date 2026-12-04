@@ -16,6 +16,10 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import javax.sql.DataSource;
+import java.sql.Connection;
+import java.sql.SQLException;
+import java.sql.Statement;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
@@ -56,6 +60,9 @@ public class EventAggregateAnalyzeService {
     @Resource
     private PlatformTransactionManager transactionManager;
 
+    @Resource
+    private DataSource dataSource;
+
     @Async
     public void analyze(Long taskCode, String creator) {
         try {
@@ -79,16 +86,20 @@ public class EventAggregateAnalyzeService {
         Map<Long, List<Aggregation>> eventsByStage = aggregations.stream()
                 .filter(item -> item.getStageId() != null)
                 .collect(Collectors.groupingBy(Aggregation::getStageId, LinkedHashMap::new, Collectors.toList()));
+        alignIdSequence("event_stage");
+        alignIdSequence("event_agg");
         String stageCreator = StringUtils.defaultIfBlank(creator, "admin");
         for (Stage stage : stages) {
             Date startTime = parseTime(stage.getStartTime());
             Date endTime = parseTime(stage.getEndTime());
             if (StringUtils.isBlank(stage.getStageName()) || startTime == null || endTime == null) {
-                log.warn("跳过无效事件阶段，task_code={}，stage_id={}", taskCode, stage.getId());
+                log.warn("跳过无效事件阶段，task_code={}，stage_id={}，stage_name={}，start_time={}，end_time={}",
+                        taskCode, stage.getId(), stage.getStageName(), stage.getStartTime(), stage.getEndTime());
                 continue;
             }
             List<Aggregation> events = stage.getId() == null ? List.of() : eventsByStage.getOrDefault(stage.getId(), List.of());
             EventStage row = EventStage.builder()
+                    .stageId(stage.getId())
                     .taskCode(taskCode)
                     .stageName(StringUtils.left(stage.getStageName().trim(), 128))
                     .startTime(startTime)
@@ -100,8 +111,22 @@ public class EventAggregateAnalyzeService {
                     .build();
             eventStageMapper.insert(row);
             for (Aggregation event : events) {
-                eventAggMapper.insert(toEventAgg(event, row.getId()));
+                eventAggMapper.insert(toEventAgg(event, stage.getId()));
             }
+        }
+    }
+
+    private void alignIdSequence(String table) {
+        String sql = """
+                SELECT setval(pg_get_serial_sequence('%s', 'id'),
+                              COALESCE((SELECT MAX(id) FROM %s), 1),
+                              (SELECT MAX(id) FROM %s) IS NOT NULL)
+                """.formatted(table, table, table);
+        try (Connection connection = dataSource.getConnection();
+             Statement statement = connection.createStatement()) {
+            statement.execute(sql);
+        } catch (SQLException ex) {
+            throw new IllegalStateException("校正" + table + "编号序列失败", ex);
         }
     }
 
@@ -159,8 +184,16 @@ public class EventAggregateAnalyzeService {
         if (StringUtils.isBlank(text)) {
             return null;
         }
+        String value = text.trim().replace('T', ' ');
+        if (value.endsWith("Z")) {
+            value = value.substring(0, value.length() - 1);
+        }
+        int offset = value.indexOf('+');
+        if (offset > 0) {
+            value = value.substring(0, offset);
+        }
         try {
-            LocalDateTime time = LocalDateTime.parse(text.trim(), TIME);
+            LocalDateTime time = LocalDateTime.parse(value.trim(), TIME);
             return Date.from(time.atZone(ZONE).toInstant());
         } catch (RuntimeException ex) {
             return null;

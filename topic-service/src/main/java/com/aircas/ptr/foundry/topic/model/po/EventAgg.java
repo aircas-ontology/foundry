@@ -89,7 +89,7 @@ public class EventAgg {
     private String eventContent;
 
     /**
-     * 事件阶段编号，对应事件阶段 id
+     * 第三方阶段编号，对应 event_stage.stage_id
      */
     private Long stageId;
 

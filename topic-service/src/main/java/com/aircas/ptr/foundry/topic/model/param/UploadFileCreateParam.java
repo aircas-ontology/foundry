@@ -21,6 +21,10 @@ public class UploadFileCreateParam {
     @Size(max = 1024, message = "关联本体空间名称最长1024个字符")
     private String ontologySpaceName;
 
+    @Schema(description = "文件URL地址", example = "http://127.0.0.1:9000/files/report.pdf")
+    @Size(max = 1024, message = "文件URL地址最长1024个字符")
+    private String fileUrl;
+
     @Schema(description = "抽取进度，不传默认为0", example = "0")
     @Min(value = 0, message = "抽取进度不能小于0")
     private Integer extractProgress;

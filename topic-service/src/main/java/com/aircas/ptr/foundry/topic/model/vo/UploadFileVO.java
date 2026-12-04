@@ -29,6 +29,9 @@ public class UploadFileVO {
     @Schema(description = "文件上传路径")
     private String uploadPath;
 
+    @Schema(description = "文件URL地址")
+    private String fileUrl;
+
     @Schema(description = "抽取进度")
     private Integer extractProgress;
 

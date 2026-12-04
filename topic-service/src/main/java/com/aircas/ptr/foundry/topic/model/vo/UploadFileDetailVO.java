@@ -15,6 +15,9 @@ public class UploadFileDetailVO {
     @Schema(description = "文件名称")
     private String fileName;
 
+    @Schema(description = "文件URL地址")
+    private String fileUrl;
+
     @Schema(description = "是否删除：0未删除，1已删除")
     private Integer deleted;
 }

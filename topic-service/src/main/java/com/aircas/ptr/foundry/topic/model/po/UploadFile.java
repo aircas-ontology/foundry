@@ -51,6 +51,11 @@ public class UploadFile {
     private String uploadPath;
 
     /**
+     * 文件URL地址
+     */
+    private String fileUrl;
+
+    /**
      * 抽取进度
      */
     private Integer extractProgress;

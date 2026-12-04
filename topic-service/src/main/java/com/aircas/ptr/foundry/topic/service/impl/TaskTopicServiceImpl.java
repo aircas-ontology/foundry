@@ -17,6 +17,7 @@ import com.aircas.ptr.foundry.topic.repository.EventAggMapper;
 import com.aircas.ptr.foundry.topic.repository.EventStageMapper;
 import com.aircas.ptr.foundry.topic.repository.TaskTopicMapper;
 import com.aircas.ptr.foundry.topic.service.TaskTopicService;
+import com.aircas.ptr.foundry.topic.service.support.EventAggregateAnalyzeService;
 import com.aircas.ptr.foundry.topic.service.support.OntologySpaceStatisticClient;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -27,6 +28,8 @@ import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import jakarta.annotation.Resource;
 import org.springframework.transaction.annotation.Transactional;
@@ -56,6 +59,9 @@ public class TaskTopicServiceImpl extends ServiceImpl<TaskTopicMapper, TaskTopic
     @Resource
     private OntologySpaceStatisticClient ontologySpaceStatisticClient;
 
+    @Resource
+    private EventAggregateAnalyzeService eventAggregateAnalyzeService;
+
     @Transactional
     @Override
     public Long create(TaskTopicCreateParam param) {
@@ -74,7 +80,15 @@ public class TaskTopicServiceImpl extends ServiceImpl<TaskTopicMapper, TaskTopic
                 .deleted(DeletedFlagEnum.NOT_DELETED.getCode())
                 .build();
         save(taskTopic);
-        return taskTopic.getId();
+        Long taskCode = taskTopic.getId();
+        String creator = taskTopic.getCreator();
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                eventAggregateAnalyzeService.analyze(taskCode, creator);
+            }
+        });
+        return taskCode;
     }
 
     @Transactional
@@ -243,14 +257,14 @@ public class TaskTopicServiceImpl extends ServiceImpl<TaskTopicMapper, TaskTopic
             return Collections.emptyMap();
         }
         List<EventStage> stages = eventStageMapper.selectList(new LambdaQueryWrapper<EventStage>()
-                .select(EventStage::getId, EventStage::getTaskCode)
+                .select(EventStage::getId, EventStage::getStageId, EventStage::getTaskCode)
                 .in(EventStage::getTaskCode, tasks.stream().map(TaskTopic::getId).toList())
                 .eq(EventStage::getDeleted, DeletedFlagEnum.NOT_DELETED.getCode()));
         if (stages.isEmpty()) {
             return Collections.emptyMap();
         }
         Map<Long, Long> taskCodeByStage = stages.stream()
-                .collect(Collectors.toMap(EventStage::getId, EventStage::getTaskCode));
+                .collect(Collectors.toMap(this::stageRelationId, EventStage::getTaskCode, (left, right) -> left));
         Map<Long, Integer> eventCountByTask = new HashMap<>();
         eventAggMapper.selectList(new LambdaQueryWrapper<EventAgg>()
                         .select(EventAgg::getStageId)
@@ -345,9 +359,9 @@ public class TaskTopicServiceImpl extends ServiceImpl<TaskTopicMapper, TaskTopic
         if (stages.isEmpty()) {
             return Collections.emptyList();
         }
-        Map<Long, List<EventAggVO>> eventsByStage = listEventAggs(stages.stream().map(EventStage::getId).toList());
+        Map<Long, List<EventAggVO>> eventsByStage = listEventAggs(stages.stream().map(this::stageRelationId).toList());
         return stages.stream()
-                .map(stage -> toEventStageVO(stage, eventsByStage.getOrDefault(stage.getId(), Collections.emptyList())))
+                .map(stage -> toEventStageVO(stage, eventsByStage.getOrDefault(stageRelationId(stage), Collections.emptyList())))
                 .toList();
     }
 
@@ -361,9 +375,14 @@ public class TaskTopicServiceImpl extends ServiceImpl<TaskTopicMapper, TaskTopic
                         Collectors.mapping(this::toEventAggVO, Collectors.toList())));
     }
 
+    private Long stageRelationId(EventStage stage) {
+        return stage.getStageId() != null ? stage.getStageId() : stage.getId();
+    }
+
     private EventStageVO toEventStageVO(EventStage stage, List<EventAggVO> events) {
         return EventStageVO.builder()
                 .id(stage.getId())
+                .stageId(stage.getStageId())
                 .taskCode(stage.getTaskCode())
                 .stageName(stage.getStageName())
                 .startTime(stage.getStartTime())

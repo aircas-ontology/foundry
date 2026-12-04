@@ -26,6 +26,11 @@ public class EventStage {
     private Long id;
 
     /**
+     * 第三方阶段编号，对应 event_agg.stage_id
+     */
+    private Long stageId;
+
+    /**
      * 任务编号
      */
     private Long taskCode;

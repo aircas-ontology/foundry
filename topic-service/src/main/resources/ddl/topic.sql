@@ -85,6 +85,7 @@ ALTER TABLE topic.task_topic ADD COLUMN IF NOT EXISTS deleted smallint DEFAULT 0
 CREATE TABLE IF NOT EXISTS topic.event_stage
 (
     id          bigserial    PRIMARY KEY,
+    stage_id    bigint,
     task_code   bigint       NOT NULL,
     stage_name  varchar(128) NOT NULL,
     start_time  timestamp(6) NOT NULL,
@@ -97,6 +98,7 @@ CREATE TABLE IF NOT EXISTS topic.event_stage
 );
 
 COMMENT ON TABLE topic.event_stage IS '事件阶段';
+COMMENT ON COLUMN topic.event_stage.stage_id IS '第三方阶段编号，对应 event_agg.stage_id';
 COMMENT ON COLUMN topic.event_stage.task_code IS '任务编号，对应任务主题 id';
 COMMENT ON COLUMN topic.event_stage.stage_name IS '事件阶段名称';
 COMMENT ON COLUMN topic.event_stage.start_time IS '事件阶段开始时间';
@@ -108,6 +110,9 @@ COMMENT ON COLUMN topic.event_stage.create_time IS '创建时间';
 
 CREATE INDEX IF NOT EXISTS idx_event_stage_task_code ON topic.event_stage (task_code);
 
+ALTER TABLE topic.event_stage ADD COLUMN IF NOT EXISTS stage_id bigint;
+COMMENT ON COLUMN topic.event_stage.stage_id IS '第三方阶段编号，对应 event_agg.stage_id';
+CREATE INDEX IF NOT EXISTS idx_event_stage_stage_id ON topic.event_stage (stage_id);
 ALTER TABLE topic.event_stage ADD COLUMN IF NOT EXISTS event_codes varchar(1024);
 ALTER TABLE topic.event_stage ADD COLUMN IF NOT EXISTS deleted smallint DEFAULT 0 NOT NULL;
 COMMENT ON COLUMN topic.event_stage.deleted IS '是否删除：0未删除，1已删除';
@@ -244,6 +249,7 @@ CREATE TABLE IF NOT EXISTS topic.upload_file
     ontology_space       varchar(1024),
     ontology_space_name  varchar(1024),
     upload_path          varchar(1024),
+    file_url             varchar(1024),
     extract_progress     integer      DEFAULT 0 NOT NULL,
     uploader             varchar(64),
     extract_time         timestamp(6),
@@ -259,12 +265,15 @@ COMMENT ON COLUMN topic.upload_file.file_type IS '文件类型';
 COMMENT ON COLUMN topic.upload_file.ontology_space IS '关联本体空间编号，多个用逗号分割';
 COMMENT ON COLUMN topic.upload_file.ontology_space_name IS '关联本体空间名称';
 COMMENT ON COLUMN topic.upload_file.upload_path IS '文件上传路径，网盘上传后续补充';
+COMMENT ON COLUMN topic.upload_file.file_url IS '文件URL地址';
 COMMENT ON COLUMN topic.upload_file.extract_progress IS '抽取进度：0未抽取，1抽取中，2抽取完成，3抽取失败';
 COMMENT ON COLUMN topic.upload_file.uploader IS '上传人员，由页面传入，默认admin';
 COMMENT ON COLUMN topic.upload_file.extract_time IS '抽取时间';
 COMMENT ON COLUMN topic.upload_file.deleted IS '是否删除：0未删除，1已删除';
 COMMENT ON COLUMN topic.upload_file.create_time IS '创建时间';
 
+ALTER TABLE topic.upload_file ADD COLUMN IF NOT EXISTS file_url varchar(1024);
+COMMENT ON COLUMN topic.upload_file.file_url IS '文件URL地址';
 ALTER TABLE topic.upload_file ADD COLUMN IF NOT EXISTS context text;
 COMMENT ON COLUMN topic.upload_file.context IS '文件内容。txt、doc、docx、pdf、xlsx读取正文，png、jpg暂不识别';
 

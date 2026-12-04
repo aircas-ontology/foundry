@@ -15,6 +15,9 @@ public class EventStageVO {
     @Schema(description = "事件阶段编号")
     private Long id;
 
+    @Schema(description = "第三方阶段编号，关联聚合事件")
+    private Long stageId;
+
     @Schema(description = "任务编号")
     private Long taskCode;
 

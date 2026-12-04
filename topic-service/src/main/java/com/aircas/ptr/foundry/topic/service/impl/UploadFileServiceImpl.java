@@ -62,6 +62,7 @@ public class UploadFileServiceImpl extends ServiceImpl<UploadFileMapper, UploadF
                     .ontologySpace(StringUtils.trimToNull(param.getOntologySpace()))
                     .ontologySpaceName(StringUtils.trimToNull(param.getOntologySpaceName()))
                     .uploadPath(saved.toString())
+                    .fileUrl(StringUtils.trimToNull(param.getFileUrl()))
                     .extractProgress(param.getExtractProgress() == null ? 0 : param.getExtractProgress())
                     .uploader(StringUtils.isBlank(param.getUploader()) ? "admin" : param.getUploader().trim())
                     .extractTime(param.getExtractTime())
@@ -176,6 +177,7 @@ public class UploadFileServiceImpl extends ServiceImpl<UploadFileMapper, UploadF
                 .ontologySpace(file.getOntologySpace())
                 .ontologySpaceName(file.getOntologySpaceName())
                 .uploadPath(file.getUploadPath())
+                .fileUrl(file.getFileUrl())
                 .extractProgress(file.getExtractProgress())
                 .uploader(file.getUploader())
                 .extractTime(file.getExtractTime())
@@ -188,6 +190,7 @@ public class UploadFileServiceImpl extends ServiceImpl<UploadFileMapper, UploadF
                 .id(file.getId())
                 .fileName(file.getFileName())
                 .fileType(file.getFileType())
+                .fileUrl(file.getFileUrl())
                 .uploader(file.getUploader())
                 .createTime(file.getCreateTime())
                 .extractTime(file.getExtractTime())
@@ -198,6 +201,7 @@ public class UploadFileServiceImpl extends ServiceImpl<UploadFileMapper, UploadF
         return UploadFileDetailVO.builder()
                 .id(file.getId())
                 .fileName(file.getFileName())
+                .fileUrl(file.getFileUrl())
                 .deleted(file.getDeleted())
                 .build();
     }
