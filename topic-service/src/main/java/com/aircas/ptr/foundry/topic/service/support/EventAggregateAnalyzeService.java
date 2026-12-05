@@ -7,7 +7,9 @@ import com.aircas.ptr.foundry.topic.repository.EventAggMapper;
 import com.aircas.ptr.foundry.topic.repository.EventStageMapper;
 import com.aircas.ptr.foundry.topic.service.support.EventAggregateClient.Aggregation;
 import com.aircas.ptr.foundry.topic.service.support.EventAggregateClient.AnalyzeResponse;
+import com.aircas.ptr.foundry.topic.service.support.EventAggregateClient.RelatedTarget;
 import com.aircas.ptr.foundry.topic.service.support.EventAggregateClient.Stage;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
@@ -62,6 +64,9 @@ public class EventAggregateAnalyzeService {
 
     @Resource
     private DataSource dataSource;
+
+    @Resource
+    private ObjectMapper objectMapper;
 
     @Async
     public void analyze(Long taskCode, String creator) {
@@ -147,7 +152,20 @@ public class EventAggregateAnalyzeService {
                 .ontologyUniqueIdentifier(StringUtils.trimToNull(event.getOntologyUniqueIdentifier()))
                 .instanceId(StringUtils.trimToNull(event.getInstanceId()))
                 .ontologyDisplayName(StringUtils.trimToNull(event.getOntologyDisplayName()))
+                .relatedTargets(relatedTargets(event.getRelatedTargets()))
                 .build();
+    }
+
+    private String relatedTargets(List<RelatedTarget> targets) {
+        if (targets == null || targets.isEmpty()) {
+            return null;
+        }
+        try {
+            return objectMapper.writeValueAsString(targets);
+        } catch (Exception ex) {
+            log.warn("关联目标无法写入，reason={}", ex.getMessage());
+            return null;
+        }
     }
 
     private String eventCodes(List<Aggregation> events) {

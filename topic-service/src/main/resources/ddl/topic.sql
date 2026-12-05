@@ -117,6 +117,9 @@ ALTER TABLE topic.event_stage ADD COLUMN IF NOT EXISTS event_codes varchar(1024)
 ALTER TABLE topic.event_stage ADD COLUMN IF NOT EXISTS deleted smallint DEFAULT 0 NOT NULL;
 COMMENT ON COLUMN topic.event_stage.deleted IS '是否删除：0未删除，1已删除';
 
+ALTER TABLE topic.event_agg ADD COLUMN IF NOT EXISTS related_targets text;
+COMMENT ON COLUMN topic.event_agg.related_targets IS '关联目标，JSON数组，如[{"ontologyUniqueIdentifier":"e1854c49d05e42b19fbcf99ce590ffe0","entityPrimaryKey":4}]';
+
 
 
 CREATE TABLE IF NOT EXISTS topic.event_topic

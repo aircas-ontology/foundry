@@ -121,5 +121,14 @@ public class EventAggregateClient {
         private String instanceId;
         @JsonProperty("ontology_display_name")
         private String ontologyDisplayName;
+        @JsonProperty("related_targets")
+        private List<RelatedTarget> relatedTargets;
+    }
+
+    @Data
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public static class RelatedTarget {
+        private String ontologyUniqueIdentifier;
+        private Object entityPrimaryKey;
     }
 }

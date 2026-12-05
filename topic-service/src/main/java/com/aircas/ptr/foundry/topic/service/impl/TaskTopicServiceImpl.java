@@ -11,6 +11,7 @@ import com.aircas.ptr.foundry.topic.model.po.EventStage;
 import com.aircas.ptr.foundry.topic.model.po.TaskTopic;
 import com.aircas.ptr.foundry.topic.model.vo.EventAggVO;
 import com.aircas.ptr.foundry.topic.model.vo.EventStageVO;
+import com.aircas.ptr.foundry.topic.model.vo.RelatedTargetVO;
 import com.aircas.ptr.foundry.topic.model.vo.TaskTopicDetailVO;
 import com.aircas.ptr.foundry.topic.model.vo.TaskTopicVO;
 import com.aircas.ptr.foundry.topic.repository.EventAggMapper;
@@ -19,6 +20,7 @@ import com.aircas.ptr.foundry.topic.repository.TaskTopicMapper;
 import com.aircas.ptr.foundry.topic.service.TaskTopicService;
 import com.aircas.ptr.foundry.topic.service.support.EventAggregateAnalyzeService;
 import com.aircas.ptr.foundry.topic.service.support.OntologySpaceStatisticClient;
+import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
@@ -411,7 +413,21 @@ public class TaskTopicServiceImpl extends ServiceImpl<TaskTopicMapper, TaskTopic
                 .ontologyIdentifier(event.getOntologyUniqueIdentifier())
                 .instanceId(event.getInstanceId())
                 .ontologyDisplayName(event.getOntologyDisplayName())
+                .relatedTargets(readRelatedTargets(event.getRelatedTargets()))
                 .build();
+    }
+
+    private List<RelatedTargetVO> readRelatedTargets(String relatedTargets) {
+        if (StringUtils.isBlank(relatedTargets)) {
+            return null;
+        }
+        try {
+            return TASK_TYPE_STAT_MAPPER.readValue(relatedTargets, new TypeReference<List<RelatedTargetVO>>() {
+            });
+        } catch (Exception ex) {
+            log.warn("关联目标无法解析，reason={}", ex.getMessage());
+            return null;
+        }
     }
 
     private TaskTopicVO toVO(TaskTopic taskTopic, SpaceStatistic spaceStatistic, int eventCount) {

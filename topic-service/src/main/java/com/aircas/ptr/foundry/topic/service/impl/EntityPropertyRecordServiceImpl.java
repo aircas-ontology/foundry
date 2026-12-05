@@ -3,6 +3,7 @@ package com.aircas.ptr.foundry.topic.service.impl;
 import com.aircas.ptr.foundry.common.util.PreconditionUtils;
 import com.aircas.ptr.foundry.topic.model.enums.DeletedFlagEnum;
 import com.aircas.ptr.foundry.topic.model.param.EntityPropertyRecordCreateParam;
+import com.aircas.ptr.foundry.topic.model.param.EntityPropertyRecordUpdateParam;
 import com.aircas.ptr.foundry.topic.model.po.EntityPropertyRecord;
 import com.aircas.ptr.foundry.topic.model.po.UploadFile;
 import com.aircas.ptr.foundry.topic.model.vo.EntityPropertyRecordVO;
@@ -46,6 +47,26 @@ public class EntityPropertyRecordServiceImpl extends ServiceImpl<EntityPropertyR
                 .build();
         save(record);
         return record.getId();
+    }
+
+    @Transactional
+    @Override
+    public void update(EntityPropertyRecordUpdateParam param) {
+        EntityPropertyRecord record = getById(param.getId());
+        PreconditionUtils.checkNotNull(record, "实体属性记录不存在", HttpStatus.BAD_REQUEST);
+        requireFile(param.getFileId());
+        String entityPrimaryKey = keyText(param.getEntityPrimaryKey());
+        PreconditionUtils.checkArgument(StringUtils.isNotBlank(entityPrimaryKey), "实例主键不能为空", HttpStatus.BAD_REQUEST);
+        String propertyValues = propertyValues(param.getPropertyValues());
+        PreconditionUtils.checkArgument(StringUtils.isNotBlank(propertyValues), "属性值不能为空", HttpStatus.BAD_REQUEST);
+        record.setFileId(param.getFileId());
+        record.setEntityPrimaryKey(entityPrimaryKey);
+        record.setOntologyUniqueIdentifier(param.getOntologyUniqueIdentifier().trim());
+        record.setPropertyApiName(param.getPropertyApiName().trim());
+        record.setPropertyDisplayName(param.getPropertyDisplayName().trim());
+        record.setPropertyUniqIdentifier(param.getPropertyUniqIdentifier().trim());
+        record.setPropertyValues(propertyValues);
+        updateById(record);
     }
 
     @Override

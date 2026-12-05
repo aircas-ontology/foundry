@@ -107,4 +107,9 @@ public class EventAgg {
      * 对象展示名称，对应 ontology_meta.display_name
      */
     private String ontologyDisplayName;
+
+    /**
+     * 关联目标，JSON 数组
+     */
+    private String relatedTargets;
 }
