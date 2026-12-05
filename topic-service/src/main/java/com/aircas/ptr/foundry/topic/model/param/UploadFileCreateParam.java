@@ -22,10 +22,6 @@ public class UploadFileCreateParam {
     @Size(max = 1024, message = "关联本体空间名称最长1024个字符")
     private String ontologySpaceName;
 
-    @Schema(description = "文件URL地址", example = "http://127.0.0.1:9000/files/report.pdf")
-    @Size(max = 1024, message = "文件URL地址最长1024个字符")
-    private String fileUrl;
-
     @Schema(description = "实例主键", example = "3")
     @NotBlank(message = "实例主键不能为空")
     @Size(max = 128, message = "实例主键最长128个字符")

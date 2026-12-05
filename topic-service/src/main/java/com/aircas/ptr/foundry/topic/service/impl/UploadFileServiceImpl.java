@@ -32,7 +32,6 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
-import java.util.UUID;
 
 @Service
 public class UploadFileServiceImpl extends ServiceImpl<UploadFileMapper, UploadFile> implements UploadFileService {
@@ -60,10 +59,9 @@ public class UploadFileServiceImpl extends ServiceImpl<UploadFileMapper, UploadF
         String fileName = originalFileName(file);
         PreconditionUtils.checkArgument(fileName.length() <= 256, "文件名称最长256个字符", HttpStatus.BAD_REQUEST);
         String fileType = fileType(fileName);
-        String storedName = UUID.randomUUID().toString().replace("-", "") + "_" + fileName;
         Path saved = null;
         try {
-            saved = uploadFileStorage.save(file, storedName);
+            saved = uploadFileStorage.save(file, fileName);
             String context = uploadFileContentReader.read(fileType, saved);
             UploadFile record = UploadFile.builder()
                     .fileName(fileName)
@@ -71,7 +69,7 @@ public class UploadFileServiceImpl extends ServiceImpl<UploadFileMapper, UploadF
                     .ontologySpace(StringUtils.trimToNull(param.getOntologySpace()))
                     .ontologySpaceName(StringUtils.trimToNull(param.getOntologySpaceName()))
                     .uploadPath(saved.toString())
-                    .fileUrl(StringUtils.trimToNull(param.getFileUrl()))
+                    .fileUrl(uploadFileStorage.publicUrl(saved.getFileName().toString()))
                     .entityPrimaryKey(entityPrimaryKey)
                     .ontologyUniqueIdentifier(ontologyUniqueIdentifier)
                     .extractProgress(param.getExtractProgress() == null ? 0 : param.getExtractProgress())
@@ -209,6 +207,7 @@ public class UploadFileServiceImpl extends ServiceImpl<UploadFileMapper, UploadF
                 .fileUrl(file.getFileUrl())
                 .entityPrimaryKey(file.getEntityPrimaryKey())
                 .ontologyUniqueIdentifier(file.getOntologyUniqueIdentifier())
+                .extractProgress(file.getExtractProgress())
                 .uploader(file.getUploader())
                 .createTime(file.getCreateTime())
                 .extractTime(file.getExtractTime())
