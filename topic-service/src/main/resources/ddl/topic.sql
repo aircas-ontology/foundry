@@ -118,7 +118,7 @@ ALTER TABLE topic.event_stage ADD COLUMN IF NOT EXISTS deleted smallint DEFAULT 
 COMMENT ON COLUMN topic.event_stage.deleted IS '是否删除：0未删除，1已删除';
 
 ALTER TABLE topic.event_agg ADD COLUMN IF NOT EXISTS related_targets text;
-COMMENT ON COLUMN topic.event_agg.related_targets IS '关联目标，JSON数组，如[{"ontologyUniqueIdentifier":"e1854c49d05e42b19fbcf99ce590ffe0","entityPrimaryKey":4}]';
+COMMENT ON COLUMN topic.event_agg.related_targets IS '关联目标，JSON数组，如[{"ontologyUniqueIdentifier":"e1854c49d05e42b19fbcf99ce590ffe0","entityPrimaryKey":4,"ontologyName":"GH6-2205"}]';
 
 
 
@@ -374,10 +374,15 @@ CREATE TABLE IF NOT EXISTS topic.entity_property_record
     file_id                      bigint NOT NULL,
     entity_primary_key           varchar(128),
     ontology_unique_identifier   varchar(255),
+    data_primary_key             varchar(128),
+    storage_group                varchar(128),
     property_api_name            varchar(128),
     property_display_name        varchar(256),
     property_uniq_identifier     varchar(255),
-    property_values              text,
+    property_value               text,
+    category_id                  bigint,
+    metadata                     text,
+    modified                     integer,
     create_time                  timestamp(6)
 );
 
@@ -386,11 +391,29 @@ COMMENT ON COLUMN topic.entity_property_record.id IS '编号，自增';
 COMMENT ON COLUMN topic.entity_property_record.file_id IS '文件编号';
 COMMENT ON COLUMN topic.entity_property_record.entity_primary_key IS '实例主键';
 COMMENT ON COLUMN topic.entity_property_record.ontology_unique_identifier IS '对象编号';
+COMMENT ON COLUMN topic.entity_property_record.data_primary_key IS '数据主键';
+COMMENT ON COLUMN topic.entity_property_record.storage_group IS '属性存储分组，如main';
 COMMENT ON COLUMN topic.entity_property_record.property_api_name IS '属性接口名称';
 COMMENT ON COLUMN topic.entity_property_record.property_display_name IS '属性显示名称';
 COMMENT ON COLUMN topic.entity_property_record.property_uniq_identifier IS '属性唯一标识';
-COMMENT ON COLUMN topic.entity_property_record.property_values IS '属性值，JSON文本，如[8]';
+COMMENT ON COLUMN topic.entity_property_record.property_value IS '属性值，如8';
+COMMENT ON COLUMN topic.entity_property_record.category_id IS '属性分类编号';
+COMMENT ON COLUMN topic.entity_property_record.metadata IS '属性元数据，JSON文本';
+COMMENT ON COLUMN topic.entity_property_record.modified IS '是否修改：1已修改';
 COMMENT ON COLUMN topic.entity_property_record.create_time IS '创建时间';
+
+ALTER TABLE topic.entity_property_record ADD COLUMN IF NOT EXISTS data_primary_key varchar(128);
+ALTER TABLE topic.entity_property_record ADD COLUMN IF NOT EXISTS storage_group varchar(128);
+ALTER TABLE topic.entity_property_record ADD COLUMN IF NOT EXISTS property_value text;
+ALTER TABLE topic.entity_property_record ADD COLUMN IF NOT EXISTS category_id bigint;
+ALTER TABLE topic.entity_property_record ADD COLUMN IF NOT EXISTS metadata text;
+ALTER TABLE topic.entity_property_record ADD COLUMN IF NOT EXISTS modified integer;
+COMMENT ON COLUMN topic.entity_property_record.data_primary_key IS '数据主键';
+COMMENT ON COLUMN topic.entity_property_record.storage_group IS '属性存储分组，如main';
+COMMENT ON COLUMN topic.entity_property_record.property_value IS '属性值，如8';
+COMMENT ON COLUMN topic.entity_property_record.category_id IS '属性分类编号';
+COMMENT ON COLUMN topic.entity_property_record.metadata IS '属性元数据，JSON文本';
+COMMENT ON COLUMN topic.entity_property_record.modified IS '是否修改：1已修改';
 
 CREATE INDEX IF NOT EXISTS idx_entity_property_record_file_id
     ON topic.entity_property_record (file_id);

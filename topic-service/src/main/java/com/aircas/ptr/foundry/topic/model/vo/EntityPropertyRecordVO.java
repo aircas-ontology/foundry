@@ -21,6 +21,12 @@ public class EntityPropertyRecordVO {
     @Schema(description = "对象编号")
     private String ontologyUniqueIdentifier;
 
+    @Schema(description = "数据主键")
+    private String dataPrimaryKey;
+
+    @Schema(description = "属性存储分组")
+    private String storageGroup;
+
     @Schema(description = "属性接口名称")
     private String propertyApiName;
 
@@ -30,6 +36,15 @@ public class EntityPropertyRecordVO {
     @Schema(description = "属性唯一标识")
     private String propertyUniqIdentifier;
 
-    @Schema(description = "属性值，JSON文本，如[8]")
-    private String propertyValues;
+    @Schema(description = "属性值，如8")
+    private String propertyValue;
+
+    @Schema(description = "属性分类编号")
+    private Long categoryId;
+
+    @Schema(description = "属性元数据，JSON文本")
+    private String metadata;
+
+    @Schema(description = "是否修改：1已修改")
+    private Integer modified;
 }

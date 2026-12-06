@@ -41,6 +41,16 @@ public class EntityPropertyRecord {
     private String ontologyUniqueIdentifier;
 
     /**
+     * 数据主键
+     */
+    private String dataPrimaryKey;
+
+    /**
+     * 属性存储分组
+     */
+    private String storageGroup;
+
+    /**
      * 属性接口名称
      */
     private String propertyApiName;
@@ -56,9 +66,24 @@ public class EntityPropertyRecord {
     private String propertyUniqIdentifier;
 
     /**
-     * 属性值，JSON 文本，如 [8]
+     * 属性值，如 8
      */
-    private String propertyValues;
+    private String propertyValue;
+
+    /**
+     * 属性分类编号
+     */
+    private Long categoryId;
+
+    /**
+     * 属性元数据，JSON 文本
+     */
+    private String metadata;
+
+    /**
+     * 是否修改：1 已修改
+     */
+    private Integer modified;
 
     /**
      * 创建时间

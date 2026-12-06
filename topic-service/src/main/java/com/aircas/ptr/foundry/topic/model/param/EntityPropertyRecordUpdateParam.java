@@ -28,6 +28,14 @@ public class EntityPropertyRecordUpdateParam {
     @Size(max = 255, message = "对象编号最长255个字符")
     private String ontologyUniqueIdentifier;
 
+    @Schema(description = "数据主键", example = "1001")
+    @Size(max = 128, message = "数据主键最长128个字符")
+    private String dataPrimaryKey;
+
+    @Schema(description = "属性存储分组", example = "main")
+    @Size(max = 128, message = "属性存储分组最长128个字符")
+    private String storageGroup;
+
     @Schema(description = "属性接口名称", example = "unit_cost")
     @NotBlank(message = "属性接口名称不能为空")
     @Size(max = 128, message = "属性接口名称最长128个字符")
@@ -43,7 +51,16 @@ public class EntityPropertyRecordUpdateParam {
     @Size(max = 255, message = "属性唯一标识最长255个字符")
     private String propertyUniqIdentifier;
 
-    @Schema(description = "属性值，JSON文本", example = "[8]")
+    @Schema(description = "属性值", example = "8")
     @NotNull(message = "属性值不能为空")
-    private JsonNode propertyValues;
+    private JsonNode propertyValue;
+
+    @Schema(description = "属性分类编号", example = "2187")
+    private Long categoryId;
+
+    @Schema(description = "属性元数据，JSON文本", example = "{\"unit\":\"\"}")
+    private String metadata;
+
+    @Schema(description = "是否修改：1已修改", example = "1")
+    private Integer modified;
 }

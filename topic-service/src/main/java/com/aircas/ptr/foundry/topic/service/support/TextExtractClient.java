@@ -97,16 +97,20 @@ public class TextExtractClient {
     public static class ExtractGroup {
         private Object entityPrimaryKey;
         private String ontologyUniqueIdentifier;
+        private String dataPrimaryKey;
+        private String storageGroup;
         private List<ExtractProperty> list;
     }
 
     @Data
     @JsonIgnoreProperties(ignoreUnknown = true)
     public static class ExtractProperty {
-        private Object entityPrimaryKey;
+        private String propertyUniqIdentifier;
         private String propertyApiName;
         private String propertyDisplayName;
-        private String propertyUniqIdentifier;
-        private Object propertyValues;
+        private Object propertyValue;
+        private Long categoryId;
+        private String metadata;
+        private Integer modified;
     }
 }

@@ -130,5 +130,6 @@ public class EventAggregateClient {
     public static class RelatedTarget {
         private String ontologyUniqueIdentifier;
         private Object entityPrimaryKey;
+        private String ontologyName;
     }
 }

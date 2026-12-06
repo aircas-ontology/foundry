@@ -236,10 +236,15 @@ public class UploadFileServiceImpl extends ServiceImpl<UploadFileMapper, UploadF
                         .fileId(record.getFileId())
                         .entityPrimaryKey(record.getEntityPrimaryKey())
                         .ontologyUniqueIdentifier(record.getOntologyUniqueIdentifier())
+                        .dataPrimaryKey(record.getDataPrimaryKey())
+                        .storageGroup(record.getStorageGroup())
                         .propertyApiName(record.getPropertyApiName())
                         .propertyDisplayName(record.getPropertyDisplayName())
                         .propertyUniqIdentifier(record.getPropertyUniqIdentifier())
-                        .propertyValues(record.getPropertyValues())
+                        .propertyValue(record.getPropertyValue())
+                        .categoryId(record.getCategoryId())
+                        .metadata(record.getMetadata())
+                        .modified(record.getModified())
                         .build())
                 .toList();
     }

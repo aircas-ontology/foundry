@@ -34,16 +34,21 @@ public class EntityPropertyRecordServiceImpl extends ServiceImpl<EntityPropertyR
         requireFile(param.getFileId());
         String entityPrimaryKey = keyText(param.getEntityPrimaryKey());
         PreconditionUtils.checkArgument(StringUtils.isNotBlank(entityPrimaryKey), "实例主键不能为空", HttpStatus.BAD_REQUEST);
-        String propertyValues = propertyValues(param.getPropertyValues());
-        PreconditionUtils.checkArgument(StringUtils.isNotBlank(propertyValues), "属性值不能为空", HttpStatus.BAD_REQUEST);
+        String propertyValue = propertyValue(param.getPropertyValue());
+        PreconditionUtils.checkArgument(StringUtils.isNotBlank(propertyValue), "属性值不能为空", HttpStatus.BAD_REQUEST);
         EntityPropertyRecord record = EntityPropertyRecord.builder()
                 .fileId(param.getFileId())
                 .entityPrimaryKey(entityPrimaryKey)
                 .ontologyUniqueIdentifier(param.getOntologyUniqueIdentifier().trim())
+                .dataPrimaryKey(StringUtils.trimToNull(param.getDataPrimaryKey()))
+                .storageGroup(StringUtils.trimToNull(param.getStorageGroup()))
                 .propertyApiName(param.getPropertyApiName().trim())
                 .propertyDisplayName(param.getPropertyDisplayName().trim())
                 .propertyUniqIdentifier(param.getPropertyUniqIdentifier().trim())
-                .propertyValues(propertyValues)
+                .propertyValue(propertyValue)
+                .categoryId(param.getCategoryId())
+                .metadata(StringUtils.trimToNull(param.getMetadata()))
+                .modified(param.getModified())
                 .build();
         save(record);
         return record.getId();
@@ -57,15 +62,20 @@ public class EntityPropertyRecordServiceImpl extends ServiceImpl<EntityPropertyR
         requireFile(param.getFileId());
         String entityPrimaryKey = keyText(param.getEntityPrimaryKey());
         PreconditionUtils.checkArgument(StringUtils.isNotBlank(entityPrimaryKey), "实例主键不能为空", HttpStatus.BAD_REQUEST);
-        String propertyValues = propertyValues(param.getPropertyValues());
-        PreconditionUtils.checkArgument(StringUtils.isNotBlank(propertyValues), "属性值不能为空", HttpStatus.BAD_REQUEST);
+        String propertyValue = propertyValue(param.getPropertyValue());
+        PreconditionUtils.checkArgument(StringUtils.isNotBlank(propertyValue), "属性值不能为空", HttpStatus.BAD_REQUEST);
         record.setFileId(param.getFileId());
         record.setEntityPrimaryKey(entityPrimaryKey);
         record.setOntologyUniqueIdentifier(param.getOntologyUniqueIdentifier().trim());
+        record.setDataPrimaryKey(StringUtils.trimToNull(param.getDataPrimaryKey()));
+        record.setStorageGroup(StringUtils.trimToNull(param.getStorageGroup()));
         record.setPropertyApiName(param.getPropertyApiName().trim());
         record.setPropertyDisplayName(param.getPropertyDisplayName().trim());
         record.setPropertyUniqIdentifier(param.getPropertyUniqIdentifier().trim());
-        record.setPropertyValues(propertyValues);
+        record.setPropertyValue(propertyValue);
+        record.setCategoryId(param.getCategoryId());
+        record.setMetadata(StringUtils.trimToNull(param.getMetadata()));
+        record.setModified(param.getModified());
         updateById(record);
     }
 
@@ -91,7 +101,7 @@ public class EntityPropertyRecordServiceImpl extends ServiceImpl<EntityPropertyR
         return text.isEmpty() || "null".equals(text) ? null : text;
     }
 
-    private String propertyValues(JsonNode node) {
+    private String propertyValue(JsonNode node) {
         if (node == null || node.isNull()) {
             return null;
         }
@@ -108,10 +118,15 @@ public class EntityPropertyRecordServiceImpl extends ServiceImpl<EntityPropertyR
                 .fileId(record.getFileId())
                 .entityPrimaryKey(record.getEntityPrimaryKey())
                 .ontologyUniqueIdentifier(record.getOntologyUniqueIdentifier())
+                .dataPrimaryKey(record.getDataPrimaryKey())
+                .storageGroup(record.getStorageGroup())
                 .propertyApiName(record.getPropertyApiName())
                 .propertyDisplayName(record.getPropertyDisplayName())
                 .propertyUniqIdentifier(record.getPropertyUniqIdentifier())
-                .propertyValues(record.getPropertyValues())
+                .propertyValue(record.getPropertyValue())
+                .categoryId(record.getCategoryId())
+                .metadata(record.getMetadata())
+                .modified(record.getModified())
                 .build();
     }
 }

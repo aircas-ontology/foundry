@@ -12,4 +12,7 @@ public class RelatedTargetVO {
 
     @Schema(description = "实例主键", example = "4")
     private Object entityPrimaryKey;
+
+    @Schema(description = "对象名称", example = "GH6-2205")
+    private String ontologyName;
 }

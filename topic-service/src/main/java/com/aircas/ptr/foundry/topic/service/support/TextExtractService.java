@@ -72,16 +72,19 @@ public class TextExtractService {
                 continue;
             }
             for (ExtractProperty property : group.getList()) {
-                Object entityPrimaryKey = property.getEntityPrimaryKey() == null
-                        ? group.getEntityPrimaryKey() : property.getEntityPrimaryKey();
                 entityPropertyRecordMapper.insert(EntityPropertyRecord.builder()
                         .fileId(fileId)
-                        .entityPrimaryKey(keyText(entityPrimaryKey))
+                        .entityPrimaryKey(keyText(group.getEntityPrimaryKey()))
                         .ontologyUniqueIdentifier(StringUtils.trimToNull(group.getOntologyUniqueIdentifier()))
+                        .dataPrimaryKey(StringUtils.trimToNull(group.getDataPrimaryKey()))
+                        .storageGroup(StringUtils.trimToNull(group.getStorageGroup()))
                         .propertyApiName(StringUtils.trimToNull(property.getPropertyApiName()))
                         .propertyDisplayName(StringUtils.trimToNull(property.getPropertyDisplayName()))
                         .propertyUniqIdentifier(StringUtils.trimToNull(property.getPropertyUniqIdentifier()))
-                        .propertyValues(propertyValues(property.getPropertyValues()))
+                        .propertyValue(propertyValue(property.getPropertyValue()))
+                        .categoryId(property.getCategoryId())
+                        .metadata(StringUtils.trimToNull(property.getMetadata()))
+                        .modified(property.getModified())
                         .build());
             }
         }
@@ -95,7 +98,7 @@ public class TextExtractService {
         return text.isEmpty() ? null : text;
     }
 
-    private String propertyValues(Object value) {
+    private String propertyValue(Object value) {
         if (value == null) {
             return null;
         }
