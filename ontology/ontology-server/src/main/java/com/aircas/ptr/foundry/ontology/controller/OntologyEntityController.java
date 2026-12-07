@@ -171,6 +171,15 @@ public class OntologyEntityController {
     }
 
 
+    @Operation(summary = "删除实体关系（按关系id与两端实体主键删除单条边，边不存在时幂等返回）")
+    @DeleteMapping("/delete_relation")
+    public RestResult deleteEntityRelation(@RequestBody @Valid EntityRelationDeleteParam param) {
+        entityService.deleteEntityRelation(param.getLinkUniqIdentifier(),
+                param.getEntityPrimaryKeyFrom(), param.getEntityPrimaryKeyTo());
+        return RestResult.success();
+    }
+
+
     @Operation(summary = "初始化生成实体数据")
     @PostMapping("/generate")
     public RestResult generateEntities(@RequestBody @Valid EntityGenerateParam param) {

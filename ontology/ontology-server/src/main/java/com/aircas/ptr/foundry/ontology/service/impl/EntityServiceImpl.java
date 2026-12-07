@@ -1424,6 +1424,7 @@ public class EntityServiceImpl implements EntityService {
      * <p>
      * 幂等：关系定义有效但边已不存在时直接返回，重复删除不报错。
      */
+    @Override
     public void deleteEntityRelation(String linkUniqIdentifier, Object entityPrimaryKeyFrom, Object entityPrimaryKeyTo) {
         var link = linkGroupMapper.selectOne(new LambdaQueryWrapper<OntologyLinkGroup>()
                 .eq(OntologyLinkGroup::getUniqueIdentifier, linkUniqIdentifier));

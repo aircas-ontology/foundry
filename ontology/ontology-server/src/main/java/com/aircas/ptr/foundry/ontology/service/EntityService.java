@@ -27,6 +27,12 @@ public interface EntityService {
 
     void deleteRelationsByLinkId(String linkId);
 
+    /**
+     * 删除一条实例关系：按关系定义与两端实体主键定位边并从图库删除。
+     * <p>幂等：边已不存在时直接返回，重复删除不报错。</p>
+     */
+    void deleteEntityRelation(String linkUniqIdentifier, Object entityPrimaryKeyFrom, Object entityPrimaryKeyTo);
+
     void deleteNodesAndRelationsByOntologyId(String ontologyUniqueIdentifier);
 
     /**
