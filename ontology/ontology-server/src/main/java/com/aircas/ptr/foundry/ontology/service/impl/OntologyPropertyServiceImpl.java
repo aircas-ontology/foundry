@@ -21,6 +21,7 @@ import com.aircas.ptr.foundry.ontology.service.EntityService;
 import com.aircas.ptr.foundry.ontology.service.OntologyPropertyService;
 import com.aircas.ptr.foundry.ontology.service.PropertyCategoryService;
 import com.aircas.ptr.foundry.ontology.service.PropertyMetadataSchemaService;
+import com.aircas.ptr.foundry.ontology.utils.PrimaryKeyDdl;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.spring.service.impl.ServiceImpl;
@@ -40,6 +41,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+
 
 import java.util.Comparator;
 import java.util.HashSet;
@@ -110,7 +112,7 @@ public class OntologyPropertyServiceImpl extends ServiceImpl<OntologyPropertyMap
         }
         //check primaryKey
         if (param.getIsPrimaryKey()) {
-            checkPrimaryKey(otherProps, param.getDatasource());
+            checkPrimaryKey(originalProperty.getOntologyUniqueIdentifier(), otherProps, param.getDataType(), param.getDatasource());
         }
         //check categoryId
         if (param.getCategoryId() != null) {
@@ -200,7 +202,7 @@ public class OntologyPropertyServiceImpl extends ServiceImpl<OntologyPropertyMap
             if (p.getIsPrimaryKey()) {
                 PreconditionUtils.checkArgument(!hasPrimaryKey, "属性存在多个主键", HttpStatus.BAD_REQUEST);
                 hasPrimaryKey = true;
-                checkPrimaryKey(otherProps, p.getDatasource());
+                checkPrimaryKey(ontologyId, otherProps, p.getDataType(), p.getDatasource());
             }
             //check categoryId
             if (p.getCategoryId() != null) {
@@ -261,7 +263,8 @@ public class OntologyPropertyServiceImpl extends ServiceImpl<OntologyPropertyMap
         }
         String schemaName = resolveSchemaName(ontologyId);
         String mainTable = pkProp.get().getDatasourceId();
-        String mainColumn = StringUtils.defaultIfEmpty(pkProp.get().getDatasourceColumnName(), "id");
+        // 平台建表时主键列名即属性 apiName，未显式绑定列名就按该约定回落
+        String mainColumn = StringUtils.defaultIfEmpty(pkProp.get().getDatasourceColumnName(), pkProp.get().getApiName());
         allProps.stream()
                 .map(OntologyProperty::getDatasourceId)
                 .filter(StringUtils::isNotEmpty)
@@ -271,8 +274,8 @@ public class OntologyPropertyServiceImpl extends ServiceImpl<OntologyPropertyMap
     }
 
     /**
-     * 主表与子表之间没有列映射时补一条：先认数据湖上的声明外键，再退回平台 {@code {主表名}_id} 命名约定列，
-     * 两者都探不到只记日志——外部表的关联关系可能只存在于对端管道，这里报错会把整单绑定拦死。
+     * 主表与子表之间没有列映射时补一条：先认数据湖上的声明外键，再退回平台 {@code {主表名}_{主键列名}} 命名约定列。
+     * 两者都探不到直接拦死：主子表映射缺失时该分组的读写都走不通，放过去只会把故障推迟到运行期。
      */
     private void ensureTableFieldMapping(String schemaName, String mainTable, String mainColumn, String childTable) {
         if (tableFieldMappingMapper.selectBySourceAndTarget(schemaName, mainTable, childTable) != null) {
@@ -283,16 +286,17 @@ public class OntologyPropertyServiceImpl extends ServiceImpl<OntologyPropertyMap
                 .map(ForeignKeyDesc::getChildColumn)
                 .findFirst()
                 .orElse(null);
+        String conventionColumn = mainTable + "_" + mainColumn;
         if (relatedColumn == null) {
-            String conventionColumn = mainTable + "_id";
+            PrimaryKeyDdl.checkIdentifierLength(conventionColumn, "主子表关联列名");
             if (Boolean.TRUE.equals(tableMetadataMapper.isColumnExist(schemaName, childTable, conventionColumn))) {
                 relatedColumn = conventionColumn;
             }
         }
         if (relatedColumn == null) {
-            log.warn("主表{}与子表{}未探测到关联列（既没有指向主表主键{}的单列外键，也没有列{}），"
-                    + "未补主子表映射，该分组的关联数据读写会失败", mainTable, childTable, mainColumn, mainTable + "_id");
-            return;
+            throw new BusinessException("子表" + childTable + "与主表" + mainTable + "未探测到关联列："
+                    + "既没有指向主表主键" + mainColumn + "的单列外键，也不存在命名为" + conventionColumn + "的列，"
+                    + "请先在数据湖表上建立外键或按约定命名关联列");
         }
         tableFieldMappingMapper.insertMapping(schemaName, TableFieldMapping.builder()
                 .sourceTableName(mainTable)
@@ -361,7 +365,7 @@ public class OntologyPropertyServiceImpl extends ServiceImpl<OntologyPropertyMap
             if (p.getIsPrimaryKey()) {
                 PreconditionUtils.checkArgument(!hasPrimaryKey, "属性存在多个主键", HttpStatus.BAD_REQUEST);
                 hasPrimaryKey = true;
-                checkPrimaryKey(properties, p.getDatasource());
+                checkPrimaryKey(ontologyId, properties, p.getDataType(), p.getDatasource());
             }
             //check categoryId
             if (p.getCategoryId() != null) {
@@ -423,7 +427,7 @@ public class OntologyPropertyServiceImpl extends ServiceImpl<OntologyPropertyMap
         }
         //check primaryKey
         if (param.getIsPrimaryKey()) {
-            checkPrimaryKey(properties, param.getDatasource());
+            checkPrimaryKey(ontologyId, properties, param.getDataType(), param.getDatasource());
         }
         //check categoryId
         if (param.getCategoryId() != null) {
@@ -543,15 +547,12 @@ public class OntologyPropertyServiceImpl extends ServiceImpl<OntologyPropertyMap
             log.warn("对象{}没有属性", ontologyIdentifier);
             return;
         }
-        String pkColumnName = "id";
-        String mainStorageGroup = "main";
-        // 校验对象主键id是否存在且属于主存储分组
-        var pk = props.stream().filter(v -> v.getIsPrimaryKey() == 1).findFirst();
-        if (!pk.isPresent()
-                || !StringUtils.equals(pk.get().getApiName(), pkColumnName)
-                || !StringUtils.equals(pk.get().getStorageGroup(), mainStorageGroup)) {
-            throw new BusinessException("对象" + ontologyIdentifier + "没有id主键属性或id不属于主存储分组");
+        // 校验对象主键存在且属于主存储分组：主键的名称与类型由对象定义决定，这里不再约束列名
+        var pk = props.stream().filter(v -> v.getIsPrimaryKey() != null && v.getIsPrimaryKey() == 1).findFirst();
+        if (!pk.isPresent() || !StringUtils.equals(pk.get().getStorageGroup(), MAIN_STORAGE_GROUP)) {
+            throw new BusinessException("对象" + ontologyIdentifier + "没有主键属性或主键不属于主存储分组");
         }
+        String pkColumnName = pk.get().getApiName();
         // 检查属性数据源
         var alreadyBindProps = props.stream()
                 .filter(p -> StringUtils.isNotEmpty(p.getDatasourceId()) && StringUtils.isNotEmpty(p.getDatasourceColumnName()))
@@ -563,6 +564,10 @@ public class OntologyPropertyServiceImpl extends ServiceImpl<OntologyPropertyMap
         // 处理已绑定数据源的属性
         var alreadyBindPropsMap = alreadyBindProps.stream().collect(Collectors.groupingBy(v -> v.getDatasourceId()));
         var pkDS = pk.get().getDatasourceId();
+        if (StringUtils.isEmpty(pkDS)) {
+            throw new BusinessException("对象" + ontologyIdentifier + "的主键属性" + pkColumnName + "未关联数据源，无法构建数据管道",
+                    HttpStatus.BAD_REQUEST);
+        }
 
         alreadyBindPropsMap.forEach((ds, list) -> {
             //主属性表
@@ -588,7 +593,7 @@ public class OntologyPropertyServiceImpl extends ServiceImpl<OntologyPropertyMap
                 var mapping = tableFieldMappingMapper.selectBySourceAndTarget(schemaName, pkDS, ds);
                 columns.add(TableColumnDesc.builder()
                         .columnName(mapping.getTargetColumnName())
-                        .type("int4")
+                        .type(PrimaryKeyDdl.pgType(pk.get().getPropertyType()))
                         .isPrimaryKey(false)
                         .build());
                 //发送mq消息给数据组织层构建管道
@@ -1069,15 +1074,13 @@ public class OntologyPropertyServiceImpl extends ServiceImpl<OntologyPropertyMap
             log.warn("对象{}没有属性", ontologyIdentifier);
             return autoBindResult(0, 0, Lists.newArrayList(), "对象" + ontologyIdentifier + "没有属性，无需关联数据源");
         }
-        String pkColumnName = "id";
         String mainStorageGroup = "main";
-        // 校验对象主键id是否存在且属于主存储分组
-        var pk = props.stream().filter(v -> v.getIsPrimaryKey() == 1).findFirst();
-        if (!pk.isPresent()
-                || !StringUtils.equals(pk.get().getApiName(), pkColumnName)
-                || !StringUtils.equals(pk.get().getStorageGroup(), mainStorageGroup)) {
-            throw new BusinessException("对象" + ontologyIdentifier + "没有id主键属性或id不属于主存储分组");
+        // 校验对象主键存在且属于主存储分组：主键的名称由对象定义决定，这里不再约束必须叫 id
+        var pk = props.stream().filter(v -> v.getIsPrimaryKey() != null && v.getIsPrimaryKey() == 1).findFirst();
+        if (!pk.isPresent() || !StringUtils.equals(pk.get().getStorageGroup(), MAIN_STORAGE_GROUP)) {
+            throw new BusinessException("对象" + ontologyIdentifier + "没有主键属性或主键不属于主存储分组");
         }
+        String pkColumnName = pk.get().getApiName();
         // 检查属性数据源
         var notBindProps = props.stream()
                 .filter(p -> StringUtils.isEmpty(p.getDatasourceId()) && StringUtils.isEmpty(p.getDatasourceColumnName()))
@@ -1098,6 +1101,21 @@ public class OntologyPropertyServiceImpl extends ServiceImpl<OntologyPropertyMap
         var notBindPropsMap = notBindProps.stream().collect(Collectors.groupingBy(v -> v.getStorageGroup()));
         var pkDS = pk.get().getDatasourceId();
         var mainDS = StringUtils.isEmpty(pkDS) ? ontology.getApiName() : pkDS;
+        // 主键类型要能落 DDL：整型自增、字符串走默认值，其余类型建出来的表既补不出主键值也撑不住身份语义
+        var pkType = pk.get().getPropertyType();
+        if (!PrimaryKeyDdl.isSupportedType(pkType)) {
+            throw new BusinessException("对象" + ontologyIdentifier + "主键属性" + pkColumnName + "的数据类型仅支持Int、Long、String，当前为"
+                    + (pkType == null ? "空" : pkType.getValue()) + "，请先调整主键属性类型", HttpStatus.BAD_REQUEST);
+        }
+        PrimaryKeyDdl.checkIdentifierLength(pkColumnName, "主键列名");
+        PrimaryKeyDdl.checkIdentifierLength(mainDS + "_" + pkColumnName, "主子表关联列名");
+        // 主表已在湖上存在时平台不会替它改主键定义，因此要求它声明的主键就是对象主键对应的那一列
+        if (Boolean.TRUE.equals(tableMetadataMapper.isTableExist(schemaName, mainDS))) {
+            checkPrimaryKeyDatasourceColumn(schemaName, pkType, PropertyDatasourceParam.builder()
+                    .datasourceId(mainDS)
+                    .datasourceColumnName(pkColumnName)
+                    .build());
+        }
 
         // 先判定再执行DDL：实体表已有实例数据时，类型冲突的列不绑定也不改动；空表则交由addColumns改列类型
         Map<String, List<OntologyProperty>> bindablePropsMap = Maps.newLinkedHashMap();
@@ -1160,17 +1178,34 @@ public class OntologyPropertyServiceImpl extends ServiceImpl<OntologyPropertyMap
             if (storageGroup.equals(mainStorageGroup)) {
                 //检查表名是否存在：不存在创建新表，存在添加列
                 var exist = Boolean.TRUE.equals(tableExistMap.get(mainDS));
-                var columns = list.stream().map(p -> TableColumnDesc.builder()
-                        .columnName(p.getApiName())
-                        .type(OntologyDataTypeEnum.transfer2Pg(p.getPropertyType()))
-                        .description(p.getDisplayName())
-                        .isPrimaryKey(p.getApiName().equals(pkColumnName))
-                        .build()).collect(Collectors.toList());
+                var columns = list.stream().map(p -> {
+                    var column = TableColumnDesc.builder()
+                            .columnName(p.getApiName())
+                            .type(OntologyDataTypeEnum.transfer2Pg(p.getPropertyType()))
+                            .description(p.getDisplayName())
+                            .isPrimaryKey(p.getApiName().equals(pkColumnName))
+                            .build();
+                    if (Boolean.TRUE.equals(column.getIsPrimaryKey())) {
+                        PrimaryKeyDdl.fillPrimaryKeyColumn(column, p.getPropertyType());
+                    }
+                    return column;
+                }).collect(Collectors.toList());
                 if (!exist) {
+                    // 主键属性这次不在待绑定清单里时（已回填过列名），建表仍要带上它，否则会建出一张没有主键的表
+                    if (columns.stream().noneMatch(v -> Boolean.TRUE.equals(v.getIsPrimaryKey()))) {
+                        var pkColumn = TableColumnDesc.builder()
+                                .columnName(pkColumnName)
+                                .description(StringUtils.defaultIfEmpty(pk.get().getDisplayName(), "主键"))
+                                .isPrimaryKey(true)
+                                .build();
+                        PrimaryKeyDdl.fillPrimaryKeyColumn(pkColumn, pkType);
+                        columns.add(0, pkColumn);
+                    }
                     //创建新表
                     var table = TableDesc.builder()
                             .description(ontology.getDisplayName())
                             .tableName(mainDS)
+                            .hasPrimaryKey(true)
                             .build();
                     tableMetadataMapper.createTable(schemaName, table, columns);
                     //发送mq消息给数据组织层构建管道
@@ -1193,14 +1228,15 @@ public class OntologyPropertyServiceImpl extends ServiceImpl<OntologyPropertyMap
                         .columnName(p.getApiName())
                         .type(OntologyDataTypeEnum.transfer2Pg(p.getPropertyType()))
                         .description(p.getDisplayName())
-                        .isPrimaryKey(p.getApiName().equals(pkColumnName))
+                        // 子表在湖上的主键永远是建表自带的 id，与对象主键无关
+                        .isPrimaryKey(false)
                         .build()).collect(Collectors.toList());
                 //增加和主属性关联列
                 var relatedColumn = mainDS + "_" + pkColumnName;
                 if (!exist) {
                     columns.add(TableColumnDesc.builder()
                             .columnName(relatedColumn)
-                            .type("int4")
+                            .type(PrimaryKeyDdl.pgType(pkType))
                             .description(ontology.getDisplayName() + "主键")
                             .isPrimaryKey(false)
                             .build());
@@ -1211,6 +1247,7 @@ public class OntologyPropertyServiceImpl extends ServiceImpl<OntologyPropertyMap
                             .build();
                     tableMetadataMapper.createTable(schemaName, table, columns);
                     //创建关联舰的索引
+                    PrimaryKeyDdl.checkIdentifierLength(tableName + "_" + relatedColumn + "_idx", "关联列索引名");
                     tableMetadataMapper.createIndex(schemaName, table.getTableName(), relatedColumn);
                     //插入属性表关联关系
                     tableFieldMappingMapper.insertMapping(schemaName, TableFieldMapping.builder()
@@ -1231,10 +1268,11 @@ public class OntologyPropertyServiceImpl extends ServiceImpl<OntologyPropertyMap
                     if (!columnTypes.containsKey(relatedColumn)) {
                         tableMetadataMapper.addColumns(schemaName, tableName, Lists.newArrayList(TableColumnDesc.builder()
                                 .columnName(relatedColumn)
-                                .type("int4")
+                                .type(PrimaryKeyDdl.pgType(pkType))
                                 .description(ontology.getDisplayName() + "主键")
                                 .isPrimaryKey(false)
                                 .build()));
+                        PrimaryKeyDdl.checkIdentifierLength(tableName + "_" + relatedColumn + "_idx", "关联列索引名");
                         tableMetadataMapper.createIndex(schemaName, tableName, relatedColumn);
                         log.info("对象{}关联表{}已存在但关联列{}缺失，已补充创建", ontologyIdentifier, tableName, relatedColumn);
                     }
@@ -1383,7 +1421,10 @@ public class OntologyPropertyServiceImpl extends ServiceImpl<OntologyPropertyMap
                         .build())
                 .collect(Collectors.toList());
 
-        if (DatasourceEventTypeEnum.CREATE_TABLE.equals(eventType) && !columnDTOList.stream().anyMatch(v -> v.getIsPrimaryKey())) {
+        // 未声明主键的建表语句（各子表分组）会给这张表自带 id SERIAL PRIMARY KEY，消息里同步补上这一列；
+        // 主存储分组这次一定带着对象主键列，不会走到这里
+        if (DatasourceEventTypeEnum.CREATE_TABLE.equals(eventType)
+                && columnDTOList.stream().noneMatch(v -> Boolean.TRUE.equals(v.getIsPrimaryKey()))) {
             columnDTOList.add(EntityDatasourceColumnDTO.builder()
                     .isAssociateKey(false)
                     .isPrimaryKey(true)
@@ -1409,16 +1450,58 @@ public class OntologyPropertyServiceImpl extends ServiceImpl<OntologyPropertyMap
     }
 
 
-    private void checkPrimaryKey(List<OntologyProperty> properties, PropertyDatasourceParam datasource) {
-        var existPrimaryKey = properties.stream().filter(v -> v.getIsPrimaryKey() == 1).findFirst();
+    /**
+     * 主键校验：全对象唯一 + 类型可落湖；手动关联时还必须是数据湖表声明的那一列且类型同族。
+     * 主键列名本身不再约束（历史上写死必须叫 id）。
+     */
+    private void checkPrimaryKey(String ontologyId, List<OntologyProperty> properties, OntologyDataTypeEnum dataType,
+                                PropertyDatasourceParam datasource) {
+        var existPrimaryKey = properties.stream()
+                .filter(v -> v.getIsPrimaryKey() != null && v.getIsPrimaryKey() == 1)
+                .findFirst();
         PreconditionUtils.checkArgument(!existPrimaryKey.isPresent(), "属性主键已存在", HttpStatus.BAD_REQUEST);
-        if (datasource != null) {
-            var schemaName = datasource.getSchemaName();
-            var ds = datasource.getDatasourceId();
-            var pk = datasource.getDatasourceColumnName();
-            var pkCol = tableMetadataMapper.queryPrimaryKeyColumnName(schemaName, ds);
-            PreconditionUtils.checkArgument(pkCol.equals(pk), "属性主键不是数据源主键", HttpStatus.BAD_REQUEST);
+        PreconditionUtils.checkArgument(PrimaryKeyDdl.isSupportedType(dataType),
+                "主键属性的数据类型仅支持Int、Long、String，当前为" + dataType, HttpStatus.BAD_REQUEST);
+        if (datasource == null || StringUtils.isEmpty(datasource.getDatasourceId())) {
+            // 只定义对象、还没关联数据源，湖表侧的校验留到关联时做
+            return;
         }
+        // schema 优先取请求里显式带的那个，为空再按对象所在空间推导：datasource_schema 历史上有空串，只认它会误判成表不存在
+        var schemaName = StringUtils.defaultIfEmpty(datasource.getSchemaName(), resolveSchemaName(ontologyId));
+        checkPrimaryKeyDatasourceColumn(schemaName, dataType, datasource);
+    }
+
+    /**
+     * 手动关联时校验选中的列就是数据湖表声明的主键列，且类型与对象主键同族。
+     * <p>这里用 {@code queryColumnMetadata} 而不是 {@code queryPrimaryKeyColumnName}：后者对不存在的表会因
+     * {@code ::regclass} 直接抛数据库错误，复合主键又会返回多行撞 MyBatis 的单值返回。一次列查询能同时拿到
+     * "表在不在 / 有没有主键 / 是不是复合 / 列类型"，四种情况文案分开，用户能直接看出改哪里。
+     */
+    private void checkPrimaryKeyDatasourceColumn(String schemaName, OntologyDataTypeEnum dataType, PropertyDatasourceParam datasource) {
+        var ds = datasource.getDatasourceId();
+        var pk = datasource.getDatasourceColumnName();
+        PreconditionUtils.checkArgument(StringUtils.isNotEmpty(pk), "主键属性必须指定对应的数据源列名", HttpStatus.BAD_REQUEST);
+        var lakeColumns = tableMetadataMapper.queryColumnMetadata(schemaName, ds);
+        PreconditionUtils.checkArgument(CollectionUtils.isNotEmpty(lakeColumns),
+                "数据源表不存在或没有列：" + schemaName + "." + ds, HttpStatus.BAD_REQUEST);
+        var lakePrimaryKeys = lakeColumns.stream()
+                .filter(v -> Boolean.TRUE.equals(v.getIsPrimaryKey()))
+                .map(TableColumnDesc::getColumnName)
+                .collect(Collectors.toList());
+        PreconditionUtils.checkArgument(!lakePrimaryKeys.isEmpty(),
+                "数据源表" + ds + "没有主键，无法作为对象的主存储分组", HttpStatus.BAD_REQUEST);
+        PreconditionUtils.checkArgument(lakePrimaryKeys.size() == 1,
+                "数据源表" + ds + "的主键是复合主键（" + String.join("、", lakePrimaryKeys)
+                        + "），平台只支持单列主键", HttpStatus.BAD_REQUEST);
+        PreconditionUtils.checkArgument(StringUtils.equals(lakePrimaryKeys.get(0), pk),
+                "属性主键不是数据源表的主键：表" + ds + "的主键列是" + lakePrimaryKeys.get(0), HttpStatus.BAD_REQUEST);
+        var lakeColumn = lakeColumns.stream()
+                .filter(v -> StringUtils.equals(v.getColumnName(), pk))
+                .findFirst();
+        PreconditionUtils.checkArgument(lakeColumn.isPresent(), "数据源列不存在：" + ds + "." + pk, HttpStatus.BAD_REQUEST);
+        PreconditionUtils.checkArgument(PrimaryKeyDdl.isTypeMatched(dataType, lakeColumn.get().getType()),
+                "对象主键类型为" + dataType + "，与数据源列" + ds + "." + pk + "的类型" + lakeColumn.get().getType()
+                        + "不一致，无法作为主键", HttpStatus.BAD_REQUEST);
     }
 
     private void checkTitleKey(List<OntologyProperty> properties) {
@@ -1611,31 +1694,8 @@ public class OntologyPropertyServiceImpl extends ServiceImpl<OntologyPropertyMap
     }
 
     private boolean isColumnTypeEquivalent(String actualType, String expectedType) {
-        var actualFamily = pgTypeFamily(actualType);
-        return actualFamily != null && actualFamily.equals(pgTypeFamily(expectedType));
-    }
-
-    /**
-     * PG列类型归族：忽略长度/精度修饰与写法别名（int4=integer、text=character varying、numeric=decimal）。
-     * 识别不了的类型（jsonb、uuid、bytea、geometry、数组、自定义类型等）返回null表示不可比较，按类型冲突处理。
-     */
-    private String pgTypeFamily(String pgType) {
-        if (StringUtils.isEmpty(pgType)) {
-            return null;
-        }
-        return switch (StringUtils.substringBefore(pgType, "(").trim().toLowerCase()) {
-            case "bool", "boolean" -> "bool";
-            case "int2", "smallint", "int4", "integer", "serial" -> "int";
-            case "int8", "bigint", "bigserial" -> "bigint";
-            case "real", "float4" -> "float";
-            case "float8", "double precision" -> "double";
-            case "numeric", "decimal" -> "decimal";
-            case "text", "varchar", "character varying", "character", "char", "bpchar", "name" -> "string";
-            case "date" -> "date";
-            case "timestamp", "timestamptz", "timestamp without time zone", "timestamp with time zone", "datetime" -> "timestamp";
-            case "time", "timetz", "time without time zone", "time with time zone" -> "time";
-            default -> null;
-        };
+        var actualFamily = PrimaryKeyDdl.pgTypeFamily(actualType);
+        return actualFamily != null && actualFamily.equals(PrimaryKeyDdl.pgTypeFamily(expectedType));
     }
 
 }

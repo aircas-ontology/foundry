@@ -40,13 +40,16 @@ public interface DataLakeObjectMapper extends BaseMapper<Object> {
     /**
      * 按主键升序分页取主键值，lastKey 传上一页最后一个主键（keyset 分页，不用 OFFSET）。
      * <p>批量执行按页处理实例，避免一次把整表主键读进内存；lastKey 为空表示第一页。</p>
+     * <p>{@code binaryCollation} 为真时排序与游标比较都改用 {@code COLLATE "C"}：字符串主键按库默认排序翻页，
+     * 两个不同的值可能被判成相等而整批漏掉。整型主键不允许带 COLLATE，所以按主键类型分别拼。</p>
      */
     List<Object> queryPrimaryKeyValuePage(@Param("schemaName") String schemaName,
                                           @Param("tableName") String tableName,
                                           @Param("primaryKeyColumnName") String primaryKeyColumnName,
                                           @Param("lastKey") Object lastKey,
                                           @Param("limit") Integer limit,
-                                          @Param("hasDeletedField") Boolean hasDeletedField);
+                                          @Param("hasDeletedField") Boolean hasDeletedField,
+                                          @Param("binaryCollation") Boolean binaryCollation);
 
     List<Map<String, Object>> queryPrimaryKeyAndTitleKeyValue(@Param("schemaName") String schemaName,
                                                               @Param("tableName") String tableName,

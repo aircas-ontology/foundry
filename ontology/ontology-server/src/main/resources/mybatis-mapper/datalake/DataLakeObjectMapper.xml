@@ -28,20 +28,23 @@
     </select>
 
     <!-- 按主键升序 keyset 分页取主键值：批量执行逐页处理实例，lastKey 为空表示第一页；
-         空主键没法做游标，直接在 SQL 里排除，避免翻页时漏数据或原地打转 -->
+         空主键没法做游标，直接在 SQL 里排除，避免翻页时漏数据或原地打转。
+         字符串主键要按二进制序（COLLATE "C"）比较和排序：库默认排序规则会把尾部空格、
+         大小写不同的主键判成相等，">" 一旦判定相等就会漏掉后面整页数据；
+         整型主键不允许带 COLLATE，所以按主键类型条件拼接 -->
     <select id="queryPrimaryKeyValuePage" resultType="java.lang.Object">
         SELECT "${primaryKeyColumnName}"
         FROM "${schemaName}"."${tableName}"
         <where>
             "${primaryKeyColumnName}" IS NOT NULL
             <if test="lastKey != null">
-                AND "${primaryKeyColumnName}" &gt; #{lastKey}
+                AND "${primaryKeyColumnName}"<if test="binaryCollation != null and binaryCollation"> COLLATE "C"</if> &gt; #{lastKey}
             </if>
             <if test="hasDeletedField">
                 AND "is_deleted" = 0
             </if>
         </where>
-        ORDER BY "${primaryKeyColumnName}"
+        ORDER BY "${primaryKeyColumnName}"<if test="binaryCollation != null and binaryCollation"> COLLATE "C"</if>
         LIMIT #{limit}
     </select>
 
@@ -280,7 +283,7 @@
             </foreach>
             )
         </foreach>
-        RETURNING ${primaryKey};
+        RETURNING "${primaryKey}";
     </select>
 
 

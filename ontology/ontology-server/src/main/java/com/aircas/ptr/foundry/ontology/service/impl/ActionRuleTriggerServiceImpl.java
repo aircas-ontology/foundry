@@ -561,11 +561,9 @@ public class ActionRuleTriggerServiceImpl implements ActionRuleTriggerService {
      * 操作数给了子表行主键且属性在扩展分组时，只取该行的值；行不存在或不属于本实例会抛错，由上层记日志。
      */
     private Map<String, Object> loadInstanceValues(RuleOperateParam operate) {
-        // 主键来自规则操作数/CDC 事件时是字符串，PG 整型列无法与 varchar 比较，数字串需还原为数值
+        // 主键来自规则操作数/CDC 事件时是字符串，形态交给 getEntityDetail 按对象主键类型与湖列类型归一，
+        // 这里不能抢先折成数值：字符串主键会被判成传错形态，整条规则读不到实例值
         Object pk = operate.getEntityId();
-        if (pk instanceof String s && s.matches("-?\\d+")) {
-            pk = Long.valueOf(s);
-        }
         Map<String, Object> rowKeysByGroup = null;
         if (StringUtils.isNotBlank(operate.getDataPrimaryKey())) {
             var group = propertyStorageGroup(operate);

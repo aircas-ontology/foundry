@@ -24,7 +24,7 @@
                col_description(a.attrelid, a.attnum)    AS description,
                pg_catalog.format_type(a.atttypid, null) AS type,
                CASE
-                   WHEN pg_index.indkey::text LIKE '%' || a.attnum::text || '%' THEN true
+                   WHEN (' ' || pg_index.indkey::text || ' ') LIKE ('% ' || a.attnum::text || ' %') THEN true
                 ELSE false
         END
         AS is_primary_key
@@ -154,15 +154,42 @@
 
 
     <insert id="createTable">
-        <!-- Create table: id SERIAL PRIMARY KEY + filtered columns -->
+        <!-- Create table: hasPrimaryKey=true 时主键由列清单自带（名称/类型/自增都由调用方决定），否则沿用 id SERIAL PRIMARY KEY + 过滤 id 列 -->
         CREATE TABLE IF NOT EXISTS "${schemaName}"."${table.tableName}" (
         <trim suffixOverrides=",">
+        <choose>
+            <when test="table.hasPrimaryKey != null and table.hasPrimaryKey">
+                <foreach collection="columns" item="col" separator=",">
+                    <choose>
+                        <when test="col.isPrimaryKey != null and col.isPrimaryKey">
+                             "${col.columnName}"
+                             <choose>
+                                 <when test="col.autoIncrement != null and col.autoIncrement">
+                                     <choose>
+                                         <when test="'int8'.equalsIgnoreCase(col.type) or 'bigint'.equalsIgnoreCase(col.type)">bigserial</when>
+                                         <otherwise>serial</otherwise>
+                                     </choose>
+                                 </when>
+                                 <otherwise>${col.type}</otherwise>
+                             </choose>
+                             <if test="col.defaultValue != null and col.defaultValue != ''">DEFAULT ${col.defaultValue}</if>
+                             PRIMARY KEY
+                        </when>
+                        <otherwise>
+                             "${col.columnName}" ${col.type}
+                        </otherwise>
+                    </choose>
+                </foreach>
+            </when>
+            <otherwise>
         id SERIAL PRIMARY KEY,
         <foreach collection="columns" item="col" separator=",">
             <if test="col.columnName != null and col.columnName.toLowerCase() != 'id'">
                  "${col.columnName}" ${col.type}
             </if>
         </foreach>
+            </otherwise>
+        </choose>
         </trim>
         );
         <!-- Add comments -->
@@ -180,7 +207,9 @@
             DO $$
             BEGIN
                 IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = '${tableName}' AND column_name = '${col.columnName}' AND table_schema = '${schemaName}') THEN
+                    <if test="col.isPrimaryKey == null or !col.isPrimaryKey">
                     EXECUTE 'ALTER TABLE "${schemaName}"."${tableName}" ALTER COLUMN "${col.columnName}" TYPE ${col.type} USING "${col.columnName}"::${col.type}';
+                    </if>
                 ELSE
                     EXECUTE 'ALTER TABLE "${schemaName}"."${tableName}" ADD COLUMN "${col.columnName}" ${col.type}';
                 END IF;
