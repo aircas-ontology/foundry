@@ -219,7 +219,7 @@ public class OntologyEntityMcpTools implements McpTools {
     @Tool(description = """
             查询单对象单个实体的所有关联关系（对应 REST 端点 POST /entity/link）。
             当需要查看某个实例在图库中与其他实例的全部关系边（正向与反向）时使用。
-            返回 EntityLinkPropertyVO 列表：linkName（关系名称）、linkType（关系类型）、ontologyFrom/ontologyTo（两端对象唯一标识）、
+            返回 EntityLinkPropertyVO 列表：linkName（关系名称）、linkUniqIdentifier（关系唯一标识）、linkType（关系类型）、ontologyFrom/ontologyTo（两端对象唯一标识）、
             entityPrimaryKeyFrom/entityPrimaryKeyTo（两端实体主键）、displayNameFrom/displayNameTo（两端实体展示名）、
             startTime/endTime（最近可见窗口）、visibilityWindows（全部可见窗口）、status（关系状态 ENABLE/DISABLE/DELETE）。
             实体无图节点或没有关系时返回空列表。

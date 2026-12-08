@@ -57,6 +57,7 @@ public class DataConverter {
                 .displayNameFrom(relation.getFrom().getDisplayName())
                 .displayNameTo(relation.getTo().getDisplayName())
                 .linkName(relation.getName())
+                .linkUniqIdentifier(relation.getOntologyLinkId())
                 .linkType(relation.getType())
                 .entityNodeFrom(relation.getFrom().getId())
                 .entityNodeTo(relation.getTo().getId())

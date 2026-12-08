@@ -29,6 +29,9 @@ public class EntityLinkPropertyVO {
     @Schema(name = "linkName", description = "关系名称")
     private String linkName;
 
+    @Schema(name = "linkUniqIdentifier", description = "关系唯一标识")
+    private String linkUniqIdentifier;
+
     @Schema(name = "linkType", description = "关系类型")
     private OntologyLinkTypeEnum linkType;
 
