@@ -25,7 +25,8 @@ import java.util.List;
  * <p>属性类型由请求里的 {@code columns[].dataType} 带入（取值为平台属性类型枚举名，与第③步
  * {@code /table/columns} 返回的 {@code ontologyDataType}、以及属性创建接口的 {@code dataType} 同一套），
  * 请求带齐类型时服务端不连外部库；只有还存在没带 {@code dataType} 的列时才补扫一次，
- * 以现场 {@code TYPE_NAME} 归一化结果补齐。主表的平台主键 {@code id} 例外，固定 {@code Int}。</p>
+ * 以现场 {@code TYPE_NAME} 归一化结果补齐。主键可以在主表勾选列里点名（{@code columns[].isPrimaryKey}），
+ * 湖表主键即按该列的名称与类型创建；没点名时沿用平台主键 {@code id}（固定 {@code Int}）。</p>
  *
  * <p>补扫用哪条数据源：{@code datasourceId} 优先，没传则回落到 {@code spaceId} 绑定的那条；
  * 两者都拿不到时无处可扫，未带 {@code dataType} 的列按 {@code String} 落，表与列不再校验存在性。</p>
@@ -119,7 +120,8 @@ public class OntologyBuildFromDatasourceParam extends OntologySpaceIdParam {
         @Schema(name = "dataType", description = "属性数据类型，取平台枚举名：String / Int / Long / Float / Double / "
                 + "Decimal / Bool / Date / Timestamp / Short / Byte；与第③步返回的 ontologyDataType 同一个值。"
                 + "传了即以它为准、服务端不再为这一列连库；不传则回落到补扫结果，无数据源可扫时按 String 落。"
-                + "主表的平台主键 id 例外，固定按 Int 落", example = "String")
+                + "未点名主键时主表的平台主键 id 例外，固定按 Int 落；被点名为主键的列只支持 Int / Long / String",
+                example = "String")
         private OntologyDataTypeEnum dataType;
 
         @Schema(name = "displayName", description = "属性展示名；不传时用列注释，列注释也为空时用列名", example = "舰名")
@@ -132,6 +134,11 @@ public class OntologyBuildFromDatasourceParam extends OntologySpaceIdParam {
         @Schema(name = "sourceColumnName", description = "原始列名（溯源用，随数据管道消息发给数据组织层）；不传回退 columnName",
                 example = "ship_name")
         private String sourceColumnName;
+
+        @Schema(name = "isPrimaryKey", description = "是否把这一列点名为对象主键：整单最多一列置 true，且只能置在主表上；"
+                + "置 true 的列就是数据湖主表的主键列（按它的名称和类型建），类型只支持 Int / Long / String。"
+                + "都不置时沿用平台主键 id（Int）。子表不受影响，仍自带 id 主键", example = "true")
+        private Boolean isPrimaryKey;
     }
 
     @Schema(description = "子表 → 主表 外键列对")

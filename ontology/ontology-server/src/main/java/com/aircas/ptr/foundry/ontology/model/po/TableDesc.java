@@ -16,4 +16,7 @@ public class TableDesc implements Serializable {
 
     private String description;
 
+    /** 建表用：true 表示主键列已包含在列清单里，不再自带 {@code id SERIAL PRIMARY KEY}。 */
+    private Boolean hasPrimaryKey;
+
 }

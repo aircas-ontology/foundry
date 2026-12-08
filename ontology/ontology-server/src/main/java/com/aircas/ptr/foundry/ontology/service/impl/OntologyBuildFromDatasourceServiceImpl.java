@@ -25,6 +25,7 @@ import com.aircas.ptr.foundry.ontology.service.DatasourceConnectionService;
 import com.aircas.ptr.foundry.ontology.service.OntologyBuildFromDatasourceService;
 import com.aircas.ptr.foundry.ontology.service.OntologyMetaService;
 import com.aircas.ptr.foundry.ontology.service.OntologyPropertyService;
+import com.aircas.ptr.foundry.ontology.utils.PrimaryKeyDdl;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
@@ -60,7 +61,7 @@ import java.util.stream.Collectors;
 @Slf4j
 public class OntologyBuildFromDatasourceServiceImpl implements OntologyBuildFromDatasourceService {
 
-    /** 平台主键列名；主表没勾这一列时由后台补出来，实体表的 {@code id SERIAL PRIMARY KEY} 本来就是建表即有。 */
+    /** 平台兜底主键列名：没点名主键时主表用它（主表没勾则由后台补属性），实体表的 {@code id SERIAL PRIMARY KEY} 建表即有。 */
     private static final String PK_COLUMN_NAME = "id";
     /** 主表属性所属存储分组，与画布、{@code autoBindDatasource} 保持一致。 */
     private static final String MAIN_STORAGE_GROUP = "main";
@@ -103,6 +104,8 @@ public class OntologyBuildFromDatasourceServiceImpl implements OntologyBuildFrom
 
         Map<String, OntologyBuildFromDatasourceParam.SelectedTable> tables = normalizeTables(param.getTables());
         OntologyBuildFromDatasourceParam.SelectedTable master = requireMaster(tables);
+        // 主键点名要早于任何列裁剪：子表上的 id 会被丢掉，先丢再看就报不出「主键只能点在主表」
+        boolean userMarkedPk = validatePrimaryKeyMarking(tables, master);
         // 子表勾选的 id 列直接丢弃：实体表建表自带 id SERIAL PRIMARY KEY，属性 apiName 又要全对象唯一，
         // 子表的 id 注定建不成属性；主表的 id 仍作为平台主键属性保留
         List<String> droppedChildIds = dropChildPlatformPkColumns(tables, master);
@@ -117,7 +120,7 @@ public class OntologyBuildFromDatasourceServiceImpl implements OntologyBuildFrom
                 validateForeignKeys(master, childTables, param.getForeignKeys());
 
         // 定案：属性 apiName 在一个对象内必须唯一，跨主子表重名整单 400
-        validateColumnNamesUnique(tables, master);
+        validateColumnNamesUnique(tables, master, userMarkedPk);
 
         // 属性类型以请求 columns[].dataType 为准；只有还有列没带类型时，才连外部库补扫一次补齐
         // （类型、列注释、表与列存在性校验都来自这次扫描）。
@@ -131,10 +134,10 @@ public class OntologyBuildFromDatasourceServiceImpl implements OntologyBuildFrom
         Map<String, Map<String, DatasourceTableDetailVO.Column>> liveColumns = liveScan
                 ? scanLiveColumns(param, new ArrayList<>(tables.keySet()))
                 : Map.of();
-        List<PropertySpec> specs = buildPropertySpecs(master, childTables, tables, liveColumns, liveScan);
+        List<PropertySpec> specs = buildPropertySpecs(master, childTables, tables, liveColumns, liveScan, userMarkedPk);
         // 建表列清单同样在 Phase 0 算完：外键引用的列不存在时，报错要早于任何写库动作
         Map<String, EntityColumns> entityColumns =
-                buildEntityColumns(master, tables, specs, foreignKeys, liveColumns, liveScan);
+                buildEntityColumns(master, tables, specs, foreignKeys, liveColumns, liveScan, userMarkedPk);
 
         // ---------- Phase 1：主库 ontology ----------
         var metaParam = new OntologyMetaCreateParam()
@@ -294,6 +297,34 @@ public class OntologyBuildFromDatasourceServiceImpl implements OntologyBuildFrom
     }
 
     /**
+     * 主键点名校验：整单最多一列 {@code isPrimaryKey=true}，且只能点在主表上。
+     *
+     * <p>子表点名无效是因为子表实体表的主键固定是自带的 {@code id}（每个分组各自自增），
+     * 把子表某一列报成对象主键会让属性和湖表对不上，所以这里直接拦住。</p>
+     *
+     * @return true 表示主表按点名的列建数据湖主键，不再沿用兜底的 {@code id}
+     */
+    private boolean validatePrimaryKeyMarking(Map<String, OntologyBuildFromDatasourceParam.SelectedTable> tables,
+                                              OntologyBuildFromDatasourceParam.SelectedTable master) {
+        List<String> marked = new ArrayList<>();
+        for (var table : tables.values()) {
+            for (var column : table.getColumns()) {
+                if (!Boolean.TRUE.equals(column.getIsPrimaryKey())) {
+                    continue;
+                }
+                marked.add(table.getTableName() + "." + column.getColumnName());
+                PreconditionUtils.checkArgument(table.getTableName().equals(master.getTableName()),
+                        "对象主键只能点在主表" + master.getTableName() + "的列上，"
+                                + table.getTableName() + "." + column.getColumnName()
+                                + " 是子表列（子表实体表自带 id 主键）", HttpStatus.BAD_REQUEST);
+            }
+        }
+        PreconditionUtils.checkArgument(marked.size() <= 1,
+                "只能点名一个主键列，当前点名了" + String.join("、", marked), HttpStatus.BAD_REQUEST);
+        return !marked.isEmpty();
+    }
+
+    /**
      * 丢弃子表勾选的 {@code id} 列。实体表建表时每张表都自带 {@code id SERIAL PRIMARY KEY}，
      * 属性 apiName 又要在一个对象内唯一，子表的 id 无法再落成属性；主表的 id 不受影响。
      *
@@ -321,10 +352,11 @@ public class OntologyBuildFromDatasourceServiceImpl implements OntologyBuildFrom
 
     /**
      * 列名查重：属性 apiName 在一个对象内必须唯一（跨主子表也不能重名），重名整单 400。
-     * 主表未勾 id 时后台要补的平台主键也占这个名字，一并纳入查重。
+     * 主表未勾 id 时后台要补的平台主键也占这个名字，一并纳入查重；点名主键时主表不再有兜底 id，不必预留。
      */
     private void validateColumnNamesUnique(Map<String, OntologyBuildFromDatasourceParam.SelectedTable> tables,
-                                           OntologyBuildFromDatasourceParam.SelectedTable master) {
+                                           OntologyBuildFromDatasourceParam.SelectedTable master,
+                                           boolean userMarkedPk) {
         // 属性 apiName 查重不区分大小写：name 与 NAME 在 CDC 侧会被当成同一列
         Map<String, String> ownerTableByColumn = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
         for (var table : tables.values()) {
@@ -338,12 +370,13 @@ public class OntologyBuildFromDatasourceServiceImpl implements OntologyBuildFrom
                 ownerTableByColumn.put(columnName, table.getTableName());
             }
         }
-        if (!selectedColumns(master).contains(PK_COLUMN_NAME)) {
-            String owner = ownerTableByColumn.get(PK_COLUMN_NAME);
-            PreconditionUtils.checkArgument(owner == null,
-                    "列名【id】已被表" + owner + "勾选；主表需要平台主键id，请取消该列勾选或改用其他列名",
-                    HttpStatus.BAD_REQUEST);
+        if (userMarkedPk || selectedColumns(master).contains(PK_COLUMN_NAME)) {
+            return;
         }
+        String owner = ownerTableByColumn.get(PK_COLUMN_NAME);
+        PreconditionUtils.checkArgument(owner == null,
+                "列名【id】已被表" + owner + "勾选；主表需要平台主键id，请取消该列勾选、改用其他列名或点名一列作主键",
+                HttpStatus.BAD_REQUEST);
     }
 
     /**
@@ -384,25 +417,33 @@ public class OntologyBuildFromDatasourceServiceImpl implements OntologyBuildFrom
                                                   List<String> childTables,
                                                   Map<String, OntologyBuildFromDatasourceParam.SelectedTable> tables,
                                                   Map<String, Map<String, DatasourceTableDetailVO.Column>> liveColumns,
-                                                  boolean liveScan) {
+                                                  boolean liveScan, boolean userMarkedPk) {
         List<PropertySpec> specs = new ArrayList<>();
-        appendTableSpecs(specs, master, MAIN_STORAGE_GROUP, liveColumns, liveScan);
-        childTables.forEach(child -> appendTableSpecs(specs, tables.get(child), child, liveColumns, liveScan));
+        appendTableSpecs(specs, master, MAIN_STORAGE_GROUP, liveColumns, liveScan, true, userMarkedPk);
+        childTables.forEach(child -> appendTableSpecs(specs, tables.get(child), child, liveColumns, liveScan, false, false));
 
-        // 主表没勾 id 时补平台主键：实体表的 id 列是建表语句自带的，属性不补就绑不上、genericQuery 直接 400
-        boolean masterHasId = specs.stream()
-                .anyMatch(spec -> MAIN_STORAGE_GROUP.equals(spec.storageGroup()) && PK_COLUMN_NAME.equals(spec.apiName()));
-        if (!masterHasId) {
+        // 主表没有主键属性时才补平台主键：实体表的 id 列是建表语句自带的，属性不补就绑不上、genericQuery 直接 400。
+        // 点名了主键（或主表勾了 id）时不补，否则一个对象会出现两个主键属性。
+        boolean masterHasPrimaryKey = specs.stream()
+                .anyMatch(spec -> MAIN_STORAGE_GROUP.equals(spec.storageGroup()) && spec.primaryKey());
+        if (!masterHasPrimaryKey) {
             specs.add(new PropertySpec(PK_COLUMN_NAME, "主键", "主键", OntologyDataTypeEnum.Int,
                     MAIN_STORAGE_GROUP, true, null));
         }
         return specs;
     }
 
+    /**
+     * 一张表的勾选列换成属性定义。
+     *
+     * @param masterGroup  这张表是不是主表（只有主表的列能落成对象主键）
+     * @param userMarkedPk 本次请求有没有点名主键：点名后主键完全由 {@code isPrimaryKey} 决定；
+     *                     没点名时才沿用旧约定「主表上名为 id 的列即平台主键」
+     */
     private void appendTableSpecs(List<PropertySpec> specs, OntologyBuildFromDatasourceParam.SelectedTable table,
                                   String storageGroup,
                                   Map<String, Map<String, DatasourceTableDetailVO.Column>> liveColumns,
-                                  boolean liveScan) {
+                                  boolean liveScan, boolean masterGroup, boolean userMarkedPk) {
         Map<String, DatasourceTableDetailVO.Column> columns = liveColumns.getOrDefault(table.getTableName(), Map.of());
         for (var selected : table.getColumns()) {
             DatasourceTableDetailVO.Column live = columns.get(selected.getColumnName());
@@ -414,16 +455,36 @@ public class OntologyBuildFromDatasourceServiceImpl implements OntologyBuildFrom
             String displayName = StringUtils.defaultIfBlank(StringUtils.trim(selected.getDisplayName()),
                     StringUtils.defaultIfBlank(comment, selected.getColumnName()));
             String description = StringUtils.defaultIfBlank(StringUtils.trim(selected.getDescription()), comment);
-            boolean platformPk = PK_COLUMN_NAME.equals(selected.getColumnName())
-                    && MAIN_STORAGE_GROUP.equals(storageGroup);
-            // 平台主键 id 在湖里是 id SERIAL PRIMARY KEY，请求与外部库是什么类型都不跟
-            OntologyDataTypeEnum dataType = platformPk
-                    ? OntologyDataTypeEnum.Int
-                    : selected.getDataType() != null ? selected.getDataType()
-                    : OntologyDataTypeEnum.valueOfJdbcType(live == null ? null : live.getNativeType());
+            boolean primaryKey = masterGroup && (userMarkedPk
+                    ? Boolean.TRUE.equals(selected.getIsPrimaryKey())
+                    : PK_COLUMN_NAME.equals(selected.getColumnName()));
+            OntologyDataTypeEnum dataType;
+            if (primaryKey && userMarkedPk) {
+                dataType = resolvePrimaryKeyType(selected, live);
+            } else if (primaryKey) {
+                // 兜底主键 id 在湖里是 id SERIAL PRIMARY KEY，请求与外部库是什么类型都不跟
+                dataType = OntologyDataTypeEnum.Int;
+            } else {
+                dataType = selected.getDataType() != null ? selected.getDataType()
+                        : OntologyDataTypeEnum.valueOfJdbcType(live == null ? null : live.getNativeType());
+            }
             specs.add(new PropertySpec(selected.getColumnName(), displayName, description, dataType,
-                    storageGroup, platformPk, selected.getSourceColumnName()));
+                    storageGroup, primaryKey, selected.getSourceColumnName()));
         }
+    }
+
+    /**
+     * 点名主键列的类型：请求带了就以它为准，否则用本次补扫到的原生类型归一化。
+     * 只允许 Int / Long / String —— 湖表主键要么能自增、要么能有数据库默认值，其余类型建不出主键语义。
+     */
+    private OntologyDataTypeEnum resolvePrimaryKeyType(OntologyBuildFromDatasourceParam.SelectedColumn selected,
+                                                       DatasourceTableDetailVO.Column live) {
+        OntologyDataTypeEnum dataType = selected.getDataType() != null ? selected.getDataType()
+                : OntologyDataTypeEnum.valueOfJdbcType(live == null ? null : live.getNativeType());
+        PreconditionUtils.checkArgument(PrimaryKeyDdl.isSupportedType(dataType),
+                "主键列" + selected.getColumnName() + "的数据类型只支持Int、Long、String，当前为"
+                        + dataType + "，请为该列指定 dataType 或换一列作为主键", HttpStatus.BAD_REQUEST);
+        return dataType;
     }
 
     /**
@@ -441,7 +502,10 @@ public class OntologyBuildFromDatasourceServiceImpl implements OntologyBuildFrom
         return EntityDatasourceColumnDTO.builder()
                 .columnName(spec.apiName())
                 .sourceColumnName(spec.sourceColumnName())
-                .datasourceColumnType(OntologyDataTypeEnum.transfer2Pg(spec.dataType()))
+                // 主键列报实际建出来的类型（字符串主键是 varchar(64)，不是默认的 text）
+                .datasourceColumnType(spec.primaryKey()
+                        ? PrimaryKeyDdl.pgType(spec.dataType())
+                        : OntologyDataTypeEnum.transfer2Pg(spec.dataType()))
                 .description(spec.displayName())
                 .isPrimaryKey(spec.primaryKey())
                 .isAssociateKey(false)
@@ -464,22 +528,25 @@ public class OntologyBuildFromDatasourceServiceImpl implements OntologyBuildFrom
             List<PropertySpec> specs,
             List<OntologyBuildFromDatasourceParam.ForeignKeyParam> foreignKeys,
             Map<String, Map<String, DatasourceTableDetailVO.Column>> liveColumns,
-            boolean liveScan) {
+            boolean liveScan, boolean userMarkedPk) {
         Map<String, EntityColumns> columnsByGroup = new LinkedHashMap<>();
         for (var spec : specs) {
             columnsByGroup.computeIfAbsent(spec.storageGroup(), group -> new EntityColumns(
-                            sourceTableName(group, master, tables), new ArrayList<>(), new ArrayList<>()))
-                    .ddlColumns().add(toColumnDesc(spec.apiName(), spec.dataType(), spec.displayName()));
+                            sourceTableName(group, master, tables), new ArrayList<>(), new ArrayList<>(),
+                            userMarkedPk && MAIN_STORAGE_GROUP.equals(group)))
+                    .ddlColumns().add(toColumnDesc(spec.apiName(), spec.dataType(), spec.displayName(), spec.primaryKey()));
             columnsByGroup.get(spec.storageGroup()).eventColumns().add(toEventColumn(spec));
         }
         Map<String, OntologyDataTypeEnum> propertyTypes = specs.stream()
                 .collect(Collectors.toMap(PropertySpec::apiName, PropertySpec::dataType, (a, b) -> a));
         for (var foreignKey : foreignKeys) {
             addPipeColumn(columnsByGroup.computeIfAbsent(MAIN_STORAGE_GROUP, group -> new EntityColumns(
-                            sourceTableName(MAIN_STORAGE_GROUP, master, tables), new ArrayList<>(), new ArrayList<>())),
+                            sourceTableName(MAIN_STORAGE_GROUP, master, tables), new ArrayList<>(), new ArrayList<>(),
+                            userMarkedPk)),
                     master.getTableName(), foreignKey.getMasterColumn(), liveColumns, null, liveScan, propertyTypes);
             addPipeColumn(columnsByGroup.computeIfAbsent(foreignKey.getChildTable(), group -> new EntityColumns(
-                            sourceTableName(foreignKey.getChildTable(), master, tables), new ArrayList<>(), new ArrayList<>())),
+                            sourceTableName(foreignKey.getChildTable(), master, tables), new ArrayList<>(), new ArrayList<>(),
+                            false)),
                     foreignKey.getChildTable(), foreignKey.getChildColumn(), liveColumns,
                     foreignKey.getMasterColumn(), liveScan, propertyTypes);
         }
@@ -487,7 +554,8 @@ public class OntologyBuildFromDatasourceServiceImpl implements OntologyBuildFrom
     }
 
     /**
-     * 追加一个只做关联用的管道列：已经是属性列的跳过，平台主键 id 由建表语句自带所以也跳过。
+     * 追加一个只做关联用的管道列：已经是属性列的跳过；表靠建表语句自带 {@code id} 时，引用 id 的列也跳过
+     * （那张表的物理 id 已经有了）。主表点名了主键就不再有自带的 {@code id}，这时引用列必须真建出来。
      *
      * @param associateColumnName 非空时把该列标记为关联列，指向主表被引用的列名（子表外键侧）
      * @param propertyTypes       对象内「属性 apiName → 类型」，本次没扫到这一列时按它推导管道列类型
@@ -496,7 +564,8 @@ public class OntologyBuildFromDatasourceServiceImpl implements OntologyBuildFrom
                                Map<String, Map<String, DatasourceTableDetailVO.Column>> liveColumns,
                                String associateColumnName, boolean liveScan,
                                Map<String, OntologyDataTypeEnum> propertyTypes) {
-        if (PK_COLUMN_NAME.equals(columnName)
+        boolean autoPlatformPk = !columns.declaresPrimaryKey();
+        if (autoPlatformPk && PK_COLUMN_NAME.equals(columnName)
                 || columns.ddlColumns().stream().anyMatch(column -> columnName.equalsIgnoreCase(column.getColumnName()))) {
             return;
         }
@@ -509,7 +578,7 @@ public class OntologyBuildFromDatasourceServiceImpl implements OntologyBuildFrom
                 ? OntologyDataTypeEnum.valueOfJdbcType(live.getNativeType())
                 : propertyTypes.getOrDefault(columnName, OntologyDataTypeEnum.String);
         String description = live == null ? null : StringUtils.trimToNull(live.getDescription());
-        columns.ddlColumns().add(toColumnDesc(columnName, dataType, description));
+        columns.ddlColumns().add(toColumnDesc(columnName, dataType, description, false));
         columns.eventColumns().add(EntityDatasourceColumnDTO.builder()
                 .columnName(columnName)
                 .sourceColumnName(columnName)
@@ -521,14 +590,20 @@ public class OntologyBuildFromDatasourceServiceImpl implements OntologyBuildFrom
                 .build());
     }
 
-    private TableColumnDesc toColumnDesc(String columnName, OntologyDataTypeEnum dataType, String description) {
-        return TableColumnDesc.builder()
+    private TableColumnDesc toColumnDesc(String columnName, OntologyDataTypeEnum dataType, String description,
+                                         boolean primaryKey) {
+        var column = TableColumnDesc.builder()
                 .columnName(columnName)
                 .type(OntologyDataTypeEnum.transfer2Pg(dataType))
                 // 建表 DDL 里注释是 '${col.description}' 直接拼进去的，单引号必须成对转义
                 .description(escapeSqlText(description))
-                .isPrimaryKey(PK_COLUMN_NAME.equals(columnName))
+                .isPrimaryKey(primaryKey)
                 .build();
+        if (primaryKey) {
+            // 与 autoBindDatasource 同一套主键 DDL 口径：整型自增，字符串 varchar(64) + 数据库默认值
+            PrimaryKeyDdl.fillPrimaryKeyColumn(column, dataType);
+        }
+        return column;
     }
 
     /**
@@ -568,23 +643,35 @@ public class OntologyBuildFromDatasourceServiceImpl implements OntologyBuildFrom
         List<EntityTable> entityTables = new ArrayList<>();
         for (String group : groups) {
             String tableName = entityTableName(group, objectApiName);
+            List<TableColumnDesc> columns = columnsByGroup.get(group).ddlColumns();
             TableDesc table = TableDesc.builder()
                     .tableName(tableName)
                     .description(escapeSqlText(MAIN_STORAGE_GROUP.equals(group)
                             ? displayName : displayName + "_" + group))
+                    .hasPrimaryKey(columnsByGroup.get(group).declaresPrimaryKey())
                     .build();
-            List<TableColumnDesc> columns = columnsByGroup.get(group).ddlColumns();
             boolean created = !Boolean.TRUE.equals(tableMetadataMapper.isTableExist(schema, tableName));
             if (!created) {
+                // 已存在的表只补列，改不动表主键：此时点名主键会让属性声称的主键列与湖表实际的 id 主键对不上
+                PreconditionUtils.checkArgument(!columnsByGroup.get(group).declaresPrimaryKey(),
+                        "实体表" + tableName + "已存在，其主键是建表自带的 id，本次点名的主键列"
+                                + declaredPrimaryKeyName(columns) + "无法落成表主键；请改用其他对象apiName，"
+                                + "或先删除该实体表再重建", HttpStatus.BAD_REQUEST);
                 tableMetadataMapper.addColumns(schema, tableName, columns);
                 log.info("实体表{}已存在，按本次勾选列与管道列补齐", tableName);
             } else {
-                // createTable 自带 id SERIAL PRIMARY KEY 并跳过任何名为 id 的列，无需在这里重复声明主键
+                // hasPrimaryKey=true：主键就是列清单里点名的那一列；false：建表自带 id SERIAL PRIMARY KEY 并跳过名为 id 的列
                 tableMetadataMapper.createTable(schema, table, columns);
             }
             entityTables.add(new EntityTable(group, tableName, created));
         }
         return entityTables;
+    }
+
+    /** 列清单里被标成主键的那一列名，仅用于报错文案 */
+    private String declaredPrimaryKeyName(List<TableColumnDesc> columns) {
+        return columns.stream().filter(column -> Boolean.TRUE.equals(column.getIsPrimaryKey()))
+                .map(TableColumnDesc::getColumnName).findFirst().orElse(PK_COLUMN_NAME);
     }
 
     /**
@@ -599,7 +686,7 @@ public class OntologyBuildFromDatasourceServiceImpl implements OntologyBuildFrom
         for (var entityTable : entityTables) {
             EntityColumns columns = columnsByGroup.get(entityTable.storageGroup());
             List<EntityDatasourceColumnDTO> eventColumns = new ArrayList<>(columns.eventColumns());
-            // 湖内建表语句给每张表都自带 id SERIAL PRIMARY KEY；新建表的消息里补齐这一列，来源列留空（平台生成）
+            // 没点名主键时湖内建表语句给这张表自带 id SERIAL PRIMARY KEY；新建表的消息里补齐这一列，来源列留空（平台生成）
             if (entityTable.created() && eventColumns.stream()
                     .noneMatch(column -> Boolean.TRUE.equals(column.getIsPrimaryKey()))) {
                 eventColumns.add(EntityDatasourceColumnDTO.builder()
@@ -634,6 +721,9 @@ public class OntologyBuildFromDatasourceServiceImpl implements OntologyBuildFrom
                               List<OntologyBuildFromDatasourceParam.ForeignKeyParam> foreignKeys) {
         int mappingCount = 0;
         for (var foreignKey : foreignKeys) {
+            // 索引名是 {表名}_{列名}_idx 拼出来的，表名列名各自合法拼起来也可能被数据库静默截断
+            PrimaryKeyDdl.checkIdentifierLength(foreignKey.getChildTable() + "_" + foreignKey.getChildColumn() + "_idx",
+                    "关联列索引名");
             tableMetadataMapper.createIndex(schema, foreignKey.getChildTable(), foreignKey.getChildColumn());
             TableFieldMapping existing = tableFieldMappingMapper.selectBySourceAndTarget(
                     schema, objectApiName, foreignKey.getChildTable());
@@ -740,10 +830,13 @@ public class OntologyBuildFromDatasourceServiceImpl implements OntologyBuildFrom
     /**
      * 一张实体表要用的列清单：建表 DDL 用的（描述已按 SQL 转义）与拼数据管道消息用的
      * （描述保持原文并带 sourceColumnName），外加这张实体表对应的外部库原始表名。
+     *
+     * @param declaresPrimaryKey 主键列是否就在这份列清单里（true 时建表不再自带 {@code id SERIAL PRIMARY KEY}）
      */
     private record EntityColumns(String sourceTableName,
                                  List<TableColumnDesc> ddlColumns,
-                                 List<EntityDatasourceColumnDTO> eventColumns) { }
+                                 List<EntityDatasourceColumnDTO> eventColumns,
+                                 boolean declaresPrimaryKey) { }
 
     /**
      * 建完的一张实体表：存储分组（main / 子表名）、湖内物理表名，以及本次是否新建

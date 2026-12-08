@@ -321,12 +321,11 @@ public class EntityServiceImpl implements EntityService {
 
         List<Map<String, Object>> allRows = objectMapper.queryPrimaryKeyAndTitleKeyValue(schemaName, datasourceId, primaryKeyColumnName, titleKeyColumnName);
         List<EntityNode> nodes = Lists.newArrayList();
+        var pkDataType = primaryKeyDataType(ontologyUniqueIdentifier);
 
         allRows.stream().forEach(r -> {
-            var primaryKeyValue = r.get(primaryKeyColumnName);
-            if (primaryKeyValue instanceof Integer) {
-                primaryKeyValue = Long.parseLong(primaryKeyValue.toString());
-            }
+            // 与 upsertEntityNode 用同一个归一化口径，否则同一实例经两条写入路径落出的主键形态不同，图库会建重复节点
+            var primaryKeyValue = normalizePrimaryKey(pkDataType, r.get(primaryKeyColumnName));
             var exist = existNodesMap.get(pkKey(primaryKeyValue));
             if (exist != null) {
                 var oldDisplayName = exist.getDisplayName();
@@ -377,7 +376,8 @@ public class EntityServiceImpl implements EntityService {
                                                                  Object entityPrimaryKey) {
 
         //var relations = relationRepository.queryEnableRelationsByEntity(ontologyUniqueIdentifier, entityPrimaryKey);
-        var relations = relationRepository.queryAllRelationsByEntities(ontologyUniqueIdentifier, Lists.newArrayList(entityPrimaryKey));
+        var relations = relationRepository.queryAllRelationsByEntities(ontologyUniqueIdentifier,
+                Lists.newArrayList(normalizePrimaryKey(ontologyUniqueIdentifier, entityPrimaryKey)));
         if (CollectionUtils.isEmpty(relations)) {
             return Lists.newArrayList();
         }
@@ -389,7 +389,8 @@ public class EntityServiceImpl implements EntityService {
     public List<EntityLinkPropertyVO> getEntityLinksBetween(String fromOntologyUniqueIdentifier, Object fromEntityPrimaryKey,
                                                             String toOntologyUniqueIdentifier, Object toEntityPrimaryKey) {
         var relations = relationRepository.queryRelationsBetweenEntities(
-                fromOntologyUniqueIdentifier, fromEntityPrimaryKey, toOntologyUniqueIdentifier, toEntityPrimaryKey);
+                fromOntologyUniqueIdentifier, normalizePrimaryKey(fromOntologyUniqueIdentifier, fromEntityPrimaryKey),
+                toOntologyUniqueIdentifier, normalizePrimaryKey(toOntologyUniqueIdentifier, toEntityPrimaryKey));
         if (CollectionUtils.isEmpty(relations)) {
             return Lists.newArrayList();
         }
@@ -409,6 +410,9 @@ public class EntityServiceImpl implements EntityService {
                         .build()));
                 primaryKeys = entities.stream().flatMap(v -> v.getEntityList().stream().map(e -> e.getPrimaryKey())).collect(Collectors.toList());
             }
+            // AQL 的 IN 逐元素比类型，主键列表先按对象主键类型的口径归一化
+            var pkDataType = primaryKeyDataType(p.getOntologyUniqueIdentifier());
+            primaryKeys = primaryKeys.stream().map(pk -> normalizePrimaryKey(pkDataType, pk)).collect(Collectors.toList());
             var relations = relationRepository.queryAllRelationsByEntities(p.getOntologyUniqueIdentifier(), primaryKeys);
 
             if (CollectionUtils.isEmpty(relations)) {
@@ -491,7 +495,8 @@ public class EntityServiceImpl implements EntityService {
         //查询主键表对应的实体数据
         var pk = primaryKeyProp.get();
         var pkColumns = propsMap.get(pk.getDatasourceId()).stream().map(v -> v.getDatasourceColumnName()).collect(Collectors.toList());
-        var entityPrimaryKeyValue = datalakeKey(pk.getDatasourceSchema(), pk.getDatasourceId(), pk.getDatasourceColumnName(), entityPrimaryKey);
+        var entityPrimaryKeyValue = datalakeKey(pk.getDatasourceSchema(), pk.getDatasourceId(), pk.getDatasourceColumnName(),
+                entityPrimaryKey, pk.getPropertyType());
         var primaryData = objectMapper.queryDataByPrimaryKey(pk.getDatasourceSchema(), pk.getDatasourceId(), pkColumns, pk.getDatasourceColumnName(), entityPrimaryKeyValue);
         var propertyMap = propsMap.get(pk.getDatasourceId()).stream().collect(Collectors.toMap(v -> v.getDatasourceColumnName(), v -> v));
         var details = primaryData.entrySet().stream().<EntityPropertyDetailVO>map(entry -> {
@@ -519,7 +524,8 @@ public class EntityServiceImpl implements EntityService {
                 var orderBy = tableMetadataMapper.queryPrimaryKeyColumnName(pk.getDatasourceSchema(), entry.getKey());
                 var columns = entry.getValue().stream().map(v -> v.getDatasourceColumnName()).collect(Collectors.toList());
                 var storageGroup = entry.getValue().get(0).getStorageGroup();
-                var joinKey = datalakeKey(pk.getDatasourceSchema(), tableMapping.getTargetTableName(), tableMapping.getTargetColumnName(), entityPrimaryKey);
+                var joinKey = datalakeKey(pk.getDatasourceSchema(), tableMapping.getTargetTableName(), tableMapping.getTargetColumnName(),
+                        entityPrimaryKey, pk.getPropertyType());
                 var rowKeys = rowKeyList(rowKeyFor(rowKeysByGroup, storageGroup));
                 final List<Map<String, Object>> otherData;
                 if (rowKeys != null) {
@@ -644,8 +650,16 @@ public class EntityServiceImpl implements EntityService {
      * 数据湖主键/行主键按列的实际类型对齐：行为树节点数据、前端文本框常把数字主键当字符串传，
      * PostgreSQL 不会把 varchar 参数隐式转成 integer/uuid，直接绑定会报「operator does not exist」。
      * <p>字符串列原样返回；值本身与列对不上时也原样返回，交给数据库报出准确原因。</p>
+     * <p>唯一的例外是字符串主键传了数字：那会一路下到 PG 报
+     * {@code operator does not exist: character varying = integer}，而且数字还原不出前导零
+     * （按 {@code 7} 去匹配主键 {@code "007"}），所以在绑定前就拦下来要准确的传法。</p>
      */
-    private Object datalakeKey(String schemaName, String tableName, String columnName, Object value) {
+    private Object datalakeKey(String schemaName, String tableName, String columnName, Object value,
+                               OntologyDataTypeEnum keyDataType) {
+        if (keyDataType == OntologyDataTypeEnum.String && value != null && !(value instanceof CharSequence)) {
+            throw new BusinessException("主键" + columnName + "是字符串类型，主键值必须传字符串（如 \"10001\"），当前传的是"
+                    + value, HttpStatus.BAD_REQUEST);
+        }
         if (!(value instanceof String text) || StringUtils.isEmpty(columnName)) {
             return value;
         }
@@ -693,6 +707,13 @@ public class EntityServiceImpl implements EntityService {
         return value;
     }
 
+    /**
+     * 该列不是对象主键（数据表行主键、排序列等），拿不到主键属性类型：只按湖列类型对齐，不做主键形态拦截。
+     */
+    private Object datalakeKey(String schemaName, String tableName, String columnName, Object value) {
+        return datalakeKey(schemaName, tableName, columnName, value, null);
+    }
+
     /** 列在库里的实际类型；表或列查不到时按原值走，不拦执行 */
     private String datalakeColumnType(String schemaName, String tableName, String columnName) {
         if (StringUtils.isEmpty(schemaName) || StringUtils.isEmpty(tableName)) {
@@ -728,7 +749,8 @@ public class EntityServiceImpl implements EntityService {
         //查询主属性表对应的实体数据
         var pk = primaryKeyProp.get();
         var pkColumns = propsMap.get(pk.getDatasourceId()).stream().map(v -> v.getDatasourceColumnName()).collect(Collectors.toList());
-        var entityPrimaryKeyValue = datalakeKey(pk.getDatasourceSchema(), pk.getDatasourceId(), pk.getDatasourceColumnName(), param.getEntityPrimaryKey());
+        var entityPrimaryKeyValue = datalakeKey(pk.getDatasourceSchema(), pk.getDatasourceId(), pk.getDatasourceColumnName(),
+                param.getEntityPrimaryKey(), pk.getPropertyType());
         var primaryData = objectMapper.queryDataByPrimaryKey(pk.getDatasourceSchema(), pk.getDatasourceId(), pkColumns, pk.getDatasourceColumnName(), entityPrimaryKeyValue);
         if (primaryData == null || primaryData.isEmpty()) {
             return EntityPropertyRowDetailVO.builder()
@@ -771,7 +793,8 @@ public class EntityServiceImpl implements EntityService {
                 var orderBy = tableMetadataMapper.queryPrimaryKeyColumnName(pk.getDatasourceSchema(), entry.getKey());
                 var columns = entry.getValue().stream().map(v -> v.getDatasourceColumnName()).collect(Collectors.toList());
                 columns.add(orderBy);
-                var joinKey = datalakeKey(pk.getDatasourceSchema(), tableMapping.getTargetTableName(), tableMapping.getTargetColumnName(), param.getEntityPrimaryKey());
+                var joinKey = datalakeKey(pk.getDatasourceSchema(), tableMapping.getTargetTableName(), tableMapping.getTargetColumnName(),
+                        param.getEntityPrimaryKey(), pk.getPropertyType());
                 var otherData = objectMapper.queryByJoinTable(
                         pk.getDatasourceSchema(),
                         joinKey,
@@ -842,7 +865,8 @@ public class EntityServiceImpl implements EntityService {
                         && StringUtils.isNotEmpty(primaryKeyProp.get().getDatasourceColumnName()),
                 "主键不存在或未绑定数据源", HttpStatus.BAD_REQUEST);
         var pk = primaryKeyProp.get();
-        var entityPrimaryKeyValue = datalakeKey(pk.getDatasourceSchema(), pk.getDatasourceId(), pk.getDatasourceColumnName(), param.getEntityPrimaryKey());
+        var entityPrimaryKeyValue = datalakeKey(pk.getDatasourceSchema(), pk.getDatasourceId(), pk.getDatasourceColumnName(),
+                param.getEntityPrimaryKey(), pk.getPropertyType());
         var pkData = objectMapper.queryDataByPrimaryKey(pk.getDatasourceSchema(), pk.getDatasourceId(),
                 Lists.newArrayList(pk.getDatasourceColumnName()), pk.getDatasourceColumnName(), entityPrimaryKeyValue);
         PreconditionUtils.checkArgument(MapUtils.isNotEmpty(pkData), "实体" + param.getEntityPrimaryKey() + "不存在");
@@ -876,7 +900,8 @@ public class EntityServiceImpl implements EntityService {
         PreconditionUtils.checkArgument(StringUtils.isNotEmpty(orderBy), "存储分组" + storageGroup + "的数据源表缺少主键列", HttpStatus.BAD_REQUEST);
         var columns = Lists.newArrayList(propertyMap.keySet());
         columns.add(orderBy);
-        var joinKey = datalakeKey(pk.getDatasourceSchema(), tableMapping.getTargetTableName(), tableMapping.getTargetColumnName(), param.getEntityPrimaryKey());
+        var joinKey = datalakeKey(pk.getDatasourceSchema(), tableMapping.getTargetTableName(), tableMapping.getTargetColumnName(),
+                param.getEntityPrimaryKey(), pk.getPropertyType());
         var total = objectMapper.queryJoinTableCount(pk.getDatasourceSchema(), joinKey,
                 tableMapping.getTargetTableName(), tableMapping.getTargetColumnName());
         var rows = objectMapper.queryByJoinTablePage(pk.getDatasourceSchema(), joinKey,
@@ -914,7 +939,8 @@ public class EntityServiceImpl implements EntityService {
 
         //指定实例时先确认实体存在，否则查不到数据也分不清是 id 写错还是本来没有数据
         if (param.getEntityPrimaryKey() != null) {
-            var entityKeyValue = datalakeKey(schemaName, mainTableName, pk.getDatasourceColumnName(), param.getEntityPrimaryKey());
+            var entityKeyValue = datalakeKey(schemaName, mainTableName, pk.getDatasourceColumnName(),
+                    param.getEntityPrimaryKey(), pk.getPropertyType());
             var pkData = objectMapper.queryDataByPrimaryKey(schemaName, mainTableName,
                     Lists.newArrayList(pk.getDatasourceColumnName()), pk.getDatasourceColumnName(), entityKeyValue);
             PreconditionUtils.checkArgument(MapUtils.isNotEmpty(pkData), "实体" + param.getEntityPrimaryKey() + "不存在");
@@ -970,7 +996,8 @@ public class EntityServiceImpl implements EntityService {
         Object filterValue = null;
         if (param.getEntityPrimaryKey() != null) {
             filterColumn = entityKeyColumn;
-            filterValue = datalakeKey(schemaName, groupTable, entityKeyColumn, param.getEntityPrimaryKey());
+            filterValue = datalakeKey(schemaName, groupTable, entityKeyColumn,
+                    param.getEntityPrimaryKey(), pk.getPropertyType());
         }
         //属性过滤复用通用查询的过滤树；分组数据都在同一张表，过滤属性只认本分组的属性
         String whereClause = null;
@@ -1165,7 +1192,8 @@ public class EntityServiceImpl implements EntityService {
         var optionalPkProperty = ontologyProperties.stream().filter(p -> p.getIsPrimaryKey() == 1).findFirst();
         PreconditionUtils.checkArgument(optionalPkProperty.isPresent() && StringUtils.isNotEmpty(optionalPkProperty.get().getDatasourceId()), "主键不存在或未绑定数据源", HttpStatus.BAD_REQUEST);
         var pk = optionalPkProperty.get();
-        var entityPrimaryKeyValue = datalakeKey(pk.getDatasourceSchema(), pk.getDatasourceId(), pk.getDatasourceColumnName(), param.getEntityPrimaryKey());
+        var entityPrimaryKeyValue = datalakeKey(pk.getDatasourceSchema(), pk.getDatasourceId(), pk.getDatasourceColumnName(),
+                param.getEntityPrimaryKey(), pk.getPropertyType());
         //校验实体id是否存在
         var pkData = objectMapper.queryByPrimaryKey(pk.getDatasourceSchema(), pk.getDatasourceId(), Lists.newArrayList(pk.getDatasourceColumnName()), pk.getDatasourceColumnName(), entityPrimaryKeyValue);
         PreconditionUtils.checkArgument(MapUtils.isNotEmpty(pkData), "实体" + param.getEntityPrimaryKey() + "不存在");
@@ -1213,7 +1241,8 @@ public class EntityServiceImpl implements EntityService {
         var optionalPkProperty = ontologyProperties.stream().filter(p -> p.getIsPrimaryKey() == 1).findFirst();
         PreconditionUtils.checkArgument(optionalPkProperty.isPresent() && StringUtils.isNotEmpty(optionalPkProperty.get().getDatasourceId()), "主键不存在或未绑定数据源", HttpStatus.BAD_REQUEST);
         var pk = optionalPkProperty.get();
-        var entityPrimaryKeyValue = datalakeKey(pk.getDatasourceSchema(), pk.getDatasourceId(), pk.getDatasourceColumnName(), param.getEntityPrimaryKey());
+        var entityPrimaryKeyValue = datalakeKey(pk.getDatasourceSchema(), pk.getDatasourceId(), pk.getDatasourceColumnName(),
+                param.getEntityPrimaryKey(), pk.getPropertyType());
         //校验实体id是否存在
         var pkData = objectMapper.queryByPrimaryKey(pk.getDatasourceSchema(), pk.getDatasourceId(), Lists.newArrayList(pk.getDatasourceColumnName()), pk.getDatasourceColumnName(), entityPrimaryKeyValue);
         PreconditionUtils.checkArgument(MapUtils.isNotEmpty(pkData), "实体" + param.getEntityPrimaryKey() + "不存在");
@@ -1259,7 +1288,8 @@ public class EntityServiceImpl implements EntityService {
         var optionalPkProperty = ontologyProperties.stream().filter(p -> p.getIsPrimaryKey() == 1).findFirst();
         PreconditionUtils.checkArgument(optionalPkProperty.isPresent() && StringUtils.isNotEmpty(optionalPkProperty.get().getDatasourceId()), "主键不存在或未绑定数据源", HttpStatus.BAD_REQUEST);
         var pk = optionalPkProperty.get();
-        var entityPrimaryKeyValue = datalakeKey(pk.getDatasourceSchema(), pk.getDatasourceId(), pk.getDatasourceColumnName(), param.getEntityPrimaryKey());
+        var entityPrimaryKeyValue = datalakeKey(pk.getDatasourceSchema(), pk.getDatasourceId(), pk.getDatasourceColumnName(),
+                param.getEntityPrimaryKey(), pk.getPropertyType());
         //校验实体id是否存在
         var pkData = objectMapper.queryByPrimaryKey(pk.getDatasourceSchema(), pk.getDatasourceId(), Lists.newArrayList(pk.getDatasourceColumnName()), pk.getDatasourceColumnName(), entityPrimaryKeyValue);
         PreconditionUtils.checkArgument(MapUtils.isNotEmpty(pkData), "实体" + param.getEntityPrimaryKey() + "不存在");
@@ -1320,9 +1350,9 @@ public class EntityServiceImpl implements EntityService {
         PreconditionUtils.checkNotNull(link, "invalid link uniqIdentifier", HttpStatus.BAD_REQUEST);
         var relation = relationRepository.queryRelationByFromNodeAndToNode(
                 link.getOntologyUniqueIdentifierFrom(),
-                param.getEntityPrimaryKeyFrom(),
+                normalizePrimaryKey(link.getOntologyUniqueIdentifierFrom(), param.getEntityPrimaryKeyFrom()),
                 link.getOntologyUniqueIdentifierTo(),
-                param.getEntityPrimaryKeyTo(),
+                normalizePrimaryKey(link.getOntologyUniqueIdentifierTo(), param.getEntityPrimaryKeyTo()),
                 linkId);
 
         //更新实体关系（已存在）
@@ -1431,8 +1461,9 @@ public class EntityServiceImpl implements EntityService {
         PreconditionUtils.checkArgument(entityPrimaryKeyFrom != null && entityPrimaryKeyTo != null,
                 "关系端点实体主键不能为空", HttpStatus.BAD_REQUEST);
         var relation = relationRepository.queryRelationByFromNodeAndToNode(link.getOntologyUniqueIdentifierFrom(),
-                normalizePrimaryKey(entityPrimaryKeyFrom), link.getOntologyUniqueIdentifierTo(),
-                normalizePrimaryKey(entityPrimaryKeyTo), linkUniqIdentifier);
+                normalizePrimaryKey(link.getOntologyUniqueIdentifierFrom(), entityPrimaryKeyFrom),
+                link.getOntologyUniqueIdentifierTo(),
+                normalizePrimaryKey(link.getOntologyUniqueIdentifierTo(), entityPrimaryKeyTo), linkUniqIdentifier);
         if (relation == null) {
             return;
         }
@@ -3134,8 +3165,12 @@ public class EntityServiceImpl implements EntityService {
             if (CollectionUtils.isEmpty(entityPrimaryKeys)) {
                 entityList = entities.getRecords();
             } else {
-                var entityMap = entities.getRecords().stream().collect(Collectors.toMap(v -> v.getPrimaryKey(), v -> v));
-                entityList = entityPrimaryKeys.stream().map(k -> entityMap.get(k)).filter(v -> v != null).collect(Collectors.toList());
+                var entityMap = entities.getRecords().stream()
+                        .collect(Collectors.toMap(v -> pkKey(v.getPrimaryKey()), v -> v, (a, b) -> a));
+                entityList = entityPrimaryKeys.stream()
+                        .map(k -> entityMap.get(pkKey(k)))
+                        .filter(Objects::nonNull)
+                        .collect(Collectors.toList());
             }
             return EntityIdsQueryVO.builder()
                     .entityList(entityList)
@@ -3785,7 +3820,7 @@ public class EntityServiceImpl implements EntityService {
                             + "或用 outputEntities/outputParams 指定实例", HttpStatus.BAD_REQUEST);
             var entityPrimaryKey = selectedPrimaryKey == null ? null
                     : datalakeKey(primaryProp.getDatasourceSchema(), primaryProp.getDatasourceId(),
-                    primaryProp.getDatasourceColumnName(), selectedPrimaryKey);
+                    primaryProp.getDatasourceColumnName(), selectedPrimaryKey, primaryProp.getPropertyType());
             var writeTarget = new WriteTarget(objectId, entityPrimaryKey);
             var rowKey = toMainTable ? null
                     : outputRowKeyFor(actionContext, out, objectId, prop.getStorageGroup());
@@ -4484,7 +4519,9 @@ public class EntityServiceImpl implements EntityService {
         }
 
         EntityRelation relation = relationRepository.queryRelationByFromNodeAndToNode(link.getOntologyUniqueIdentifierFrom(),
-                primaryKeyFrom, link.getOntologyUniqueIdentifierTo(), primaryKeyTo, linkGroupId);
+                normalizePrimaryKey(link.getOntologyUniqueIdentifierFrom(), primaryKeyFrom),
+                link.getOntologyUniqueIdentifierTo(),
+                normalizePrimaryKey(link.getOntologyUniqueIdentifierTo(), primaryKeyTo), linkGroupId);
 
         if (relation == null) {
             var fromNode = findOrCreateEntityNode(link.getOntologyUniqueIdentifierFrom(), primaryKeyFrom);
@@ -4562,13 +4599,16 @@ public class EntityServiceImpl implements EntityService {
 
     @Override
     public void deleteEntityNodeAndRelations(String ontologyUniqueIdentifier, Object entityPrimaryKey) {
-        var relations = relationRepository.queryAllRelationsByEntities(ontologyUniqueIdentifier, Lists.newArrayList(entityPrimaryKey));
+        // 节点是按归一化后的主键写入的，删除也必须同口径，否则 AQL 的 == 判不等，节点删不掉、边留孤儿
+        var normalizedPk = normalizePrimaryKey(ontologyUniqueIdentifier, entityPrimaryKey);
+        var relations = relationRepository.queryAllRelationsByEntities(ontologyUniqueIdentifier,
+                Lists.newArrayList(normalizedPk));
         if (CollectionUtils.isNotEmpty(relations)) {
             // deleteByIds 过滤的是 _id，取 getId()（映射 _key）会一条都删不掉
             relationRepository.deleteByIds(relations.stream().map(EntityRelation::getArangoId).collect(Collectors.toList()));
         }
 
-        var node = nodeRepository.findByOntologyUniqIdentifierAndPrimaryKey(ontologyUniqueIdentifier, entityPrimaryKey);
+        var node = nodeRepository.findByOntologyUniqIdentifierAndPrimaryKey(ontologyUniqueIdentifier, normalizedPk);
         if (node != null) {
             nodeRepository.delete(node);
         }
@@ -4584,7 +4624,7 @@ public class EntityServiceImpl implements EntityService {
         if (primaryKeyValue == null) {
             return null;
         }
-        var normalizedPk = normalizePrimaryKey(primaryKeyValue);
+        var normalizedPk = normalizePrimaryKey(ontologyUniqueIdentifier, primaryKeyValue);
         var exist = nodeRepository.findByOntologyUniqIdentifierAndPrimaryKey(ontologyUniqueIdentifier, normalizedPk);
         if (exist != null) {
             return exist;
@@ -4634,7 +4674,7 @@ public class EntityServiceImpl implements EntityService {
         if (primaryKeyValue == null) {
             return false;
         }
-        var normalizedPk = normalizePrimaryKey(primaryKeyValue);
+        var normalizedPk = normalizePrimaryKey(ontologyUniqueIdentifier, primaryKeyValue);
         var exist = nodeRepository.findByOntologyUniqIdentifierAndPrimaryKey(ontologyUniqueIdentifier, normalizedPk);
         if (exist != null) {
             if (!StringUtils.equals(exist.getDisplayName(), displayName)) {
@@ -4658,11 +4698,12 @@ public class EntityServiceImpl implements EntityService {
                 .filter(v -> v.getPrimaryKey() != null)
                 .collect(Collectors.toMap(v -> pkKey(v.getPrimaryKey()), v -> v, (a, b) -> a));
         var staged = Lists.<EntityNode>newArrayList();
+        var pkDataType = primaryKeyDataType(ontologyUniqueIdentifier);
         for (var entry : pkToDisplayName.entrySet()) {
             if (entry.getKey() == null) {
                 continue;
             }
-            var normalizedPk = normalizePrimaryKey(entry.getKey());
+            var normalizedPk = normalizePrimaryKey(pkDataType, entry.getKey());
             var existNodeKey = pkKey(normalizedPk);
             var exist = existNodes.get(existNodeKey);
             if (exist != null) {
@@ -4685,9 +4726,10 @@ public class EntityServiceImpl implements EntityService {
 
     @Override
     public int deleteEntityNodeOrphans(String ontologyUniqueIdentifier, Collection<Object> keepPrimaryKeyValues) {
+        var pkDataType = primaryKeyDataType(ontologyUniqueIdentifier);
         var keepPkKeys = keepPrimaryKeyValues == null ? Sets.<String>newHashSet()
                 : keepPrimaryKeyValues.stream().filter(Objects::nonNull)
-                        .map(pk -> pkKey(normalizePrimaryKey(pk))).collect(Collectors.toSet());
+                        .map(pk -> pkKey(normalizePrimaryKey(pkDataType, pk))).collect(Collectors.toSet());
         var orphans = getByByOntologyUniqIdentifier(ontologyUniqueIdentifier).stream()
                 .filter(node -> node.getPrimaryKey() != null && !keepPkKeys.contains(pkKey(node.getPrimaryKey())))
                 .collect(Collectors.toList());
@@ -4711,21 +4753,52 @@ public class EntityServiceImpl implements EntityService {
     }
 
     /**
-     * 图库主键归一化：数据湖 bigint 经 JDBC 是 Long、经 Debezium JSON 可能是 Integer，
-     * 与 {@link #syncNodes} 的转换口径保持一致，否则同一实例会被建出重复节点。
+     * 主键值的类型口径：先按对象定义的主键类型判定，再归一化。
      */
-    private Object normalizePrimaryKey(Object primaryKeyValue) {
+    private Object normalizePrimaryKey(String ontologyUniqueIdentifier, Object primaryKeyValue) {
+        return normalizePrimaryKey(primaryKeyDataType(ontologyUniqueIdentifier), primaryKeyValue);
+    }
+
+    /**
+     * 对象主键属性的数据类型：主键名称与类型放开后，主键值该传数字还是字符串只能由它决定。
+     * 对象没有主键属性时返回 null（由调用方按值的形态兜底）。
+     */
+    private OntologyDataTypeEnum primaryKeyDataType(String ontologyUniqueIdentifier) {
+        return propertyMapper.selectList(new LambdaQueryWrapper<OntologyProperty>()
+                        .eq(OntologyProperty::getOntologyUniqueIdentifier, ontologyUniqueIdentifier)
+                        .eq(OntologyProperty::getIsPrimaryKey, 1))
+                .stream().findFirst().map(OntologyProperty::getPropertyType).orElse(null);
+    }
+
+    /**
+     * 图库主键归一化：图库存的是 JSON 数字/字符串，AQL 的 {@code ==} 不分类型强转，
+     * 同一个实例只要有一次按 {@code 10001L} 写入、一次按 {@code "10001"} 查询就会变成两个节点，
+     * 所以读写两侧定位节点都必须先过这里。
+     * <p>整型主键统一成 Long：数据湖 bigint 经 JDBC 是 Long、经 Debezium JSON 可能是 Integer，
+     * 前端文本框还常把数字主键当字符串传，纯数字字符串也折成 Long（转换要求无损，
+     * {@code "007"} 折成 7 会和主键 {@code "7"} 撞成同一节点，折不了就原样存）。</p>
+     * <p>字符串主键必须传字符串：一是湖侧 {@code varchar = integer} 直接报错，二是数字还原不出前导零。
+     * 这里既不折 Long 也不放行数字，否则节点存成 number、回显成 number，前端拿它回查湖就挂。</p>
+     */
+    private Object normalizePrimaryKey(OntologyDataTypeEnum pkDataType, Object primaryKeyValue) {
         if (primaryKeyValue == null) {
             return null;
         }
+        if (pkDataType == OntologyDataTypeEnum.String) {
+            PreconditionUtils.checkArgument(primaryKeyValue instanceof CharSequence,
+                    "对象主键是字符串类型，实例主键必须传字符串（如 \"10001\"），当前传的是" + primaryKeyValue,
+                    HttpStatus.BAD_REQUEST);
+            return primaryKeyValue.toString();
+        }
         if (primaryKeyValue instanceof String str) {
             try {
-                return Long.parseLong(str);
+                var asLong = Long.parseLong(str);
+                return Long.toString(asLong).equals(str) ? asLong : str;
             } catch (NumberFormatException e) {
                 return str;
             }
         }
-        if (primaryKeyValue instanceof Integer) {
+        if (primaryKeyValue instanceof Integer || primaryKeyValue instanceof Short) {
             return Long.parseLong(primaryKeyValue.toString());
         }
         return primaryKeyValue;

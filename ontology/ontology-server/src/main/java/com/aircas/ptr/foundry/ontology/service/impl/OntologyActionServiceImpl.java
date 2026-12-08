@@ -3477,23 +3477,25 @@ public class OntologyActionServiceImpl extends ServiceImpl<OntologyActionMapper,
                 "对象主键未绑定数据源列：" + ontologyUniqueIdentifier, HttpStatus.BAD_REQUEST);
         var hasDeletedField = tableMetadataMapper.isColumnExist(primaryProperty.getDatasourceSchema(),
                 primaryProperty.getDatasourceId(), "is_deleted");
+        // 字符串主键的默认排序可能把两个不同的值判成相等，游标比较会连着漏掉，分页必须按二进制序走
+        var binaryCollation = primaryProperty.getPropertyType() == OntologyDataTypeEnum.String;
         return new TreeBatchInstanceSource(primaryProperty.getDatasourceSchema(), primaryProperty.getDatasourceId(),
-                primaryProperty.getDatasourceColumnName(), hasDeletedField);
+                primaryProperty.getDatasourceColumnName(), hasDeletedField, binaryCollation);
     }
 
     /** 按主键升序取一页实例主键；lastKey 为上一页最后一个主键，空表示第一页 */
     private List<Object> pageTreeInstancePrimaryKeys(TreeBatchInstanceSource source, Object lastKey, int pageSize) {
         var records = entityMapper.queryPrimaryKeyValuePage(source.schemaName(), source.tableName(),
-                source.primaryKeyColumnName(), lastKey, pageSize, source.hasDeletedField());
+                source.primaryKeyColumnName(), lastKey, pageSize, source.hasDeletedField(), source.binaryCollation());
         if (records == null) {
             return List.of();
         }
         return records.stream().filter(Objects::nonNull).collect(Collectors.toList());
     }
 
-    /** 批量执行的数据源定位：副本表、主键列、是否存在逻辑删除列 */
+    /** 批量执行的数据源定位：副本表、主键列、是否存在逻辑删除列、主键是否字符串族（字符串主键分页要用二进制序） */
     private record TreeBatchInstanceSource(String schemaName, String tableName, String primaryKeyColumnName,
-                                           boolean hasDeletedField) {
+                                           boolean hasDeletedField, boolean binaryCollation) {
     }
 
     /**
