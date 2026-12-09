@@ -1,5 +1,8 @@
 package com.aircas.ptr.foundry.ontology.mcp;
 
+import com.aircas.ptr.foundry.ontology.config.SpaceBindingProperties;
+import com.aircas.ptr.foundry.ontology.repository.mainMapper.UserMapper;
+import com.aircas.ptr.foundry.ontology.utils.JwtUtil;
 import org.springframework.ai.tool.ToolCallbackProvider;
 import org.springframework.ai.tool.method.MethodToolCallbackProvider;
 import org.springframework.beans.factory.annotation.Value;
@@ -40,11 +43,15 @@ public class McpServerConfig {
 
     @Bean
     public FilterRegistrationBean<McpServiceTokenFilter> mcpServiceTokenFilterRegistration(
-            @Value("${mcp.service-token:}") String serviceToken) {
+            @Value("${mcp.service-token:}") String serviceToken,
+            JwtUtil jwtUtil,
+            UserMapper userMapper,
+            SpaceBindingProperties spaceBindingProperties) {
         FilterRegistrationBean<McpServiceTokenFilter> registration =
-                new FilterRegistrationBean<>(new McpServiceTokenFilter(serviceToken));
+                new FilterRegistrationBean<>(new McpServiceTokenFilter(
+                        serviceToken, jwtUtil, userMapper, spaceBindingProperties));
         // HTTP+SSE 传输建连端点是 /sse；Streamable HTTP 传输单端点是 /mcp。两者都拦，随 protocol 配置切换都生效。
-        registration.addUrlPatterns("/sse", "/mcp");
+        registration.addUrlPatterns("/sse", "/mcp/message", "/mcp");
         registration.setName("mcpServiceTokenFilter");
         registration.setOrder(1);
         return registration;

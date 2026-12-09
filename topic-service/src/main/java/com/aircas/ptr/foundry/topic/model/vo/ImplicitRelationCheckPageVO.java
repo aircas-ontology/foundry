@@ -1,5 +1,6 @@
 package com.aircas.ptr.foundry.topic.model.vo;
 
+import com.fasterxml.jackson.annotation.JsonRawValue;
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -38,6 +39,10 @@ public class ImplicitRelationCheckPageVO {
 
     @Schema(description = "结束实体名称")
     private String displayNameTo;
+
+    @Schema(description = "对象实例集合")
+    @JsonRawValue
+    private String instanceList;
 
     @Schema(description = "关联类型")
     private String relationType;

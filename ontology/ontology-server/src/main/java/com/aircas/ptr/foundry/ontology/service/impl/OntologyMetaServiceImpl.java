@@ -1,5 +1,6 @@
 package com.aircas.ptr.foundry.ontology.service.impl;
 
+import com.aircas.ptr.foundry.ontology.context.UserContextHolder;
 import com.aircas.ptr.foundry.common.base.ResultCode;
 import com.aircas.ptr.foundry.common.constant.FunctionParamTypeEnum;
 import com.aircas.ptr.foundry.common.constant.OntologyDataTypeEnum;
@@ -870,10 +871,13 @@ public class OntologyMetaServiceImpl extends ServiceImpl<OntologyMetaMapper, Ont
 
     @Override
     public List<OntologyMetaInfoVO> searchByKeyword(String keyword, Integer spaceId) {
+        var userContext = UserContextHolder.get();
+        var bindSpaceId = userContext == null ? null : userContext.getSpaceId();
+        var effectiveSpaceId = bindSpaceId == null ? spaceId : bindSpaceId;
         var searchKeyword = StringUtils.isEmpty(keyword) ? "" : keyword;
         var queryWrapper = new LambdaQueryWrapper<OntologyMeta>()
                 .eq(OntologyMeta::getStatus, Status.ENABLE.getValue())
-                .eq(spaceId != null, OntologyMeta::getOntologySpaceId, spaceId)
+                .eq(effectiveSpaceId != null, OntologyMeta::getOntologySpaceId, effectiveSpaceId)
                 .and(wrapper -> wrapper
                         .or().like(OntologyMeta::getDescription, searchKeyword)
                         .or().like(OntologyMeta::getApiName, searchKeyword)
@@ -937,9 +941,12 @@ public class OntologyMetaServiceImpl extends ServiceImpl<OntologyMetaMapper, Ont
         if (StringUtils.isEmpty(spaceName) || StringUtils.isEmpty(objectName)) {
             return Lists.newArrayList();
         }
+        var userContext = UserContextHolder.get();
+        var bindSpaceId = userContext == null ? null : userContext.getSpaceId();
         var spaces = spaceService.list(new LambdaQueryWrapper<OntologySpace>()
-                .eq(OntologySpace::getApiName, spaceName)
-                .or().eq(OntologySpace::getDisplayName, spaceName));
+                .eq(bindSpaceId != null, OntologySpace::getId, bindSpaceId)
+                .and(w -> w.eq(OntologySpace::getApiName, spaceName)
+                        .or().eq(OntologySpace::getDisplayName, spaceName)));
         if (CollectionUtils.isEmpty(spaces)) {
             return Lists.newArrayList();
         }

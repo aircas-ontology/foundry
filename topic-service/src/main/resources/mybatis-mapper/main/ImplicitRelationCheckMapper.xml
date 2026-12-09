@@ -11,6 +11,7 @@
                c.ontology_to,
                c.entity_primary_key_to,
                c.display_name_to,
+               c.instance_list,
                r.relation_type,
                r.update_time
         FROM topic.implicit_relation_check c

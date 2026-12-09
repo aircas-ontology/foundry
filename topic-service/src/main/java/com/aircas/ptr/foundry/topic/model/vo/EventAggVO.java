@@ -1,10 +1,13 @@
 package com.aircas.ptr.foundry.topic.model.vo;
 
+import com.aircas.ptr.foundry.common.constant.DateFormat;
+import com.fasterxml.jackson.annotation.JsonFormat;
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Builder;
 import lombok.Data;
 
 import java.util.Date;
+import java.util.List;
 
 @Data
 @Builder
@@ -20,7 +23,8 @@ public class EventAggVO {
     @Schema(description = "事件标题")
     private String eventTitle;
 
-    @Schema(description = "事件发生时间")
+    @Schema(description = "事件发生时间", example = "2026-11-24 22:02:00")
+    @JsonFormat(pattern = DateFormat.DATE_FORMAT_DEFAULT, timezone = "GMT+8")
     private Date eventTime;
 
     @Schema(description = "事件状态")
@@ -58,4 +62,7 @@ public class EventAggVO {
 
     @Schema(description = "对象展示名称，对应 ontology_meta.display_name")
     private String ontologyDisplayName;
+
+    @Schema(description = "关联目标")
+    private List<RelatedTargetVO> relatedTargets;
 }

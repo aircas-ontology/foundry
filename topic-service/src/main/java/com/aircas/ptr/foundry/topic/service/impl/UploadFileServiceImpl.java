@@ -2,15 +2,18 @@ package com.aircas.ptr.foundry.topic.service.impl;
 
 import com.aircas.ptr.foundry.common.util.PreconditionUtils;
 import com.aircas.ptr.foundry.topic.model.enums.DeletedFlagEnum;
-import com.aircas.ptr.foundry.topic.model.param.UploadFileCreateParam;
-import com.aircas.ptr.foundry.topic.model.param.UploadFilePageQueryParam;
-import com.aircas.ptr.foundry.topic.model.param.UploadFileQueryParam;
+import com.aircas.ptr.foundry.topic.model.enums.ExtractProgressEnum;
+import com.aircas.ptr.foundry.topic.model.param.*;
+import com.aircas.ptr.foundry.topic.model.po.EntityPropertyRecord;
 import com.aircas.ptr.foundry.topic.model.po.UploadFile;
+import com.aircas.ptr.foundry.topic.model.vo.EntityPropertyRecordVO;
 import com.aircas.ptr.foundry.topic.model.vo.UploadFileDetailVO;
 import com.aircas.ptr.foundry.topic.model.vo.UploadFilePageVO;
 import com.aircas.ptr.foundry.topic.model.vo.UploadFileVO;
+import com.aircas.ptr.foundry.topic.repository.EntityPropertyRecordMapper;
 import com.aircas.ptr.foundry.topic.repository.UploadFileMapper;
 import com.aircas.ptr.foundry.topic.service.UploadFileService;
+import com.aircas.ptr.foundry.topic.service.support.TextExtractService;
 import com.aircas.ptr.foundry.topic.service.support.UploadFileContentReader;
 import com.aircas.ptr.foundry.topic.service.support.UploadFileStorage;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
@@ -29,7 +32,6 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
-import java.util.UUID;
 
 @Service
 public class UploadFileServiceImpl extends ServiceImpl<UploadFileMapper, UploadFile> implements UploadFileService {
@@ -42,17 +44,24 @@ public class UploadFileServiceImpl extends ServiceImpl<UploadFileMapper, UploadF
     @Resource
     private UploadFileContentReader uploadFileContentReader;
 
+    @Resource
+    private TextExtractService textExtractService;
+
+    @Resource
+    private EntityPropertyRecordMapper entityPropertyRecordMapper;
+
     @Transactional
     @Override
     public Long create(MultipartFile file, UploadFileCreateParam param) {
         PreconditionUtils.checkArgument(file != null && !file.isEmpty(), "上传文件不能为空", HttpStatus.BAD_REQUEST);
+        String entityPrimaryKey = param.getEntityPrimaryKey().trim();
+        String ontologyUniqueIdentifier = param.getOntologyUniqueIdentifier().trim();
         String fileName = originalFileName(file);
         PreconditionUtils.checkArgument(fileName.length() <= 256, "文件名称最长256个字符", HttpStatus.BAD_REQUEST);
         String fileType = fileType(fileName);
-        String storedName = UUID.randomUUID().toString().replace("-", "") + "_" + fileName;
         Path saved = null;
         try {
-            saved = uploadFileStorage.save(file, storedName);
+            saved = uploadFileStorage.save(file, fileName);
             String context = uploadFileContentReader.read(fileType, saved);
             UploadFile record = UploadFile.builder()
                     .fileName(fileName)
@@ -60,6 +69,9 @@ public class UploadFileServiceImpl extends ServiceImpl<UploadFileMapper, UploadF
                     .ontologySpace(StringUtils.trimToNull(param.getOntologySpace()))
                     .ontologySpaceName(StringUtils.trimToNull(param.getOntologySpaceName()))
                     .uploadPath(saved.toString())
+                    .fileUrl(uploadFileStorage.publicUrl(saved.getFileName().toString()))
+                    .entityPrimaryKey(entityPrimaryKey)
+                    .ontologyUniqueIdentifier(ontologyUniqueIdentifier)
                     .extractProgress(param.getExtractProgress() == null ? 0 : param.getExtractProgress())
                     .uploader(StringUtils.isBlank(param.getUploader()) ? "admin" : param.getUploader().trim())
                     .extractTime(param.getExtractTime())
@@ -90,6 +102,25 @@ public class UploadFileServiceImpl extends ServiceImpl<UploadFileMapper, UploadF
         PreconditionUtils.checkArgument(FILE_TYPES.contains(type),
                 "文件类型只支持txt、doc、docx、pdf、xlsx、png、jpg", HttpStatus.BAD_REQUEST);
         return type;
+    }
+
+    @Override
+    public void extract(UploadFileExtractParam param) {
+        UploadFile file = requireFile(param.getFileId());
+        PreconditionUtils.checkArgument(StringUtils.isNotBlank(file.getContext()), "文件内容为空", HttpStatus.BAD_REQUEST);
+        String entityPrimaryKey = StringUtils.trimToEmpty(file.getEntityPrimaryKey());
+        String ontologyUniqueIdentifier = StringUtils.trimToEmpty(file.getOntologyUniqueIdentifier());
+        PreconditionUtils.checkArgument(!entityPrimaryKey.isEmpty(), "实例主键不能为空", HttpStatus.BAD_REQUEST);
+        PreconditionUtils.checkArgument(!ontologyUniqueIdentifier.isEmpty(), "对象编号不能为空", HttpStatus.BAD_REQUEST);
+        update(new LambdaUpdateWrapper<UploadFile>()
+                .eq(UploadFile::getId, file.getId())
+                .eq(UploadFile::getDeleted, DeletedFlagEnum.NOT_DELETED.getCode())
+                .set(UploadFile::getExtractProgress, ExtractProgressEnum.EXTRACTING.getCode()));
+        textExtractService.extract(file.getId(), file.getContext(), entityPrimaryKeyValue(entityPrimaryKey), ontologyUniqueIdentifier);
+    }
+
+    private Object entityPrimaryKeyValue(String entityPrimaryKey) {
+        return entityPrimaryKey.matches("\\d+") ? Long.valueOf(entityPrimaryKey) : entityPrimaryKey;
     }
 
     @Override
@@ -158,6 +189,9 @@ public class UploadFileServiceImpl extends ServiceImpl<UploadFileMapper, UploadF
                 .ontologySpace(file.getOntologySpace())
                 .ontologySpaceName(file.getOntologySpaceName())
                 .uploadPath(file.getUploadPath())
+                .fileUrl(file.getFileUrl())
+                .entityPrimaryKey(file.getEntityPrimaryKey())
+                .ontologyUniqueIdentifier(file.getOntologyUniqueIdentifier())
                 .extractProgress(file.getExtractProgress())
                 .uploader(file.getUploader())
                 .extractTime(file.getExtractTime())
@@ -170,6 +204,10 @@ public class UploadFileServiceImpl extends ServiceImpl<UploadFileMapper, UploadF
                 .id(file.getId())
                 .fileName(file.getFileName())
                 .fileType(file.getFileType())
+                .fileUrl(file.getFileUrl())
+                .entityPrimaryKey(file.getEntityPrimaryKey())
+                .ontologyUniqueIdentifier(file.getOntologyUniqueIdentifier())
+                .extractProgress(file.getExtractProgress())
                 .uploader(file.getUploader())
                 .createTime(file.getCreateTime())
                 .extractTime(file.getExtractTime())
@@ -180,7 +218,34 @@ public class UploadFileServiceImpl extends ServiceImpl<UploadFileMapper, UploadF
         return UploadFileDetailVO.builder()
                 .id(file.getId())
                 .fileName(file.getFileName())
+                .fileUrl(file.getFileUrl())
+                .entityPrimaryKey(file.getEntityPrimaryKey())
+                .ontologyUniqueIdentifier(file.getOntologyUniqueIdentifier())
                 .deleted(file.getDeleted())
+                .instancePropertyList(listInstanceProperties(file.getId()))
                 .build();
+    }
+
+    private List<EntityPropertyRecordVO> listInstanceProperties(Long fileId) {
+        return entityPropertyRecordMapper.selectList(new LambdaQueryWrapper<EntityPropertyRecord>()
+                        .eq(EntityPropertyRecord::getFileId, fileId)
+                        .orderByAsc(EntityPropertyRecord::getId))
+                .stream()
+                .map(record -> EntityPropertyRecordVO.builder()
+                        .id(record.getId())
+                        .fileId(record.getFileId())
+                        .entityPrimaryKey(record.getEntityPrimaryKey())
+                        .ontologyUniqueIdentifier(record.getOntologyUniqueIdentifier())
+                        .dataPrimaryKey(record.getDataPrimaryKey())
+                        .storageGroup(record.getStorageGroup())
+                        .propertyApiName(record.getPropertyApiName())
+                        .propertyDisplayName(record.getPropertyDisplayName())
+                        .propertyUniqIdentifier(record.getPropertyUniqIdentifier())
+                        .propertyValue(record.getPropertyValue())
+                        .categoryId(record.getCategoryId())
+                        .metadata(record.getMetadata())
+                        .modified(record.getModified())
+                        .build())
+                .toList();
     }
 }

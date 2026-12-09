@@ -3,6 +3,7 @@ package com.aircas.ptr.foundry.topic;
 import com.alibaba.druid.spring.boot4.autoconfigure.DruidDataSourceAutoConfigure;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
+import org.springframework.scheduling.annotation.EnableAsync;
 import org.springframework.boot.data.elasticsearch.autoconfigure.DataElasticsearchRepositoriesAutoConfiguration;
 import org.springframework.boot.elasticsearch.autoconfigure.ElasticsearchClientAutoConfiguration;
 import org.springframework.boot.elasticsearch.autoconfigure.ElasticsearchRestClientAutoConfiguration;
@@ -16,6 +17,7 @@ import org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration;
  * 本服务不使用，一并排除。扫描 {@code com.aircas.ptr.foundry} 以复用 common 的
  * 统一响应、全局异常、CORS 与请求日志。</p>
  */
+@EnableAsync
 @SpringBootApplication(scanBasePackages = "com.aircas.ptr.foundry", exclude = {
         DataSourceAutoConfiguration.class,
         DruidDataSourceAutoConfigure.class,

@@ -4,6 +4,8 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Builder;
 import lombok.Data;
 
+import java.util.List;
+
 @Data
 @Builder
 @Schema(description = "隐含关系校验")
@@ -35,6 +37,9 @@ public class ImplicitRelationCheckVO {
 
     @Schema(description = "关系链路，每一层为开始实体名称和结束实体名称拼接，多层逗号分割")
     private String relationChain;
+
+    @Schema(description = "对象实例集合")
+    private List<RelationInstanceVO> instanceList;
 
     @Schema(description = "状态：0待校验，1已保存，2已忽略")
     private Integer status;

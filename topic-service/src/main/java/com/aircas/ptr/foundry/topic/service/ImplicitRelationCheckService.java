@@ -18,6 +18,8 @@ public interface ImplicitRelationCheckService extends IService<ImplicitRelationC
 
     ImplicitRelationPathVO getPaths(Long checkId);
 
+    long countSavedByOntologies(List<String> ontologyUniqueIdentifiers);
+
     void delete(Long id);
 
     void deleteByRelation(Long implicitRelationId);

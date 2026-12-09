@@ -1,9 +1,7 @@
 package com.aircas.ptr.foundry.topic.controller;
 
 import com.aircas.ptr.foundry.common.base.RestResult;
-import com.aircas.ptr.foundry.topic.model.param.UploadFileCreateParam;
-import com.aircas.ptr.foundry.topic.model.param.UploadFilePageQueryParam;
-import com.aircas.ptr.foundry.topic.model.param.UploadFileQueryParam;
+import com.aircas.ptr.foundry.topic.model.param.*;
 import com.aircas.ptr.foundry.topic.model.vo.UploadFileDetailVO;
 import com.aircas.ptr.foundry.topic.model.vo.UploadFilePageVO;
 import com.aircas.ptr.foundry.topic.model.vo.UploadFileVO;
@@ -20,6 +18,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -41,6 +40,13 @@ public class UploadFileController {
     public RestResult<Long> create(@RequestParam("file") MultipartFile file,
                                    @Valid @ModelAttribute UploadFileCreateParam param) {
         return RestResult.ofData(uploadFileService.create(file, param));
+    }
+
+    @PostMapping(value = "/extract", consumes = MediaType.APPLICATION_JSON_VALUE)
+    @Operation(summary = "抽取上传文件")
+    public RestResult<Void> extract(@RequestBody @Valid UploadFileExtractParam param) {
+        uploadFileService.extract(param);
+        return RestResult.success();
     }
 
     @GetMapping

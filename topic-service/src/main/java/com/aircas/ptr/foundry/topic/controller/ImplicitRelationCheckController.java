@@ -10,6 +10,7 @@ import com.baomidou.mybatisplus.core.metadata.IPage;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
 import lombok.RequiredArgsConstructor;
 import org.springframework.validation.annotation.Validated;
@@ -50,6 +51,13 @@ public class ImplicitRelationCheckController {
     public RestResult<ImplicitRelationPathVO> paths(
             @RequestParam @NotNull(message = "隐含关系校验编号不能为空") Long checkId) {
         return RestResult.ofData(implicitRelationCheckService.getPaths(checkId));
+    }
+
+    @GetMapping("/saved-count")
+    @Operation(summary = "按多个对象标识查询已保存的关联关系个数")
+    public RestResult<Long> savedCount(
+            @RequestParam @NotEmpty(message = "对象标识不能为空") List<String> ontologyUniqueIdentifiers) {
+        return RestResult.ofData(implicitRelationCheckService.countSavedByOntologies(ontologyUniqueIdentifiers));
     }
 
     @DeleteMapping

@@ -89,7 +89,7 @@ public class EventAgg {
     private String eventContent;
 
     /**
-     * 事件阶段编号，对应事件阶段 id
+     * 第三方阶段编号，对应 event_stage.stage_id
      */
     private Long stageId;
 
@@ -107,4 +107,9 @@ public class EventAgg {
      * 对象展示名称，对应 ontology_meta.display_name
      */
     private String ontologyDisplayName;
+
+    /**
+     * 关联目标，JSON 数组
+     */
+    private String relatedTargets;
 }

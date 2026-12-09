@@ -85,6 +85,7 @@ ALTER TABLE topic.task_topic ADD COLUMN IF NOT EXISTS deleted smallint DEFAULT 0
 CREATE TABLE IF NOT EXISTS topic.event_stage
 (
     id          bigserial    PRIMARY KEY,
+    stage_id    bigint,
     task_code   bigint       NOT NULL,
     stage_name  varchar(128) NOT NULL,
     start_time  timestamp(6) NOT NULL,
@@ -97,6 +98,7 @@ CREATE TABLE IF NOT EXISTS topic.event_stage
 );
 
 COMMENT ON TABLE topic.event_stage IS '事件阶段';
+COMMENT ON COLUMN topic.event_stage.stage_id IS '第三方阶段编号，对应 event_agg.stage_id';
 COMMENT ON COLUMN topic.event_stage.task_code IS '任务编号，对应任务主题 id';
 COMMENT ON COLUMN topic.event_stage.stage_name IS '事件阶段名称';
 COMMENT ON COLUMN topic.event_stage.start_time IS '事件阶段开始时间';
@@ -108,9 +110,64 @@ COMMENT ON COLUMN topic.event_stage.create_time IS '创建时间';
 
 CREATE INDEX IF NOT EXISTS idx_event_stage_task_code ON topic.event_stage (task_code);
 
+ALTER TABLE topic.event_stage ADD COLUMN IF NOT EXISTS stage_id bigint;
+COMMENT ON COLUMN topic.event_stage.stage_id IS '第三方阶段编号，对应 event_agg.stage_id';
+CREATE INDEX IF NOT EXISTS idx_event_stage_stage_id ON topic.event_stage (stage_id);
 ALTER TABLE topic.event_stage ADD COLUMN IF NOT EXISTS event_codes varchar(1024);
 ALTER TABLE topic.event_stage ADD COLUMN IF NOT EXISTS deleted smallint DEFAULT 0 NOT NULL;
 COMMENT ON COLUMN topic.event_stage.deleted IS '是否删除：0未删除，1已删除';
+
+CREATE TABLE IF NOT EXISTS topic.event_agg
+(
+    id                           bigserial PRIMARY KEY,
+    event_no                     varchar(128),
+    event_title                  varchar(256),
+    event_time                   timestamp(6),
+    status                       varchar(64),
+    process                      varchar(256),
+    task_name                    varchar(128),
+    location                     varchar(256),
+    event_lon                    double precision,
+    event_lat                    double precision,
+    source_type                  varchar(64),
+    source_platform              varchar(64),
+    confidence                   varchar(32),
+    event_content                text,
+    stage_id                     bigint       NOT NULL,
+    ontology_unique_identifier   varchar(255),
+    instance_id                  varchar(128),
+    ontology_display_name        varchar(256),
+    related_targets              text
+);
+
+COMMENT ON TABLE topic.event_agg IS '聚合事件';
+COMMENT ON COLUMN topic.event_agg.id IS '聚合事件编号，自增';
+COMMENT ON COLUMN topic.event_agg.event_no IS '事件编号';
+COMMENT ON COLUMN topic.event_agg.event_title IS '事件标题';
+COMMENT ON COLUMN topic.event_agg.event_time IS '事件发生时间';
+COMMENT ON COLUMN topic.event_agg.status IS '事件状态';
+COMMENT ON COLUMN topic.event_agg.process IS '进程描述';
+COMMENT ON COLUMN topic.event_agg.task_name IS '事件所属任务名称';
+COMMENT ON COLUMN topic.event_agg.location IS '事件位置';
+COMMENT ON COLUMN topic.event_agg.event_lon IS '事件经度';
+COMMENT ON COLUMN topic.event_agg.event_lat IS '事件纬度';
+COMMENT ON COLUMN topic.event_agg.source_type IS '情报来源类型';
+COMMENT ON COLUMN topic.event_agg.source_platform IS '情报来源平台';
+COMMENT ON COLUMN topic.event_agg.confidence IS '置信度';
+COMMENT ON COLUMN topic.event_agg.event_content IS '事件内容';
+COMMENT ON COLUMN topic.event_agg.stage_id IS '第三方阶段编号，对应 event_stage.stage_id';
+COMMENT ON COLUMN topic.event_agg.ontology_unique_identifier IS '关联对象 id，对应 ontology_meta.unique_identifier';
+COMMENT ON COLUMN topic.event_agg.instance_id IS '对象实例 id，实例主键值，数字主键按字符串存';
+COMMENT ON COLUMN topic.event_agg.ontology_display_name IS '对象展示名称，对应 ontology_meta.display_name';
+COMMENT ON COLUMN topic.event_agg.related_targets IS '关联目标，JSON数组，如[{"ontologyUniqueIdentifier":"e1854c49d05e42b19fbcf99ce590ffe0","entityPrimaryKey":4,"ontologyName":"GH6-2205"}]';
+
+CREATE INDEX IF NOT EXISTS idx_event_agg_stage_id ON topic.event_agg (stage_id);
+
+ALTER TABLE topic.event_agg ADD COLUMN IF NOT EXISTS ontology_unique_identifier varchar(255);
+ALTER TABLE topic.event_agg ADD COLUMN IF NOT EXISTS instance_id varchar(128);
+ALTER TABLE topic.event_agg ADD COLUMN IF NOT EXISTS ontology_display_name varchar(256);
+ALTER TABLE topic.event_agg ADD COLUMN IF NOT EXISTS related_targets text;
+COMMENT ON COLUMN topic.event_agg.related_targets IS '关联目标，JSON数组，如[{"ontologyUniqueIdentifier":"e1854c49d05e42b19fbcf99ce590ffe0","entityPrimaryKey":4,"ontologyName":"GH6-2205"}]';
 
 
 
@@ -244,6 +301,9 @@ CREATE TABLE IF NOT EXISTS topic.upload_file
     ontology_space       varchar(1024),
     ontology_space_name  varchar(1024),
     upload_path          varchar(1024),
+    file_url             varchar(1024),
+    entity_primary_key   varchar(128) NOT NULL,
+    ontology_unique_identifier varchar(255) NOT NULL,
     extract_progress     integer      DEFAULT 0 NOT NULL,
     uploader             varchar(64),
     extract_time         timestamp(6),
@@ -259,12 +319,22 @@ COMMENT ON COLUMN topic.upload_file.file_type IS '文件类型';
 COMMENT ON COLUMN topic.upload_file.ontology_space IS '关联本体空间编号，多个用逗号分割';
 COMMENT ON COLUMN topic.upload_file.ontology_space_name IS '关联本体空间名称';
 COMMENT ON COLUMN topic.upload_file.upload_path IS '文件上传路径，网盘上传后续补充';
-COMMENT ON COLUMN topic.upload_file.extract_progress IS '抽取进度';
+COMMENT ON COLUMN topic.upload_file.file_url IS '文件URL地址';
+COMMENT ON COLUMN topic.upload_file.entity_primary_key IS '实例主键';
+COMMENT ON COLUMN topic.upload_file.ontology_unique_identifier IS '对象编号';
+COMMENT ON COLUMN topic.upload_file.extract_progress IS '抽取进度：0未抽取，1抽取中，2抽取完成，3抽取失败';
 COMMENT ON COLUMN topic.upload_file.uploader IS '上传人员，由页面传入，默认admin';
 COMMENT ON COLUMN topic.upload_file.extract_time IS '抽取时间';
 COMMENT ON COLUMN topic.upload_file.deleted IS '是否删除：0未删除，1已删除';
 COMMENT ON COLUMN topic.upload_file.create_time IS '创建时间';
 
+ALTER TABLE topic.upload_file ADD COLUMN IF NOT EXISTS file_url varchar(1024);
+COMMENT ON COLUMN topic.upload_file.file_url IS '文件URL地址';
+ALTER TABLE topic.upload_file ADD COLUMN IF NOT EXISTS entity_primary_key varchar(128);
+COMMENT ON COLUMN topic.upload_file.entity_primary_key IS '实例主键';
+ALTER TABLE topic.upload_file ADD COLUMN IF NOT EXISTS ontology_unique_identifier varchar(255);
+COMMENT ON COLUMN topic.upload_file.ontology_unique_identifier IS '对象编号';
+ALTER TABLE topic.upload_file DROP COLUMN IF EXISTS implicit_relation_id;
 ALTER TABLE topic.upload_file ADD COLUMN IF NOT EXISTS context text;
 COMMENT ON COLUMN topic.upload_file.context IS '文件内容。txt、doc、docx、pdf、xlsx读取正文，png、jpg暂不识别';
 
@@ -305,6 +375,7 @@ CREATE TABLE IF NOT EXISTS topic.implicit_relation_check
     entity_primary_key_to varchar(128),
     display_name_to      varchar(256),
     relation_chain       text         NOT NULL,
+    instance_list        text,
     status               smallint     DEFAULT 0 NOT NULL,
     creator              varchar(64),
     create_time          timestamp(6)
@@ -314,8 +385,86 @@ COMMENT ON TABLE topic.implicit_relation_check IS '隐含关系校验';
 COMMENT ON COLUMN topic.implicit_relation_check.id IS '编号，自增';
 COMMENT ON COLUMN topic.implicit_relation_check.implicit_relation_id IS '隐含关系编号';
 COMMENT ON COLUMN topic.implicit_relation_check.relation_chain IS '关系链路，每一层为开始实体名称和结束实体名称拼接，多层逗号分割';
+COMMENT ON COLUMN topic.implicit_relation_check.instance_list IS '对象实例集合，如[{"entityPrimaryKey":"4","ontologyUniqueIdentifier":"ea512d439cd34c6ebbcde6b692261ab5"}]';
+ALTER TABLE topic.implicit_relation_check ADD COLUMN IF NOT EXISTS instance_list text;
 
 CREATE INDEX IF NOT EXISTS idx_implicit_relation_check_relation_id
     ON topic.implicit_relation_check (implicit_relation_id);
+
+CREATE TABLE IF NOT EXISTS topic.intelligent_qa_history
+(
+    id                 bigserial PRIMARY KEY,
+    dialogue_group_id  bigint   NOT NULL,
+    task_topic_id      bigint   NOT NULL,
+    content            text     NOT NULL,
+    return_result      text,
+    deleted            smallint DEFAULT 0 NOT NULL,
+    create_time        timestamp(6)
+);
+
+ALTER TABLE topic.intelligent_qa_history ADD COLUMN IF NOT EXISTS dialogue_group_id bigint;
+ALTER TABLE topic.intelligent_qa_history ALTER COLUMN return_result DROP NOT NULL;
+
+COMMENT ON TABLE topic.intelligent_qa_history IS '智能问答历史';
+COMMENT ON COLUMN topic.intelligent_qa_history.id IS '编号，自增';
+COMMENT ON COLUMN topic.intelligent_qa_history.dialogue_group_id IS '对话组编号';
+COMMENT ON COLUMN topic.intelligent_qa_history.task_topic_id IS '任务主题编号';
+COMMENT ON COLUMN topic.intelligent_qa_history.content IS '内容';
+COMMENT ON COLUMN topic.intelligent_qa_history.return_result IS '返回结果';
+COMMENT ON COLUMN topic.intelligent_qa_history.deleted IS '是否删除：0未删除，1已删除';
+COMMENT ON COLUMN topic.intelligent_qa_history.create_time IS '创建时间';
+
+CREATE INDEX IF NOT EXISTS idx_intelligent_qa_history_task_topic_id
+    ON topic.intelligent_qa_history (task_topic_id);
+
+CREATE TABLE IF NOT EXISTS topic.entity_property_record
+(
+    id                           bigserial PRIMARY KEY,
+    file_id                      bigint NOT NULL,
+    entity_primary_key           varchar(128),
+    ontology_unique_identifier   varchar(255),
+    data_primary_key             varchar(128),
+    storage_group                varchar(128),
+    property_api_name            varchar(128),
+    property_display_name        varchar(256),
+    property_uniq_identifier     varchar(255),
+    property_value               text,
+    category_id                  bigint,
+    metadata                     text,
+    modified                     integer,
+    create_time                  timestamp(6)
+);
+
+COMMENT ON TABLE topic.entity_property_record IS '实体属性记录';
+COMMENT ON COLUMN topic.entity_property_record.id IS '编号，自增';
+COMMENT ON COLUMN topic.entity_property_record.file_id IS '文件编号';
+COMMENT ON COLUMN topic.entity_property_record.entity_primary_key IS '实例主键';
+COMMENT ON COLUMN topic.entity_property_record.ontology_unique_identifier IS '对象编号';
+COMMENT ON COLUMN topic.entity_property_record.data_primary_key IS '数据主键';
+COMMENT ON COLUMN topic.entity_property_record.storage_group IS '属性存储分组，如main';
+COMMENT ON COLUMN topic.entity_property_record.property_api_name IS '属性接口名称';
+COMMENT ON COLUMN topic.entity_property_record.property_display_name IS '属性显示名称';
+COMMENT ON COLUMN topic.entity_property_record.property_uniq_identifier IS '属性唯一标识';
+COMMENT ON COLUMN topic.entity_property_record.property_value IS '属性值，如8';
+COMMENT ON COLUMN topic.entity_property_record.category_id IS '属性分类编号';
+COMMENT ON COLUMN topic.entity_property_record.metadata IS '属性元数据，JSON文本';
+COMMENT ON COLUMN topic.entity_property_record.modified IS '是否修改：1已修改';
+COMMENT ON COLUMN topic.entity_property_record.create_time IS '创建时间';
+
+ALTER TABLE topic.entity_property_record ADD COLUMN IF NOT EXISTS data_primary_key varchar(128);
+ALTER TABLE topic.entity_property_record ADD COLUMN IF NOT EXISTS storage_group varchar(128);
+ALTER TABLE topic.entity_property_record ADD COLUMN IF NOT EXISTS property_value text;
+ALTER TABLE topic.entity_property_record ADD COLUMN IF NOT EXISTS category_id bigint;
+ALTER TABLE topic.entity_property_record ADD COLUMN IF NOT EXISTS metadata text;
+ALTER TABLE topic.entity_property_record ADD COLUMN IF NOT EXISTS modified integer;
+COMMENT ON COLUMN topic.entity_property_record.data_primary_key IS '数据主键';
+COMMENT ON COLUMN topic.entity_property_record.storage_group IS '属性存储分组，如main';
+COMMENT ON COLUMN topic.entity_property_record.property_value IS '属性值，如8';
+COMMENT ON COLUMN topic.entity_property_record.category_id IS '属性分类编号';
+COMMENT ON COLUMN topic.entity_property_record.metadata IS '属性元数据，JSON文本';
+COMMENT ON COLUMN topic.entity_property_record.modified IS '是否修改：1已修改';
+
+CREATE INDEX IF NOT EXISTS idx_entity_property_record_file_id
+    ON topic.entity_property_record (file_id);
 
 

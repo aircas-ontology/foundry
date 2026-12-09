@@ -33,7 +33,7 @@ public class EventTopicOverviewController {
     }
 
     @GetMapping
-    @Operation(summary = "查询事件主题总览统计，相同类型的数量和占比分别求和")
+    @Operation(summary = "查询事件主题总览统计，按字典名称统计未删除事件的数量和占比")
     public RestResult<List<EventTopicOverviewStatVO>> list() {
         return RestResult.ofData(eventTopicOverviewService.listStats());
     }
