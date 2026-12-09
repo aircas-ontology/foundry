@@ -34,7 +34,7 @@ management:
 
 ontology:
   # 本体服务地址（协议 + IP + 端口），各接口地址共用该前缀
-  host: http://172.16.18.58:37002
+  host: http://172.16.18.181:37002
   entity-link-url: ${ontology.host}/ontology/entity/link
   category-tree-url: ${ontology.host}/ontology/category/tree
   meta-statistic-url: ${ontology.host}/ontology/meta/statistic
@@ -43,10 +43,10 @@ ontology:
   password: a123456
 
 event-aggregate:
-  analyze-url: http://172.16.18.58:9100/v1/event-aggregate/analyze
+  analyze-url: http://172.16.18.181:9100/v1/event-aggregate/analyze
 
 text-extract:
-  extract-url: http://172.16.18.58:9100/v1/text-extract/extract
+  extract-url: http://172.16.18.181:9100/v1/text-extract/extract
 
 knife4j:
   enable: true
