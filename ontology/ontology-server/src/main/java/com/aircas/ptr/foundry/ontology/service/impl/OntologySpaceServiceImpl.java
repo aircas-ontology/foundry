@@ -1495,7 +1495,7 @@ public class OntologySpaceServiceImpl extends ServiceImpl<OntologySpaceMapper, O
         //build OntologySpaceVO list
         var res = spaceMap.values().stream()
                 .<OntologySpaceVO>map(space -> {
-                    int ontologyCnt = 0, actionCnt = 0, propertyCnt = 0, linkCnt = 0;
+                    int ontologyCnt = 0, actionCnt = 0, propertyCnt = 0, linkCnt = 0, entityCnt = 0;
                     var metaList = metaMap.get(space.getId());
                     if (CollectionUtils.isNotEmpty(metaList)) {
                         ontologyCnt = metaList.size();
@@ -1505,6 +1505,9 @@ public class OntologySpaceServiceImpl extends ServiceImpl<OntologySpaceMapper, O
                             actionCnt += actionMap.getOrDefault(ontologyId, 0);
                         }
                         linkCnt = linkMap.getOrDefault(space.getId(), 0);
+                        entityCnt = countSpaceEntities(
+                                metaList.stream().map(OntologyMeta::getUniqueIdentifier).collect(Collectors.toList()),
+                                space.getApiName(), space.getId());
                     }
 
                     String iconUrl = space.getIcon();
@@ -1524,6 +1527,7 @@ public class OntologySpaceServiceImpl extends ServiceImpl<OntologySpaceMapper, O
                     vo.setActionCount(actionCnt);
                     vo.setPropertyCount(propertyCnt);
                     vo.setLinkCount(linkCnt);
+                    vo.setEntityCount(entityCnt);
                     vo.setCreateTime(space.getCreateTime());
                     vo.setUpdateTime(space.getUpdateTime());
                     return vo;
@@ -1702,7 +1706,17 @@ public class OntologySpaceServiceImpl extends ServiceImpl<OntologySpaceMapper, O
                     .map(OntologyMeta::getUniqueIdentifier)
                     .filter(StringUtils::isNotEmpty)
                     .collect(Collectors.toList());
-            if (ontologyIdentifiers.isEmpty()) {
+            return countSpaceEntities(ontologyIdentifiers, schemaName, spaceId);
+        } catch (Exception e) {
+            log.warn("空间 {} 实例数量取数失败，schema={}", spaceId, schemaName, e);
+            return 0;
+        }
+    }
+
+    /** 已加载对象列表时复用其唯一标识，避免空间列表接口逐空间重复查询 ontology_meta。 */
+    private int countSpaceEntities(List<String> ontologyIdentifiers, String schemaName, Integer spaceId) {
+        try {
+            if (CollectionUtils.isEmpty(ontologyIdentifiers)) {
                 return 0;
             }
             var existingTables = new HashSet<>(tableMetadataService.listTableNames(schemaName));
