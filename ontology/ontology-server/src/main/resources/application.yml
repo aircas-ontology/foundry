@@ -146,7 +146,7 @@ ontology:
     enable: true
   space-binding:
     users:
-      admin2: 47
+      hg: 1
       admin3: 157
   # 函数编排（LiteFlow 组合函数）运行期配置
   composite:
