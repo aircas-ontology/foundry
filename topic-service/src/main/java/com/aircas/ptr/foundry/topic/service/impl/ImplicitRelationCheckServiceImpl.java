@@ -102,6 +102,25 @@ public class ImplicitRelationCheckServiceImpl extends ServiceImpl<ImplicitRelati
                 .build();
     }
 
+    @Override
+    public long countSavedByOntologies(List<String> ontologyUniqueIdentifiers) {
+        List<String> identifiers = ontologyUniqueIdentifiers.stream()
+                .map(StringUtils::trimToNull)
+                .filter(StringUtils::isNotBlank)
+                .distinct()
+                .toList();
+        if (identifiers.isEmpty()) {
+            return 0L;
+        }
+        return count(new LambdaQueryWrapper<ImplicitRelationCheck>()
+                .eq(ImplicitRelationCheck::getStatus, ImplicitRelationCheckStatusEnum.SAVED.getCode())
+                .eq(ImplicitRelationCheck::getDeleted, DeletedFlagEnum.NOT_DELETED.getCode())
+                .and(wrapper -> wrapper
+                        .in(ImplicitRelationCheck::getOntologyFrom, identifiers)
+                        .or()
+                        .in(ImplicitRelationCheck::getOntologyTo, identifiers)));
+    }
+
     private List<ImplicitRelationPathNodeVO> toPathNodes(String relationChain) {
         List<String> names = Arrays.stream(StringUtils.defaultString(relationChain).split(","))
                 .map(StringUtils::trim)
