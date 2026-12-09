@@ -15,6 +15,11 @@ public class OntologyProperties {
     private String entityLinkUrl;
 
     /**
+     * 更新实体属性地址
+     */
+    private String entityUpdatePropertyUrl;
+
+    /**
      * 空间分类树（分类及分类下对象）查询地址
      */
     private String categoryTreeUrl;
