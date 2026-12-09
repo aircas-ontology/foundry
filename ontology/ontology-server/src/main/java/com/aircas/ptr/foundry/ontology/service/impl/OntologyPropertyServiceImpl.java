@@ -149,11 +149,11 @@ public class OntologyPropertyServiceImpl extends ServiceImpl<OntologyPropertyMap
     }
 
     @Override
-    @Transactional(value = "mainTransactionManager")
-    public void batchUpdateProperties(List<OntologyPropertyUpdateParam> params) {
-        if (CollectionUtils.isEmpty(params)) {
-            return;
-        }
+    @Transactional(value = "chainedTransactionManager")
+    public void batchUpdateProperties(OntologyPropertyBatchUpdateParam param) {
+        var params = param.getProperties();
+        var relations = param.getStorageGroupRelations();
+        PreconditionUtils.checkArgument(CollectionUtils.isNotEmpty(params), "properties 不能为空", HttpStatus.BAD_REQUEST);
         //参数校验
         //属性id是否有效
         var updateUniqIds = params.stream().map(v -> v.getUniqueIdentifier()).collect(Collectors.toList());
@@ -161,6 +161,8 @@ public class OntologyPropertyServiceImpl extends ServiceImpl<OntologyPropertyMap
         PreconditionUtils.checkArgument(updateUniqIds.size() == updateProperties.size(), "属性不存在", HttpStatus.BAD_REQUEST);
         ///主键，标题健，数据源校验
         var ontologyId = updateProperties.get(0).getOntologyUniqueIdentifier();
+        PreconditionUtils.checkArgument(updateProperties.stream().allMatch(p -> ontologyId.equals(p.getOntologyUniqueIdentifier())),
+                "批量更新的属性必须属于同一个对象", HttpStatus.BAD_REQUEST);
         //get ontology apiName
         var ontologyMeta = metaMapper.selectOne(new LambdaQueryWrapper<OntologyMeta>().eq(OntologyMeta::getUniqueIdentifier, ontologyId));
         PreconditionUtils.checkNotNull(ontologyMeta, "对象不存在:" + ontologyId, HttpStatus.BAD_REQUEST);
@@ -231,6 +233,7 @@ public class OntologyPropertyServiceImpl extends ServiceImpl<OntologyPropertyMap
                     .setPropertyCategoryId(p.getCategoryId())
                     .setMetadata(metadata);
         }
+        syncTableFieldMappings(ontologyId, updateProperties, otherProps, relations == null ? List.of() : relations);
         //batch update
         updateBatchById(updateProperties);
         // updateBatchById 默认忽略 null 字段，元数据置空须显式 set
@@ -239,72 +242,86 @@ public class OntologyPropertyServiceImpl extends ServiceImpl<OntologyPropertyMap
                     .in(OntologyProperty::getUniqueIdentifier, clearMetadataIds)
                     .set(OntologyProperty::getMetadata, null));
         }
-        //补齐缺失的主子表列映射，否则子表分组按关联列读写都走不通
-        syncTableFieldMappings(ontologyId, updateProperties, otherProps);
         //update arangodb node
         buildEntityNodes(ontologyId, titleKeyChanged);
     }
 
-    /**
-     * 补齐 {@code table_field_mapping} 里缺失的主子表列映射。
-     * <p>本接口只写 {@code ontology_property}，而子表分组的数据读写、发给数据组织层的管道消息都按这张映射表
-     * 取关联列，手动绑定已有表时必须补上。
-     */
     private void syncTableFieldMappings(String ontologyId, List<OntologyProperty> updateProperties,
-                                        List<OntologyProperty> otherProps) {
+                                        List<OntologyProperty> otherProps,
+                                        List<OntologyPropertyBatchUpdateParam.StorageGroupRelation> relations) {
         List<OntologyProperty> allProps = Lists.newArrayList(updateProperties);
         allProps.addAll(otherProps);
-        var pkProp = allProps.stream()
-                .filter(p -> p.getIsPrimaryKey() != null && p.getIsPrimaryKey() == 1)
-                .findFirst();
-        // 主键没绑数据源时主子关系无从建立，交给绑定完成后的流程处理
-        if (!pkProp.isPresent() || StringUtils.isEmpty(pkProp.get().getDatasourceId())) {
-            return;
-        }
-        String schemaName = resolveSchemaName(ontologyId);
-        String mainTable = pkProp.get().getDatasourceId();
-        // 平台建表时主键列名即属性 apiName，未显式绑定列名就按该约定回落
-        String mainColumn = StringUtils.defaultIfEmpty(pkProp.get().getDatasourceColumnName(), pkProp.get().getApiName());
-        allProps.stream()
-                .map(OntologyProperty::getDatasourceId)
-                .filter(StringUtils::isNotEmpty)
-                .filter(table -> !table.equals(mainTable))
-                .distinct()
-                .forEach(childTable -> ensureTableFieldMapping(schemaName, mainTable, mainColumn, childTable));
-    }
-
-    /**
-     * 主表与子表之间没有列映射时补一条：先认数据湖上的声明外键，再退回平台 {@code {主表名}_{主键列名}} 命名约定列。
-     * 两者都探不到直接拦死：主子表映射缺失时该分组的读写都走不通，放过去只会把故障推迟到运行期。
-     */
-    private void ensureTableFieldMapping(String schemaName, String mainTable, String mainColumn, String childTable) {
-        if (tableFieldMappingMapper.selectBySourceAndTarget(schemaName, mainTable, childTable) != null) {
-            return;
-        }
-        String relatedColumn = tableMetadataMapper.queryForeignKeys(schemaName, childTable).stream()
-                .filter(fk -> mainTable.equals(fk.getParentTable()) && mainColumn.equals(fk.getParentColumn()))
-                .map(ForeignKeyDesc::getChildColumn)
-                .findFirst()
-                .orElse(null);
-        String conventionColumn = mainTable + "_" + mainColumn;
-        if (relatedColumn == null) {
-            PrimaryKeyDdl.checkIdentifierLength(conventionColumn, "主子表关联列名");
-            if (Boolean.TRUE.equals(tableMetadataMapper.isColumnExist(schemaName, childTable, conventionColumn))) {
-                relatedColumn = conventionColumn;
+        Map<String, String> childTables = new LinkedHashMap<>();
+        var primaryKey = allProps.stream().filter(p -> Integer.valueOf(1).equals(p.getIsPrimaryKey())).findFirst();
+        String mainTable = primaryKey.map(OntologyProperty::getDatasourceId).orElse("");
+        for (var property : allProps) {
+            String group = defaultStorageGroup(property.getStorageGroup());
+            String table = property.getDatasourceId();
+            if (StringUtils.isBlank(table)) {
+                continue;
             }
+            if (MAIN_STORAGE_GROUP.equals(group)) {
+                PreconditionUtils.checkArgument(StringUtils.equals(table, mainTable),
+                        "主存储分组必须绑定主键所在的数据源表", HttpStatus.BAD_REQUEST);
+                continue;
+            }
+            PreconditionUtils.checkArgument(!StringUtils.equals(table, mainTable),
+                    "子存储分组" + group + "不能绑定主表" + table, HttpStatus.BAD_REQUEST);
+            String previous = childTables.putIfAbsent(group, table);
+            PreconditionUtils.checkArgument(previous == null || previous.equals(table),
+                    "存储分组" + group + "必须绑定同一张子表", HttpStatus.BAD_REQUEST);
         }
-        if (relatedColumn == null) {
-            throw new BusinessException("子表" + childTable + "与主表" + mainTable + "未探测到关联列："
-                    + "既没有指向主表主键" + mainColumn + "的单列外键，也不存在命名为" + conventionColumn + "的列，"
-                    + "请先在数据湖表上建立外键或按约定命名关联列");
+        Map<String, String> relationColumns = new LinkedHashMap<>();
+        for (var relation : relations) {
+            PreconditionUtils.checkArgument(relation != null && StringUtils.isNotBlank(relation.getChildColumnName())
+                            && childTables.containsKey(relation.getStorageGroup()),
+                    "storageGroupRelations 必须指定已绑定子表的存储分组及其关联列", HttpStatus.BAD_REQUEST);
+            PreconditionUtils.checkArgument(relationColumns.putIfAbsent(relation.getStorageGroup(), relation.getChildColumnName()) == null,
+                    "存储分组" + relation.getStorageGroup() + "重复指定关联列", HttpStatus.BAD_REQUEST);
         }
-        tableFieldMappingMapper.insertMapping(schemaName, TableFieldMapping.builder()
-                .sourceTableName(mainTable)
-                .sourceColumnName(mainColumn)
-                .targetTableName(childTable)
-                .targetColumnName(relatedColumn)
-                .build());
-        log.info("补齐主子表列映射：{}.{}.{} → {}.{}", schemaName, mainTable, mainColumn, childTable, relatedColumn);
+        if (childTables.isEmpty()) {
+            return;
+        }
+        PreconditionUtils.checkArgument(primaryKey.isPresent()
+                        && MAIN_STORAGE_GROUP.equals(defaultStorageGroup(primaryKey.get().getStorageGroup()))
+                        && StringUtils.isNotBlank(mainTable),
+                "主存储分组必须有已绑定数据源的主键", HttpStatus.BAD_REQUEST);
+        var pk = primaryKey.get();
+        String mainColumn = StringUtils.defaultIfEmpty(pk.getDatasourceColumnName(), pk.getApiName());
+        String schemaName = resolveSchemaName(ontologyId);
+        for (var property : allProps) {
+            PreconditionUtils.checkArgument(StringUtils.isBlank(property.getDatasourceId())
+                            || StringUtils.isBlank(property.getDatasourceSchema())
+                            || schemaName.equals(property.getDatasourceSchema()),
+                    "存储分组数据源必须位于对象所在的 schema：" + schemaName, HttpStatus.BAD_REQUEST);
+        }
+        checkPrimaryKeyDatasourceColumn(schemaName, pk.getPropertyType(),
+                new PropertyDatasourceParam().setDatasourceId(mainTable).setDatasourceColumnName(mainColumn));
+        Map<String, String> tableRelations = new LinkedHashMap<>();
+        childTables.forEach((group, table) -> {
+            String column = relationColumns.get(group);
+            PreconditionUtils.checkArgument(column != null,
+                    "请在 storageGroupRelations 中指定存储分组" + group + "的关联列", HttpStatus.BAD_REQUEST);
+            String previous = tableRelations.putIfAbsent(table, column);
+            PreconditionUtils.checkArgument(previous == null || previous.equals(column),
+                    "子表" + table + "只能配置一个关联列", HttpStatus.BAD_REQUEST);
+        });
+        tableRelations.forEach((table, column) -> {
+            var columns = tableMetadataMapper.queryColumnMetadata(schemaName, table);
+            PreconditionUtils.checkArgument(columns.stream().anyMatch(c -> Boolean.TRUE.equals(c.getIsPrimaryKey())),
+                    "子表" + table + "必须有主键", HttpStatus.BAD_REQUEST);
+            var childColumn = columns.stream().filter(c -> column.equals(c.getColumnName())).findFirst();
+            PreconditionUtils.checkArgument(childColumn.isPresent(),
+                    "子表关联列不存在：" + table + "." + column, HttpStatus.BAD_REQUEST);
+            PreconditionUtils.checkArgument(PrimaryKeyDdl.isTypeMatched(pk.getPropertyType(), childColumn.get().getType()),
+                    "子表关联列与主键类型不兼容：" + table + "." + column, HttpStatus.BAD_REQUEST);
+            tableFieldMappingMapper.upsertMapping(schemaName, TableFieldMapping.builder()
+                    .sourceTableName(mainTable)
+                    .sourceColumnName(mainColumn)
+                    .targetTableName(table)
+                    .targetColumnName(column)
+                    .build());
+        });
     }
 
     @Override
@@ -315,6 +332,9 @@ public class OntologyPropertyServiceImpl extends ServiceImpl<OntologyPropertyMap
         }
         //参数校验
         var ontologyId = params.get(0).getOntologyIdentifier();
+        PreconditionUtils.checkArgument(StringUtils.isNotBlank(ontologyId),
+                "批量新增属性必须传入 properties[0].ontologyIdentifier，更新已有属性请使用 PUT /ontology/property/batch",
+                HttpStatus.BAD_REQUEST);
         //get ontology apiName
         var ontologyMeta = metaMapper.selectOne(new LambdaQueryWrapper<OntologyMeta>().eq(OntologyMeta::getUniqueIdentifier, ontologyId));
         PreconditionUtils.checkNotNull(ontologyMeta, "对象不存在:" + ontologyId, HttpStatus.BAD_REQUEST);

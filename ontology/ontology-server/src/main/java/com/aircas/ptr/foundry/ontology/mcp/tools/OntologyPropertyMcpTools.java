@@ -5,6 +5,7 @@ import com.aircas.ptr.foundry.ontology.mcp.McpTools;
 import com.aircas.ptr.foundry.ontology.model.enums.MetadataValueTypeEnum;
 import com.aircas.ptr.foundry.ontology.model.enums.Status;
 import com.aircas.ptr.foundry.ontology.model.param.CategoryNode;
+import com.aircas.ptr.foundry.ontology.model.param.OntologyPropertyBatchUpdateParam;
 import com.aircas.ptr.foundry.ontology.model.param.OntologyPropertyCreateParam;
 import com.aircas.ptr.foundry.ontology.model.param.OntologyPropertyUpdateParam;
 import com.aircas.ptr.foundry.ontology.model.param.OntologyPropertyVisibilityUpdateParam;
@@ -254,7 +255,9 @@ public class OntologyPropertyMcpTools implements McpTools {
     @Tool(description = """
             批量更新对象属性（对应 REST 端点 PUT /property/batch）。
             当需要一次性修改同一对象下多个属性时使用，整批在同一事务内校验与更新。
-            propertiesJson 为 JSON 数组字符串，每个元素是一个属性更新对象，字段如下：
+            propertiesJson 为 JSON 对象字符串，包含 properties 数组。
+            storageGroupRelations 为每个已绑定子表的存储分组指定 storageGroup 和 childColumnName，无子表时可省略。
+            properties 的每个元素是一个属性更新对象，字段如下：
             - uniqueIdentifier：必填，属性唯一标识，所有元素必须属于同一个对象；
             - displayName：必填，属性显示名称；
             - dataType：必填，取值 Bool、Int、Long、Float、Short、Byte、Double、Decimal、String、Date、Array、Map、Vector、Timestamp、MediaReference、TimeSeries、Attachment、Geohash、Geoshape、Cipher、Ontology；
@@ -267,16 +270,16 @@ public class OntologyPropertyMcpTools implements McpTools {
             副作用：批量更新属性表并重建对象实体节点；任一元素校验失败则整批失败。成功返回中文结果说明。
             """)
     public String batchUpdateProperties(
-            @ToolParam(description = "属性更新对象 JSON 数组字符串，元素字段见工具描述") String propertiesJson) {
+            @ToolParam(description = "包含 properties 的 JSON 对象字符串，有子表时须传 storageGroupRelations") String propertiesJson) {
         requireText(propertiesJson, "propertiesJson");
-        List<OntologyPropertyUpdateParam> params = parseJson(propertiesJson,
-                new TypeReference<List<OntologyPropertyUpdateParam>>() {
+        OntologyPropertyBatchUpdateParam param = parseJson(propertiesJson,
+                new TypeReference<OntologyPropertyBatchUpdateParam>() {
                 }, "propertiesJson");
-        if (CollectionUtils.isEmpty(params)) {
-            throw new IllegalArgumentException("propertiesJson 不能为空数组");
+        if (param == null || CollectionUtils.isEmpty(param.getProperties())) {
+            throw new IllegalArgumentException("properties 不能为空数组");
         }
-        ontologyPropertyService.batchUpdateProperties(params);
-        return "批量更新属性成功，共 " + params.size() + " 个属性";
+        ontologyPropertyService.batchUpdateProperties(param);
+        return "批量更新属性成功，共 " + param.getProperties().size() + " 个属性";
     }
 
     @Tool(description = """
@@ -310,9 +313,7 @@ public class OntologyPropertyMcpTools implements McpTools {
     @Tool(description = """
             根据对象唯一标识查询该对象下的属性详细列表（编辑用，对应 REST 端点 GET /property/detail）。
             当需要修改属性前查看完整配置（含数据源绑定 datasourceId、datasourceColumnName、datasourceDescription）时使用。
-            返回 OntologyPropertyDetailVO 列表：在展示字段（uniqueIdentifier、apiName、displayName、propertyType、isPrimaryKey、
-            isTitleKey、defaultValue、storageGroup、categoryId、metadata 等）基础上附带数据源绑定信息。
-            对象不存在或没有属性时返回空列表。
+            返回 OntologyPropertyDetailVO 列表，包含属性详情和数据源绑定信息。
             """)
     public List<OntologyPropertyDetailVO> getPropertyDetailByOntologyId(
             @ToolParam(description = "对象唯一标识（ontologyUniqueIdentifier）") String ontologyUniqueIdentifier) {

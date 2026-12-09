@@ -21,7 +21,7 @@ public interface OntologyPropertyService extends IService<OntologyProperty> {
 
     void updateProperty(OntologyPropertyUpdateParam propertyUpdateParam);
 
-    void batchUpdateProperties(List<OntologyPropertyUpdateParam> params);
+    void batchUpdateProperties(OntologyPropertyBatchUpdateParam param);
 
     List<OntologyPropertyDetailVO> getPropertyDetailByOntologyId(String ontologyUniqueIdentifier);
 

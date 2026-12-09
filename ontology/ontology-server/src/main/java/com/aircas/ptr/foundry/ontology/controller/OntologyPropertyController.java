@@ -63,8 +63,8 @@ public class OntologyPropertyController {
 
     @PutMapping("/batch")
     @Operation(summary = "批量更新对象属性")
-    public RestResult batchUpdateProperties(@RequestBody @Valid List<OntologyPropertyUpdateParam> params) {
-        ontologyPropertyService.batchUpdateProperties(params);
+    public RestResult batchUpdateProperties(@RequestBody @Valid OntologyPropertyBatchUpdateParam param) {
+        ontologyPropertyService.batchUpdateProperties(param);
         return RestResult.success();
     }
 

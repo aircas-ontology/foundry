@@ -25,4 +25,7 @@ public interface TableFieldMappingMapper {
 
     int insertMapping(@Param("schemaName") String schemaName,
                       @Param("mapping") TableFieldMapping mapping);
+
+    int upsertMapping(@Param("schemaName") String schemaName,
+                      @Param("mapping") TableFieldMapping mapping);
 }

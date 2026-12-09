@@ -57,4 +57,14 @@
                 COALESCE(#{mapping.createTime}, NOW()))
     </insert>
 
+    <insert id="upsertMapping">
+        INSERT INTO "${schemaName}"."table_field_mapping"
+        (source_table_name, source_column_name, target_table_name, target_column_name, create_time)
+        VALUES (#{mapping.sourceTableName}, #{mapping.sourceColumnName},
+                #{mapping.targetTableName}, #{mapping.targetColumnName}, NOW())
+        ON CONFLICT (source_table_name, target_table_name) DO UPDATE
+        SET source_column_name = EXCLUDED.source_column_name,
+            target_column_name = EXCLUDED.target_column_name
+    </insert>
+
 </mapper>
