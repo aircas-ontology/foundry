@@ -21,7 +21,6 @@ import com.aircas.ptr.foundry.topic.service.TaskTopicService;
 import com.aircas.ptr.foundry.topic.service.support.EventAggregateAnalyzeService;
 import com.aircas.ptr.foundry.topic.service.support.OntologySpaceStatisticClient;
 import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
@@ -287,7 +286,6 @@ public class TaskTopicServiceImpl extends ServiceImpl<TaskTopicMapper, TaskTopic
     @Override
     public void update(TaskTopicUpdateParam param) {
         checkTimeRange(param.getStartTime(), param.getEndTime());
-        checkTaskTypeStat(param.getTaskTypeStat());
         TaskTopic taskTopic = requireTask(param.getId());
         taskTopic.setTaskName(param.getTaskName());
         taskTopic.setTaskType(param.getTaskType());
@@ -298,9 +296,6 @@ public class TaskTopicServiceImpl extends ServiceImpl<TaskTopicMapper, TaskTopic
         taskTopic.setDescription(param.getDescription());
         taskTopic.setOntologySpace(param.getOntologySpace());
         taskTopic.setStatus(param.getStatus());
-        taskTopic.setTaskTypeStat(param.getTaskTypeStat());
-        taskTopic.setTargetCount(param.getTargetCount());
-        taskTopic.setEventCount(param.getEventCount());
         updateById(taskTopic);
     }
 
@@ -319,22 +314,6 @@ public class TaskTopicServiceImpl extends ServiceImpl<TaskTopicMapper, TaskTopic
 
     private void checkTimeRange(Date startTime, Date endTime) {
         PreconditionUtils.checkArgument(!endTime.before(startTime), "任务结束时间不能早于开始时间", HttpStatus.BAD_REQUEST);
-    }
-
-    private void checkTaskTypeStat(String taskTypeStat) {
-        JsonNode node;
-        try {
-            node = TASK_TYPE_STAT_MAPPER.readTree(taskTypeStat);
-        } catch (Exception ex) {
-            node = null;
-        }
-        PreconditionUtils.checkArgument(node != null && node.isArray(), "任务类型统计格式不正确", HttpStatus.BAD_REQUEST);
-        for (JsonNode item : node) {
-            boolean valid = item.isObject()
-                    && item.hasNonNull("name") && item.get("name").isTextual()
-                    && item.has("count") && item.get("count").isIntegralNumber();
-            PreconditionUtils.checkArgument(valid, "任务类型统计格式不正确", HttpStatus.BAD_REQUEST);
-        }
     }
 
     private TaskTopicDetailVO toDetailVO(TaskTopic taskTopic) {
