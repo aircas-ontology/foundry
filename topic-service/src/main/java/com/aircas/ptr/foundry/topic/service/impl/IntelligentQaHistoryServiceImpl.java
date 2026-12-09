@@ -44,7 +44,10 @@ public class IntelligentQaHistoryServiceImpl extends ServiceImpl<IntelligentQaHi
 
     @Override
     public IntelligentQaHistoryVO get(Long id) {
-        return toVO(requireHistory(id));
+        IntelligentQaHistory history = getOne(new LambdaQueryWrapper<IntelligentQaHistory>()
+                .eq(IntelligentQaHistory::getId, id)
+                .eq(IntelligentQaHistory::getDeleted, DeletedFlagEnum.NOT_DELETED.getCode()));
+        return history == null ? IntelligentQaHistoryVO.builder().build() : toVO(history);
     }
 
     @Transactional

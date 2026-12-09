@@ -117,6 +117,55 @@ ALTER TABLE topic.event_stage ADD COLUMN IF NOT EXISTS event_codes varchar(1024)
 ALTER TABLE topic.event_stage ADD COLUMN IF NOT EXISTS deleted smallint DEFAULT 0 NOT NULL;
 COMMENT ON COLUMN topic.event_stage.deleted IS '是否删除：0未删除，1已删除';
 
+CREATE TABLE IF NOT EXISTS topic.event_agg
+(
+    id                           bigserial PRIMARY KEY,
+    event_no                     varchar(128),
+    event_title                  varchar(256),
+    event_time                   timestamp(6),
+    status                       varchar(64),
+    process                      varchar(256),
+    task_name                    varchar(128),
+    location                     varchar(256),
+    event_lon                    double precision,
+    event_lat                    double precision,
+    source_type                  varchar(64),
+    source_platform              varchar(64),
+    confidence                   varchar(32),
+    event_content                text,
+    stage_id                     bigint       NOT NULL,
+    ontology_unique_identifier   varchar(255),
+    instance_id                  varchar(128),
+    ontology_display_name        varchar(256),
+    related_targets              text
+);
+
+COMMENT ON TABLE topic.event_agg IS '聚合事件';
+COMMENT ON COLUMN topic.event_agg.id IS '聚合事件编号，自增';
+COMMENT ON COLUMN topic.event_agg.event_no IS '事件编号';
+COMMENT ON COLUMN topic.event_agg.event_title IS '事件标题';
+COMMENT ON COLUMN topic.event_agg.event_time IS '事件发生时间';
+COMMENT ON COLUMN topic.event_agg.status IS '事件状态';
+COMMENT ON COLUMN topic.event_agg.process IS '进程描述';
+COMMENT ON COLUMN topic.event_agg.task_name IS '事件所属任务名称';
+COMMENT ON COLUMN topic.event_agg.location IS '事件位置';
+COMMENT ON COLUMN topic.event_agg.event_lon IS '事件经度';
+COMMENT ON COLUMN topic.event_agg.event_lat IS '事件纬度';
+COMMENT ON COLUMN topic.event_agg.source_type IS '情报来源类型';
+COMMENT ON COLUMN topic.event_agg.source_platform IS '情报来源平台';
+COMMENT ON COLUMN topic.event_agg.confidence IS '置信度';
+COMMENT ON COLUMN topic.event_agg.event_content IS '事件内容';
+COMMENT ON COLUMN topic.event_agg.stage_id IS '第三方阶段编号，对应 event_stage.stage_id';
+COMMENT ON COLUMN topic.event_agg.ontology_unique_identifier IS '关联对象 id，对应 ontology_meta.unique_identifier';
+COMMENT ON COLUMN topic.event_agg.instance_id IS '对象实例 id，实例主键值，数字主键按字符串存';
+COMMENT ON COLUMN topic.event_agg.ontology_display_name IS '对象展示名称，对应 ontology_meta.display_name';
+COMMENT ON COLUMN topic.event_agg.related_targets IS '关联目标，JSON数组，如[{"ontologyUniqueIdentifier":"e1854c49d05e42b19fbcf99ce590ffe0","entityPrimaryKey":4,"ontologyName":"GH6-2205"}]';
+
+CREATE INDEX IF NOT EXISTS idx_event_agg_stage_id ON topic.event_agg (stage_id);
+
+ALTER TABLE topic.event_agg ADD COLUMN IF NOT EXISTS ontology_unique_identifier varchar(255);
+ALTER TABLE topic.event_agg ADD COLUMN IF NOT EXISTS instance_id varchar(128);
+ALTER TABLE topic.event_agg ADD COLUMN IF NOT EXISTS ontology_display_name varchar(256);
 ALTER TABLE topic.event_agg ADD COLUMN IF NOT EXISTS related_targets text;
 COMMENT ON COLUMN topic.event_agg.related_targets IS '关联目标，JSON数组，如[{"ontologyUniqueIdentifier":"e1854c49d05e42b19fbcf99ce590ffe0","entityPrimaryKey":4,"ontologyName":"GH6-2205"}]';
 
