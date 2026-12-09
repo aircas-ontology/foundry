@@ -2,10 +2,13 @@ package com.aircas.ptr.foundry.topic.service.impl;
 
 import com.aircas.ptr.foundry.common.util.PreconditionUtils;
 import com.aircas.ptr.foundry.topic.model.enums.DeletedFlagEnum;
+import com.aircas.ptr.foundry.topic.model.enums.DictStatusEnum;
 import com.aircas.ptr.foundry.topic.model.param.EventTopicOverviewCreateParam;
+import com.aircas.ptr.foundry.topic.model.po.Dict;
 import com.aircas.ptr.foundry.topic.model.po.EventTopic;
 import com.aircas.ptr.foundry.topic.model.po.EventTopicOverview;
 import com.aircas.ptr.foundry.topic.model.vo.EventTopicOverviewStatVO;
+import com.aircas.ptr.foundry.topic.repository.DictMapper;
 import com.aircas.ptr.foundry.topic.repository.EventTopicMapper;
 import com.aircas.ptr.foundry.topic.repository.EventTopicOverviewMapper;
 import com.aircas.ptr.foundry.topic.service.EventTopicOverviewService;
@@ -18,8 +21,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
-import java.util.Comparator;
-import java.util.HashMap;
+import java.math.RoundingMode;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -27,8 +30,13 @@ import java.util.Map;
 public class EventTopicOverviewServiceImpl extends ServiceImpl<EventTopicOverviewMapper, EventTopicOverview>
         implements EventTopicOverviewService {
 
+    private static final String EVENT_TOPIC_TYPE = "event_topic_type";
+
     @Resource
     private EventTopicMapper eventTopicMapper;
+
+    @Resource
+    private DictMapper dictMapper;
 
     @Transactional
     @Override
@@ -51,28 +59,43 @@ public class EventTopicOverviewServiceImpl extends ServiceImpl<EventTopicOvervie
 
     @Override
     public List<EventTopicOverviewStatVO> listStats() {
-        Map<String, StatValue> grouped = new HashMap<>();
-        for (EventTopicOverview row : list()) {
-            String type = StringUtils.defaultString(row.getType());
-            StatValue value = new StatValue(StringUtils.defaultString(row.getName()),
-                    row.getQuantity() == null ? 0 : row.getQuantity(),
-                    row.getProportion() == null ? BigDecimal.ZERO : row.getProportion());
-            grouped.merge(type, value, StatValue::add);
+        Map<String, Dict> categories = new LinkedHashMap<>();
+        for (Dict dict : dictMapper.selectList(new LambdaQueryWrapper<Dict>()
+                .eq(Dict::getGroupCode, EVENT_TOPIC_TYPE)
+                .eq(Dict::getStatus, DictStatusEnum.NORMAL.getCode())
+                .orderByAsc(Dict::getId))) {
+            if (StringUtils.isNotBlank(dict.getDictName())) {
+                categories.putIfAbsent(dict.getDictName(), dict);
+            }
         }
-        return grouped.entrySet().stream()
-                .sorted(Map.Entry.comparingByKey(Comparator.naturalOrder()))
-                .map(entry -> EventTopicOverviewStatVO.builder()
-                        .type(entry.getKey())
-                        .name(entry.getValue().name())
-                        .quantity(entry.getValue().quantity())
-                        .proportion(entry.getValue().proportion())
-                        .build())
-                .toList();
+        if (categories.isEmpty()) {
+            return List.of();
+        }
+        Map<String, Integer> quantities = new LinkedHashMap<>();
+        categories.keySet().forEach(name -> quantities.put(name, 0));
+        for (EventTopic eventTopic : eventTopicMapper.selectList(new LambdaQueryWrapper<EventTopic>()
+                .eq(EventTopic::getDeleted, DeletedFlagEnum.NOT_DELETED.getCode())
+                .in(EventTopic::getCategory, categories.keySet())
+                .select(EventTopic::getCategory))) {
+            quantities.computeIfPresent(eventTopic.getCategory(), (name, count) -> count + 1);
+        }
+        int total = quantities.values().stream().mapToInt(Integer::intValue).sum();
+        return categories.values().stream().map(dict -> {
+            int quantity = quantities.getOrDefault(dict.getDictName(), 0);
+            return EventTopicOverviewStatVO.builder()
+                    .id(dict.getId())
+                    .type(String.valueOf(dict.getId()))
+                    .name(dict.getDictName())
+                    .quantity(quantity)
+                    .proportion(proportion(quantity, total))
+                    .build();
+        }).toList();
     }
 
-    private record StatValue(String name, int quantity, BigDecimal proportion) {
-        private StatValue add(StatValue other) {
-            return new StatValue(name, quantity + other.quantity, proportion.add(other.proportion));
+    private BigDecimal proportion(int quantity, int total) {
+        if (total == 0) {
+            return BigDecimal.ZERO.setScale(4, RoundingMode.HALF_UP);
         }
+        return BigDecimal.valueOf(quantity).divide(BigDecimal.valueOf(total), 4, RoundingMode.HALF_UP);
     }
 }

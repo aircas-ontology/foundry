@@ -51,6 +51,21 @@ public class UploadFile {
     private String uploadPath;
 
     /**
+     * 文件URL地址
+     */
+    private String fileUrl;
+
+    /**
+     * 实例主键
+     */
+    private String entityPrimaryKey;
+
+    /**
+     * 对象编号
+     */
+    private String ontologyUniqueIdentifier;
+
+    /**
      * 抽取进度
      */
     private Integer extractProgress;

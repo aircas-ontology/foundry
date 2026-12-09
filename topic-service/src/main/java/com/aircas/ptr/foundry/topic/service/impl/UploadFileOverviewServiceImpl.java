@@ -2,6 +2,8 @@ package com.aircas.ptr.foundry.topic.service.impl;
 
 import com.aircas.ptr.foundry.common.util.PreconditionUtils;
 import com.aircas.ptr.foundry.topic.model.enums.DeletedFlagEnum;
+import com.aircas.ptr.foundry.topic.model.enums.ExtractProgressEnum;
+import com.aircas.ptr.foundry.topic.model.enums.UploadFileOverviewTypeEnum;
 import com.aircas.ptr.foundry.topic.model.param.UploadFileOverviewCreateParam;
 import com.aircas.ptr.foundry.topic.model.param.UploadFileOverviewUpdateParam;
 import com.aircas.ptr.foundry.topic.model.po.UploadFile;
@@ -19,6 +21,9 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.util.Date;
 import java.util.List;
 
 @Service
@@ -62,16 +67,54 @@ public class UploadFileOverviewServiceImpl extends ServiceImpl<UploadFileOvervie
 
     @Override
     public List<UploadFileOverviewStatVO> listStats() {
-        return list(new LambdaQueryWrapper<UploadFileOverview>().orderByAsc(UploadFileOverview::getId)).stream()
-                .map(row -> UploadFileOverviewStatVO.builder()
-                        .id(row.getId())
-                        .fileId(row.getFileId())
-                        .fileTotal(row.getFileTotal())
-                        .targetCount(row.getTargetCount())
-                        .implicitRelation(row.getImplicitRelation())
-                        .extractList(ExtractListSupport.read(row.getExtractList()))
-                        .build())
-                .toList();
+        int extracting = 0;
+        int finished = 0;
+        int failed = 0;
+        List<UploadFile> files = uploadFileMapper.selectList(new LambdaQueryWrapper<UploadFile>()
+                .eq(UploadFile::getDeleted, DeletedFlagEnum.NOT_DELETED.getCode())
+                .select(UploadFile::getId, UploadFile::getExtractProgress, UploadFile::getUploader, UploadFile::getCreateTime)
+                .orderByDesc(UploadFile::getId));
+        String creator = files.isEmpty() ? null : files.get(0).getUploader();
+        Date createTime = files.isEmpty() ? null : files.get(0).getCreateTime();
+        for (UploadFile file : files) {
+            Integer progress = file.getExtractProgress();
+            if (progress == null) {
+                continue;
+            }
+            if (progress == ExtractProgressEnum.EXTRACTING.getCode()) {
+                extracting++;
+            } else if (progress == ExtractProgressEnum.FINISHED.getCode()) {
+                finished++;
+            } else if (progress == ExtractProgressEnum.FAILED.getCode()) {
+                failed++;
+            }
+        }
+        int total = files.size();
+        return List.of(
+                stat(UploadFileOverviewTypeEnum.FILE_TOTAL, total, null, creator, createTime),
+                stat(UploadFileOverviewTypeEnum.EXTRACTING, extracting, proportion(extracting, total), creator, createTime),
+                stat(UploadFileOverviewTypeEnum.FINISHED, finished, proportion(finished, total), creator, createTime),
+                stat(UploadFileOverviewTypeEnum.FAILED, failed, proportion(failed, total), creator, createTime),
+                stat(UploadFileOverviewTypeEnum.TARGET, 0, null, creator, createTime));
+    }
+
+    private UploadFileOverviewStatVO stat(UploadFileOverviewTypeEnum type, int quantity, BigDecimal progress,
+                                          String creator, Date createTime) {
+        return UploadFileOverviewStatVO.builder()
+                .type(String.valueOf(type.getCode()))
+                .name(type.getLabel())
+                .quantity(quantity)
+                .progress(progress)
+                .creator(creator)
+                .createTime(createTime)
+                .build();
+    }
+
+    private BigDecimal proportion(int quantity, int total) {
+        if (total == 0) {
+            return BigDecimal.ZERO.setScale(4, RoundingMode.HALF_UP);
+        }
+        return BigDecimal.valueOf(quantity).divide(BigDecimal.valueOf(total), 4, RoundingMode.HALF_UP);
     }
 
     private void requireFile(Long fileId) {

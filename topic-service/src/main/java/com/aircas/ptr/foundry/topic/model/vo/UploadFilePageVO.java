@@ -24,6 +24,18 @@ public class UploadFilePageVO {
     @Schema(description = "文件类型")
     private String fileType;
 
+    @Schema(description = "文件URL地址")
+    private String fileUrl;
+
+    @Schema(description = "实例主键")
+    private String entityPrimaryKey;
+
+    @Schema(description = "对象编号")
+    private String ontologyUniqueIdentifier;
+
+    @Schema(description = "抽取进度：0未抽取，1抽取中，2抽取完成，3抽取失败")
+    private Integer extractProgress;
+
     @Schema(description = "上传人员")
     private String uploader;
 
