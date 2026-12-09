@@ -1542,9 +1542,12 @@ public class OntologySpaceServiceImpl extends ServiceImpl<OntologySpaceMapper, O
         if (StringUtils.isEmpty(name)) {
             return Lists.newArrayList();
         }
+        var userContext = UserContextHolder.get();
+        var bindSpaceId = userContext == null ? null : userContext.getSpaceId();
         var spaces = list(new LambdaQueryWrapper<OntologySpace>()
-                .eq(OntologySpace::getApiName, name)
-                .or().eq(OntologySpace::getDisplayName, name));
+                .eq(bindSpaceId != null, OntologySpace::getId, bindSpaceId)
+                .and(w -> w.eq(OntologySpace::getApiName, name)
+                        .or().eq(OntologySpace::getDisplayName, name)));
         if (CollectionUtils.isEmpty(spaces)) {
             return Lists.newArrayList();
         }

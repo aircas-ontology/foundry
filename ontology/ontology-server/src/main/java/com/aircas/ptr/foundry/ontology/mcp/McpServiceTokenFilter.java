@@ -1,5 +1,12 @@
 package com.aircas.ptr.foundry.ontology.mcp;
 
+import com.aircas.ptr.foundry.ontology.config.SpaceBindingProperties;
+import com.aircas.ptr.foundry.ontology.context.UserContextHolder;
+import com.aircas.ptr.foundry.ontology.model.common.Constants;
+import com.aircas.ptr.foundry.ontology.model.po.User;
+import com.aircas.ptr.foundry.ontology.repository.mainMapper.UserMapper;
+import com.aircas.ptr.foundry.ontology.utils.JwtUtil;
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import jakarta.servlet.Filter;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
@@ -12,25 +19,23 @@ import org.springframework.http.HttpStatus;
 import java.io.IOException;
 
 /**
- * MCP 服务级信任令牌校验过滤器。
- *
- * <p>MCP 采用"服务级信任"鉴权：agent-server 作为受信内部服务，在建立 SSE 连接时通过查询参数
- * {@code token} 携带共享服务令牌（而非每用户 JWT）。因 MCP 的能力发现（握手 + {@code tools/list}）
- * 发生在 agent-server 启动时、无登录用户，故无法沿用每用户 JWT 门禁。</p>
- *
- * <p>之所以用 Servlet {@link Filter} 而非 {@code HandlerInterceptor}：MCP WebMVC 端点通过
- * {@code RouterFunction} 注册，拦截器对其是否生效存在 Spring 版本差异；Filter 处于容器层、对任何
- * 请求必然生效，最稳妥。SSE 传输下仅拦截建连端点 {@code /sse}。</p>
+ * MCP 双层认证过滤器：固定服务令牌用于确认调用方，动态用户令牌用于建立本次工具调用的用户上下文。
  */
 public class McpServiceTokenFilter implements Filter {
 
-    /** 服务令牌在查询参数 / 请求头中的名称。 */
-    private static final String TOKEN_KEY = "token";
+    private static final String SERVICE_TOKEN_KEY = "token";
 
     private final String serviceToken;
+    private final JwtUtil jwtUtil;
+    private final UserMapper userMapper;
+    private final SpaceBindingProperties spaceBindingProperties;
 
-    public McpServiceTokenFilter(String serviceToken) {
+    public McpServiceTokenFilter(String serviceToken, JwtUtil jwtUtil, UserMapper userMapper,
+                                 SpaceBindingProperties spaceBindingProperties) {
         this.serviceToken = serviceToken;
+        this.jwtUtil = jwtUtil;
+        this.userMapper = userMapper;
+        this.spaceBindingProperties = spaceBindingProperties;
     }
 
     @Override
@@ -39,17 +44,46 @@ public class McpServiceTokenFilter implements Filter {
         HttpServletRequest req = (HttpServletRequest) request;
         HttpServletResponse resp = (HttpServletResponse) response;
 
-        String token = req.getParameter(TOKEN_KEY);
-        if (token == null || token.isBlank()) {
-            token = req.getHeader(TOKEN_KEY);
-        }
+        try {
+            String callerToken = req.getParameter(SERVICE_TOKEN_KEY);
+            if (callerToken == null || callerToken.isBlank()) {
+                callerToken = req.getHeader(SERVICE_TOKEN_KEY);
+            }
+            if (serviceToken == null || serviceToken.isBlank() || !serviceToken.equals(callerToken)) {
+                writeUnauthorized(resp, "MCP 服务令牌无效");
+                return;
+            }
 
-        if (serviceToken == null || serviceToken.isBlank() || !serviceToken.equals(token)) {
-            resp.setStatus(HttpStatus.UNAUTHORIZED.value());
-            resp.setContentType("application/json;charset=UTF-8");
-            resp.getWriter().write("{\"code\":401,\"message\":\"MCP 服务令牌无效\"}");
-            return;
+            String accessToken = req.getHeader(Constants.ACCESS_TOKEN_HEADER);
+            if (accessToken == null || accessToken.isBlank()) {
+                accessToken = req.getHeader("Authorization");
+            }
+            if (!jwtUtil.validateAccessToken(accessToken)) {
+                writeUnauthorized(resp, "MCP 用户令牌无效");
+                return;
+            }
+
+            var userContext = jwtUtil.parseUserContext(accessToken);
+            User user = userMapper.selectOne(new LambdaQueryWrapper<User>()
+                    .eq(User::getUsername, userContext.getUsername()));
+            if (user == null || !user.getId().equals(userContext.getUserId())) {
+                writeUnauthorized(resp, "MCP 用户不存在或令牌身份不一致");
+                return;
+            }
+
+            // null 保留原有语义：未绑定用户不限制空间。
+            userContext.setSpaceId(spaceBindingProperties.resolveSpaceId(user.getUsername()));
+            UserContextHolder.set(userContext);
+            chain.doFilter(request, response);
+        } finally {
+            // Servlet 工作线程会复用，必须清理，避免后续请求串用上一个用户身份。
+            UserContextHolder.clear();
         }
-        chain.doFilter(request, response);
+    }
+
+    private void writeUnauthorized(HttpServletResponse response, String message) throws IOException {
+        response.setStatus(HttpStatus.UNAUTHORIZED.value());
+        response.setContentType("application/json;charset=UTF-8");
+        response.getWriter().write("{\"code\":401,\"message\":\"" + message + "\"}");
     }
 }
