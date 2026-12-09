@@ -41,7 +41,6 @@ import org.springframework.ai.tool.annotation.Tool;
 import org.springframework.ai.tool.annotation.ToolParam;
 import org.springframework.stereotype.Component;
 
-import java.math.BigDecimal;
 import java.util.List;
 import java.util.Map;
 
@@ -102,7 +101,7 @@ public class OntologyEntityMcpTools implements McpTools {
         }
         EntityPropertyRowQueryParam param = EntityPropertyRowQueryParam.builder()
                 .ontologyUniqueIdentifier(ontologyUniqueIdentifier)
-                .entityPrimaryKey(coercePrimaryKey(entityPrimaryKey))
+                .entityPrimaryKey(trimPrimaryKey(entityPrimaryKey))
                 .sort(sortEnum)
                 .build();
         return entityService.getEntityPropertyRowDetail(param);
@@ -169,7 +168,7 @@ public class OntologyEntityMcpTools implements McpTools {
             @ToolParam(description = "实体主键值；数字主键传数字字符串如 \"1\"，文本主键直接传文本") String entityPrimaryKey) {
         requireText(ontologyUniqueIdentifier, "ontologyUniqueIdentifier");
         requireText(entityPrimaryKey, "entityPrimaryKey");
-        return entityService.getEntityDetail(ontologyUniqueIdentifier, coercePrimaryKey(entityPrimaryKey));
+        return entityService.getEntityDetail(ontologyUniqueIdentifier, trimPrimaryKey(entityPrimaryKey));
     }
 
     @Tool(description = """
@@ -208,7 +207,7 @@ public class OntologyEntityMcpTools implements McpTools {
         }
         EntityPropertyRowPageQueryParam param = EntityPropertyRowPageQueryParam.builder()
                 .ontologyUniqueIdentifier(ontologyUniqueIdentifier)
-                .entityPrimaryKey(coercePrimaryKey(entityPrimaryKey))
+                .entityPrimaryKey(trimPrimaryKey(entityPrimaryKey))
                 .sort(sortEnum)
                 .storageGroup(storageGroup)
                 .pageNum(currentPage)
@@ -220,7 +219,7 @@ public class OntologyEntityMcpTools implements McpTools {
     @Tool(description = """
             查询单对象单个实体的所有关联关系（对应 REST 端点 POST /entity/link）。
             当需要查看某个实例在图库中与其他实例的全部关系边（正向与反向）时使用。
-            返回 EntityLinkPropertyVO 列表：linkName（关系名称）、linkType（关系类型）、ontologyFrom/ontologyTo（两端对象唯一标识）、
+            返回 EntityLinkPropertyVO 列表：linkName（关系名称）、linkUniqIdentifier（关系唯一标识）、linkType（关系类型）、ontologyFrom/ontologyTo（两端对象唯一标识）、
             entityPrimaryKeyFrom/entityPrimaryKeyTo（两端实体主键）、displayNameFrom/displayNameTo（两端实体展示名）、
             startTime/endTime（最近可见窗口）、visibilityWindows（全部可见窗口）、status（关系状态 ENABLE/DISABLE/DELETE）。
             实体无图节点或没有关系时返回空列表。
@@ -230,7 +229,7 @@ public class OntologyEntityMcpTools implements McpTools {
             @ToolParam(description = "实体主键值；数字主键传数字字符串如 \"1\"，文本主键直接传文本") String entityPrimaryKey) {
         requireText(ontologyUniqueIdentifier, "ontologyUniqueIdentifier");
         requireText(entityPrimaryKey, "entityPrimaryKey");
-        return entityService.getEntityLinksByPrimaryKey(ontologyUniqueIdentifier, coercePrimaryKey(entityPrimaryKey));
+        return entityService.getEntityLinksByPrimaryKey(ontologyUniqueIdentifier, trimPrimaryKey(entityPrimaryKey));
     }
 
     @Tool(description = """
@@ -276,9 +275,9 @@ public class OntologyEntityMcpTools implements McpTools {
         requireText(entityPrimaryKeyTo, "entityPrimaryKeyTo");
         EntityLinkBetweenParam param = EntityLinkBetweenParam.builder()
                 .ontologyUniqueIdentifierFrom(ontologyUniqueIdentifierFrom)
-                .entityPrimaryKeyFrom(coercePrimaryKey(entityPrimaryKeyFrom))
+                .entityPrimaryKeyFrom(trimPrimaryKey(entityPrimaryKeyFrom))
                 .ontologyUniqueIdentifierTo(ontologyUniqueIdentifierTo)
-                .entityPrimaryKeyTo(coercePrimaryKey(entityPrimaryKeyTo))
+                .entityPrimaryKeyTo(trimPrimaryKey(entityPrimaryKeyTo))
                 .build();
         return entityService.getEntityLinksBetween(
                 param.getOntologyUniqueIdentifierFrom(), param.getEntityPrimaryKeyFrom(),
@@ -319,17 +318,17 @@ public class OntologyEntityMcpTools implements McpTools {
         requireText(actionApi, "actionApi");
         EntityActionExecuteParam param = new EntityActionExecuteParam();
         param.setOntologyUniqueIdentifier(ontologyUniqueIdentifier);
-        param.setEntityPrimaryKey(coercePrimaryKey(entityPrimaryKey));
+        param.setEntityPrimaryKey(trimPrimaryKey(entityPrimaryKey));
         param.setOntologySpaceId(ontologySpaceId);
         param.setActionApi(actionApi);
         if (StringUtils.isNotBlank(dataPrimaryKey)) {
-            param.setDataPrimaryKey(coercePrimaryKey(dataPrimaryKey));
+            param.setDataPrimaryKey(trimPrimaryKey(dataPrimaryKey));
         }
         if (StringUtils.isNotBlank(entityPrimaryKeysJson)) {
             Map<String, Object> entityPrimaryKeys = parseJson(entityPrimaryKeysJson,
                     new TypeReference<Map<String, Object>>() {
                     }, "entityPrimaryKeysJson");
-            entityPrimaryKeys.replaceAll((k, v) -> v instanceof String s ? coercePrimaryKey(s) : v);
+            entityPrimaryKeys.replaceAll((k, v) -> v instanceof String s ? trimPrimaryKey(s) : v);
             param.setEntityPrimaryKeys(entityPrimaryKeys);
         }
         if (StringUtils.isNotBlank(inputParamsJson)) {
@@ -344,7 +343,7 @@ public class OntologyEntityMcpTools implements McpTools {
         }
         param.setLinkedOntologyUniqueIdentifier(linkedOntologyUniqueIdentifier);
         if (StringUtils.isNotBlank(linkedEntityPrimaryKey)) {
-            param.setLinkedEntityPrimaryKey(coercePrimaryKey(linkedEntityPrimaryKey));
+            param.setLinkedEntityPrimaryKey(trimPrimaryKey(linkedEntityPrimaryKey));
         }
         return entityService.executeAction(param);
     }
@@ -416,7 +415,7 @@ public class OntologyEntityMcpTools implements McpTools {
         validateEntityPropertyGroups(entityProperties);
         EntityPropertyInsertParam param = new EntityPropertyInsertParam();
         param.setOntologyIdentifier(ontologyIdentifier);
-        param.setEntityPrimaryKey(coercePrimaryKey(entityPrimaryKey));
+        param.setEntityPrimaryKey(trimPrimaryKey(entityPrimaryKey));
         param.setEntityProperties(entityProperties);
         entityService.insertEntityProperty(param);
         return "实体属性插入成功，实体主键=" + entityPrimaryKey + "，共 " + entityProperties.size() + " 个存储分组";
@@ -449,9 +448,9 @@ public class OntologyEntityMcpTools implements McpTools {
         validatePropertyInfos(props);
         EntityPropertyUpdateParam param = new EntityPropertyUpdateParam();
         param.setOntologyIdentifier(ontologyIdentifier);
-        param.setEntityPrimaryKey(coercePrimaryKey(entityPrimaryKey));
+        param.setEntityPrimaryKey(trimPrimaryKey(entityPrimaryKey));
         param.setStorageGroup(storageGroup);
-        param.setDataPrimaryKey(coercePrimaryKey(dataPrimaryKey));
+        param.setDataPrimaryKey(trimPrimaryKey(dataPrimaryKey));
         param.setProps(props);
         entityService.updateEntityProperty(param);
         return "实体属性更新成功，实体主键=" + entityPrimaryKey + "，存储分组=" + storageGroup + "，行数据主键=" + dataPrimaryKey;
@@ -476,9 +475,9 @@ public class OntologyEntityMcpTools implements McpTools {
         requireText(dataPrimaryKey, "dataPrimaryKey");
         EntityPropertyDeleteParam param = new EntityPropertyDeleteParam();
         param.setOntologyIdentifier(ontologyIdentifier);
-        param.setEntityPrimaryKey(coercePrimaryKey(entityPrimaryKey));
+        param.setEntityPrimaryKey(trimPrimaryKey(entityPrimaryKey));
         param.setStorageGroup(storageGroup);
-        param.setDataPrimaryKey(coercePrimaryKey(dataPrimaryKey));
+        param.setDataPrimaryKey(trimPrimaryKey(dataPrimaryKey));
         entityService.deleteEntityProperty(param);
         return "main".equals(storageGroup)
                 ? "实体删除成功（含全部关联属性行），实体主键=" + entityPrimaryKey
@@ -533,7 +532,7 @@ public class OntologyEntityMcpTools implements McpTools {
             @ToolParam(description = "实体主键值；数字主键传数字字符串如 \"1\"，文本主键直接传文本") String entityPrimaryKey) {
         requireText(ontologyUniqueIdentifier, "ontologyUniqueIdentifier");
         requireText(entityPrimaryKey, "entityPrimaryKey");
-        entityService.deleteEntityNodeAndRelations(ontologyUniqueIdentifier, coercePrimaryKey(entityPrimaryKey));
+        entityService.deleteEntityNodeAndRelations(ontologyUniqueIdentifier, trimPrimaryKey(entityPrimaryKey));
         return "实体节点及关系删除成功，ontologyUniqueIdentifier=" + ontologyUniqueIdentifier + "，实体主键=" + entityPrimaryKey;
     }
 
@@ -569,8 +568,8 @@ public class OntologyEntityMcpTools implements McpTools {
         }
         EntityRelationUpdateParam param = new EntityRelationUpdateParam();
         param.setLinkUniqIdentifier(linkUniqIdentifier);
-        param.setEntityPrimaryKeyFrom(coercePrimaryKey(entityPrimaryKeyFrom));
-        param.setEntityPrimaryKeyTo(coercePrimaryKey(entityPrimaryKeyTo));
+        param.setEntityPrimaryKeyFrom(trimPrimaryKey(entityPrimaryKeyFrom));
+        param.setEntityPrimaryKeyTo(trimPrimaryKey(entityPrimaryKeyTo));
         param.setStatus(statusEnum);
         if (StringUtils.isNotBlank(visibilityWindowsJson)) {
             param.setVisibilityWindows(parseJson(visibilityWindowsJson,
@@ -674,7 +673,7 @@ public class OntologyEntityMcpTools implements McpTools {
         param.setOntologyIdentifier(ontologyIdentifier);
         param.setSelectProperties(selectProperties);
         if (StringUtils.isNotBlank(entityPrimaryKey)) {
-            param.setEntityPrimaryKey(coercePrimaryKey(entityPrimaryKey));
+            param.setEntityPrimaryKey(trimPrimaryKey(entityPrimaryKey));
         }
         if (StringUtils.isNotBlank(filtersJson)) {
             param.setFilters(parseJson(filtersJson, new TypeReference<FilterGroupParam>() {
@@ -789,8 +788,10 @@ public class OntologyEntityMcpTools implements McpTools {
     }
 
     /**
-     * 把主键字符串还原成合适的 Java 类型：能解析为整数用 {@link Long}，能解析为小数用 {@link BigDecimal}，
-     * 否则按文本处理。这样数字主键传给 SQL 仍是数字（{@code WHERE "ID" = 1} 可命中），文本主键仍是文本。
+     * 主键只做去空白，形态一律交给服务侧按对象主键类型归一：数字主键会按湖列类型转成数字，
+     * 字符串主键要求原样传文本（传数字会被当成不符合契约直接报错）。
+     * <p>这里不能抢先把它折成 {@link Long}：varchar 主键会因此被判成传错形态，
+     * int4 主键折成 Long 后与湖行里的 Integer 判不等，属性更新/删除会误报「无权限操作其他实体的数据」。</p>
      *
      * <p>之所以 {@code @Tool} 的 {@code entityPrimaryKey} 声明为 {@link String} 而非 {@link Object}：
      * Spring AI 的 {@code MethodToolCallback} 用 {@code parameter.getType().isAssignableFrom(ToolContext.class)}
@@ -798,16 +799,7 @@ public class OntologyEntityMcpTools implements McpTools {
      * 任何 Object 类型参数都会被误注入 ToolContext，导致 MyBatis 报
      * "Can't infer the SQL type to use for an instance of ToolContext"。</p>
      */
-    private Object coercePrimaryKey(String raw) {
-        String s = raw.trim();
-        try {
-            return Long.parseLong(s);
-        } catch (NumberFormatException ignored) {
-        }
-        try {
-            return new BigDecimal(s);
-        } catch (NumberFormatException ignored) {
-        }
-        return s;
+    private Object trimPrimaryKey(String raw) {
+        return raw.trim();
     }
 }

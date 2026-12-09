@@ -76,7 +76,7 @@ public final class FunctionOutputValueReader {
      * 兜底要求元素里确有该字段，认不到就返回 null 由调用方报错，不会把别的数组当成这批行。</p>
      *
      * @return 每个元素一列值（元素里没有该字段时该项为 null）；路径不含通配、含多处通配、
-     *         或找不到数组时返回 null，由调用方报错
+     *         或找不到数组时返回 null，由调用方报错；返回体本身就是空数组时返回空列表（本次没有行）
      */
     public static List<Object> readMany(String jsonString, String expression, String outParamName) {
         return readMany(parse(jsonString), expression, outParamName);
@@ -118,7 +118,15 @@ public final class FunctionOutputValueReader {
             return null;
         }
         var arrayNode = findArrayNode(root, elementKey, 0);
-        return arrayNode == null ? null : valuesOf(arrayNode, suffixSegments);
+        if (arrayNode != null) {
+            return valuesOf(arrayNode, suffixSegments);
+        }
+        // 整个返回体就是空数组：Groovy/Java 进程内引擎直接序列化脚本返回值，没有 data/出参名外壳可对位，
+        // 兜底要靠元素字段认数组，空数组没有元素可认；但这就是「本次没有行」的合法结果，按 0 行处理
+        if (root.isArray() && root.isEmpty()) {
+            return List.of();
+        }
+        return null;
     }
 
     /** 数组逐元素取同一列：元素里没有该字段时该项为 null，由调用方判定整批是否取到值 */

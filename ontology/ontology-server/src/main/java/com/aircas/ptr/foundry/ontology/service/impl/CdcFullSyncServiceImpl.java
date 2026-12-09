@@ -10,6 +10,7 @@ import com.aircas.ptr.foundry.ontology.converter.OntologyLinkGroupConverter;
 import com.aircas.ptr.foundry.ontology.converter.OntologyMetaConverter;
 import com.aircas.ptr.foundry.ontology.converter.OntologyPropertyConverter;
 import com.aircas.ptr.foundry.ontology.converter.OntologySpaceConverter;
+import com.aircas.ptr.foundry.ontology.model.dto.cdc.OntologyActionCdcDTO;
 import com.aircas.ptr.foundry.ontology.model.dto.elasticsearch.EsOntologyInstanceDTO;
 import com.aircas.ptr.foundry.ontology.model.dto.elasticsearch.EsOntologyLinkGroupDTO;
 import com.aircas.ptr.foundry.ontology.model.dto.elasticsearch.EsOntologyMetaDTO;
@@ -17,6 +18,7 @@ import com.aircas.ptr.foundry.ontology.model.dto.elasticsearch.EsOntologyPropert
 import com.aircas.ptr.foundry.ontology.model.dto.elasticsearch.EsOntologySpaceDTO;
 import com.aircas.ptr.foundry.ontology.model.enums.Status;
 import com.aircas.ptr.foundry.ontology.model.param.CdcFullSyncParam;
+import com.aircas.ptr.foundry.ontology.model.po.OntologyAction;
 import com.aircas.ptr.foundry.ontology.model.po.OntologyLinkGroup;
 import com.aircas.ptr.foundry.ontology.model.po.OntologyMeta;
 import com.aircas.ptr.foundry.ontology.model.po.OntologyProperty;
@@ -29,12 +31,14 @@ import com.aircas.ptr.foundry.ontology.repository.elasticsearch.OntologyLinkGrou
 import com.aircas.ptr.foundry.ontology.repository.elasticsearch.OntologyMetaRepository;
 import com.aircas.ptr.foundry.ontology.repository.elasticsearch.OntologyPropertyRepository;
 import com.aircas.ptr.foundry.ontology.repository.elasticsearch.OntologySpaceRepository;
+import com.aircas.ptr.foundry.ontology.repository.mainMapper.OntologyActionMapper;
 import com.aircas.ptr.foundry.ontology.repository.mainMapper.OntologyLinkGroupMapper;
 import com.aircas.ptr.foundry.ontology.repository.mainMapper.OntologyMetaMapper;
 import com.aircas.ptr.foundry.ontology.repository.mainMapper.OntologyPropertyMapper;
 import com.aircas.ptr.foundry.ontology.repository.mainMapper.OntologySpaceMapper;
 import com.aircas.ptr.foundry.ontology.service.CdcFullSyncService;
 import com.aircas.ptr.foundry.ontology.service.EntityService;
+import com.aircas.ptr.foundry.ontology.service.VectorSyncService;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
 import com.baomidou.mybatisplus.core.toolkit.support.SFunction;
@@ -80,6 +84,10 @@ import java.util.stream.Collectors;
  *       「对象 + 归一化主键」覆盖写节点、按对象维度对湖内当前主键求差集清理孤儿节点（连带其相邻边），
  *       重复执行不产生第二份节点；实例关系边不在这里生成；{@code syncGraph=false}
  *       或图库未启用时整段跳过，图库异常只记录日志、不影响 ES 结果；</li>
+ *   <li>向量库（Milvus 六个集合）：与 ES 用同一批期望集合，按 pk upsert + pk 差集清孤儿，
+ *       反复执行收敛到「与数据库当前内容一致」。存量扫描有上限，捞满就跳过清理（宁可留残留，
+ *       也不把只看到一部分以外的合法投影当成孤儿删掉）；行为没有 ES 索引，只有这一段会写它。
+ *       向量段的异常与失败条数只计入结果的 vectorFailed/vectorNote，不影响 ES 与图库；</li>
  *   <li>并发保护：AtomicBoolean 互斥，同一实例同时只允许一个全量同步在跑，重复触发直接 409。</li>
  * </ul>
  * 同步直接读库写 ES，不经过 Kafka，与 CDC 消费组无关，可安全地与实时增量交错执行
@@ -125,6 +133,10 @@ public class CdcFullSyncServiceImpl implements CdcFullSyncService {
     private ElasticsearchOperations elasticsearchOperations;
     @Autowired
     private EntityService entityService;
+    @Autowired
+    private OntologyActionMapper actionMapper;
+    @Autowired
+    private VectorSyncService vectorSyncService;
 
     /** 图库未启用时（foundry.integration.arangodb.enabled=false）跳过全部图同步 */
     @Value("${foundry.integration.arangodb.enabled:true}")
@@ -140,11 +152,15 @@ public class CdcFullSyncServiceImpl implements CdcFullSyncService {
             CdcFullSyncParam options = param == null ? new CdcFullSyncParam() : param;
             long start = System.currentTimeMillis();
             CdcFullSyncResultVO.CdcFullSyncResultVOBuilder result = CdcFullSyncResultVO.builder();
+            // 向量段：默认跟随全量开启，但 milvus 未启用 / embedding 未配置时整段 no-op，只在结果里留原因
+            boolean vectorRequested = !Boolean.FALSE.equals(options.getSyncVector());
+            VectorStat vector = new VectorStat(vectorRequested ? vectorSyncService.notReadyReason() : null);
 
             if (!Boolean.FALSE.equals(options.getSyncSpace())) {
                 long[] r = syncIndex(spaceMapper, null, OntologySpace::getId,
                         OntologySpaceConverter::convert, spaceRepository, EsOntologySpaceDTO::getId,
-                        "ontology_space", null);
+                        "ontology_space", null,
+                        vector.<EsOntologySpaceDTO>stage("空间", vectorSyncService::reindexSpace));
                 result.spaceSynced(r[0]).spaceDeleted(r[1]);
             }
 
@@ -169,7 +185,8 @@ public class CdcFullSyncServiceImpl implements CdcFullSyncService {
                     doc.setSpaceName(space != null ? space.getDisplayName() : null);
                     doc.setSpaceType(space != null ? space.getType() : null);
                 }
-                long[] r = saveAndSweep(metaDocs, metaRepository, EsOntologyMetaDTO::getId, "ontology_meta");
+                long[] r = saveAndSweep(metaDocs, metaRepository, EsOntologyMetaDTO::getId, "ontology_meta",
+                        vector.<EsOntologyMetaDTO>stage("对象", vectorSyncService::reindexMeta));
                 result.metaSynced(r[0]).metaDeleted(r[1]);
             }
 
@@ -196,7 +213,8 @@ public class CdcFullSyncServiceImpl implements CdcFullSyncService {
                                 doc.setSpaceName(space != null ? space.getDisplayName() : null);
                                 doc.setSpaceType(space != null ? space.getType() : null);
                             }
-                        });
+                        },
+                        vector.<EsOntologyPropertyDTO>stage("属性", vectorSyncService::reindexProperty));
                 result.propertySynced(r[0]).propertyDeleted(r[1]);
             }
 
@@ -216,20 +234,30 @@ public class CdcFullSyncServiceImpl implements CdcFullSyncService {
                             OntologySpace space = doc.getOntologySpaceId() != null ? spaceById.get(doc.getOntologySpaceId().intValue()) : null;
                             doc.setSpaceName(space != null ? space.getDisplayName() : null);
                             doc.setSpaceType(space != null ? space.getType() : null);
-                        });
+                        },
+                        vector.<EsOntologyLinkGroupDTO>stage("关系分组", vectorSyncService::reindexLinkGroup));
                 result.linkGroupSynced(r[0]).linkGroupDeleted(r[1]);
+            }
+
+            // 行为没有 ES 索引，这一段只影响向量库；开关关着或向量未就绪时连库都不读
+            if (vector.enabled) {
+                List<OntologyAction> actions = actionMapper.selectList(new LambdaQueryWrapper<OntologyAction>());
+                vector.run("行为", () -> vectorSyncService.reindexAction(
+                        actions.stream().map(CdcFullSyncServiceImpl::toActionCdc).collect(Collectors.toList())));
             }
 
             if (!Boolean.FALSE.equals(options.getSyncInstance())) {
                 // 图库段可单独关闭：图节点量大时可先只跑 ES
                 boolean syncGraph = graphEnabled && !Boolean.FALSE.equals(options.getSyncGraph());
-                long[] r = syncInstanceIndex(options.getOntologyUids(), syncGraph);
+                long[] r = syncInstanceIndex(options.getOntologyUids(), syncGraph, vector);
                 result.instanceSynced(r[0]).instanceDeleted(r[1])
                         .graphNodeSynced(r[2]).graphNodeDeleted(r[3]);
             }
 
             refreshAllIndices();
-            CdcFullSyncResultVO vo = result.costMillis(System.currentTimeMillis() - start).build();
+            CdcFullSyncResultVO vo = result.vectorSynced(vector.synced).vectorDeleted(vector.deleted)
+                    .vectorFailed(vector.failed).vectorNote(vector.note(vectorRequested))
+                    .costMillis(System.currentTimeMillis() - start).build();
             log.info("CDC 全量同步完成: {}", vo);
             return vo;
         } finally {
@@ -248,6 +276,8 @@ public class CdcFullSyncServiceImpl implements CdcFullSyncService {
      * 增量删除链路会为其产生 delete 事件。为与增量链路最终一致，此处排除 status=DELETE 的行，
      * 其存量 ES 文档作为孤儿被差集清理删除。
      *
+     * @param vectorReindexer 向量段回调，收到的是本类刚写进 ES 的**全量**文档列表（{@code null} 表示不做）；
+     *                        实现方内部吞异常，向量失败不会影响 ES 结果
      * @return [写入文档数, 清理孤儿文档数]
      */
     private <P, D, I> long[] syncIndex(BaseMapper<P> mapper,
@@ -257,7 +287,8 @@ public class CdcFullSyncServiceImpl implements CdcFullSyncService {
                                        ElasticsearchRepository<D, I> repository,
                                        Function<D, I> docIdGetter,
                                        String indexName,
-                                       Consumer<D> enricher) {
+                                       Consumer<D> enricher,
+                                       Consumer<List<D>> vectorReindexer) {
         LambdaQueryWrapper<P> wrapper = new LambdaQueryWrapper<>();
         if (statusCol != null) {
             wrapper.ne(statusCol, Status.DELETE.getValue());
@@ -280,6 +311,9 @@ public class CdcFullSyncServiceImpl implements CdcFullSyncService {
             }
         }
         orphanIds.forEach(repository::deleteById);
+        if (vectorReindexer != null) {
+            vectorReindexer.accept(docs);
+        }
         log.info("全量同步[{}]: 写入 {} 条, 清理孤儿 {} 条", indexName, docs.size(), orphanIds.size());
         return new long[]{docs.size(), orphanIds.size()};
     }
@@ -287,7 +321,8 @@ public class CdcFullSyncServiceImpl implements CdcFullSyncService {
     private <D, I> long[] saveAndSweep(List<D> docs,
                                        ElasticsearchRepository<D, I> repository,
                                        Function<D, I> docIdGetter,
-                                       String indexName) {
+                                       String indexName,
+                                       Consumer<List<D>> vectorReindexer) {
         repository.saveAll(docs);
         Set<I> expectedIds = docs.stream().map(docIdGetter).filter(Objects::nonNull).collect(Collectors.toSet());
         List<I> orphanIds = new ArrayList<>();
@@ -298,6 +333,9 @@ public class CdcFullSyncServiceImpl implements CdcFullSyncService {
             }
         }
         orphanIds.forEach(repository::deleteById);
+        if (vectorReindexer != null) {
+            vectorReindexer.accept(docs);
+        }
         log.info("全量同步[{}]: 写入 {} 条, 清理孤儿 {} 条", indexName, docs.size(), orphanIds.size());
         return new long[]{docs.size(), orphanIds.size()};
     }
@@ -310,7 +348,7 @@ public class CdcFullSyncServiceImpl implements CdcFullSyncService {
      * @param syncGraph 是否同步 ArangoDB 图节点
      * @return [实例写入, 实例孤儿清理, 图节点写入, 图孤儿节点清理]
      */
-    private long[] syncInstanceIndex(List<String> ontologyUidFilter, boolean syncGraph) {
+    private long[] syncInstanceIndex(List<String> ontologyUidFilter, boolean syncGraph, VectorStat vector) {
         // 启用中的对象：uid -> meta（实例同步范围，与 CDC 消费端 syncInstance 的过滤口径一致）
         Map<String, OntologyMeta> enabledMetas = metaMapper.selectList(new LambdaQueryWrapper<OntologyMeta>()
                         .eq(OntologyMeta::getStatus, Status.ENABLE.getValue()))
@@ -349,7 +387,7 @@ public class CdcFullSyncServiceImpl implements CdcFullSyncService {
                 log.warn("对象[{}]未关联空间或缺少 apiName，跳过其实例同步", meta.getUniqueIdentifier());
                 continue;
             }
-            long[] tableResult = syncInstancesForOntology(meta, space, schema, syncGraph);
+            long[] tableResult = syncInstancesForOntology(meta, space, schema, syncGraph, vector);
             synced += tableResult[0];
             deleted += tableResult[1];
             nodeSynced += tableResult[2];
@@ -375,7 +413,8 @@ public class CdcFullSyncServiceImpl implements CdcFullSyncService {
      *
      * @return [实例写入, 实例孤儿清理, 图节点写入, 图孤儿节点清理]
      */
-    private long[] syncInstancesForOntology(OntologyMeta meta, OntologySpace space, String schema, boolean syncGraph) {
+    private long[] syncInstancesForOntology(OntologyMeta meta, OntologySpace space, String schema,
+                                           boolean syncGraph, VectorStat vector) {
         List<OntologyProperty> pkProps = propertyMapper.selectList(new LambdaQueryWrapper<OntologyProperty>()
                 .eq(OntologyProperty::getOntologyUniqueIdentifier, meta.getUniqueIdentifier())
                 .eq(OntologyProperty::getIsPrimaryKey, 1)
@@ -409,7 +448,8 @@ public class CdcFullSyncServiceImpl implements CdcFullSyncService {
             // 图库节点复用同一次分页读的结果：syncNodes 会不带 is_deleted 过滤地重扫全表，
             // 既是大表内存风险，又会让图库与 ES 的实例集合口径不一致
             Map<Object, String> pkToDisplayName = new LinkedHashMap<>();
-            synced += pageAndUpsertRows(meta, space, schema, table, pkColumn, titleProp, expectedPks, pkToDisplayName);
+            synced += pageAndUpsertRows(meta, space, schema, table, pkColumn, titleProp, expectedPks,
+                    pkToDisplayName, vector);
             if (syncGraph && !pkToDisplayName.isEmpty()) {
                 try {
                     nodeSynced += entityService.upsertEntityNodes(meta.getUniqueIdentifier(), table, pkToDisplayName);
@@ -422,6 +462,8 @@ public class CdcFullSyncServiceImpl implements CdcFullSyncService {
         }
 
         long deleted = deleteInstanceOrphans(meta.getUniqueIdentifier(), expectedPks);
+        vector.run("对象[" + meta.getUniqueIdentifier() + "]实例向量孤儿",
+                () -> vectorSyncService.sweepInstanceOrphans(meta.getUniqueIdentifier(), expectedPks));
         long nodeDeleted = 0;
         // 本轮一条实例都没同步到（表缺失或被清空）时不动图库：边上有用户激活的状态，误删不可恢复
         if (syncGraph && !expectedNodePks.isEmpty()) {
@@ -440,11 +482,12 @@ public class CdcFullSyncServiceImpl implements CdcFullSyncService {
      * 漏读行由全局孤儿清理兜底（下次触发全量同步即可收敛）。
      *
      * @param pkToDisplayName 出参，与实例文档同批收集「主键值 -> 展示名」，供调用方按表批量 upsert 图节点
+     * @param vector          出参，实例向量段的本次计数（分页批量写，孤儿清理由调用方按对象收尾）
      * @return 写入文档数
      */
     private long pageAndUpsertRows(OntologyMeta meta, OntologySpace space, String schema, String table,
                                    String pkColumn, OntologyProperty titleProp, Set<String> expectedPks,
-                                   Map<Object, String> pkToDisplayName) {
+                                   Map<Object, String> pkToDisplayName, VectorStat vector) {
         // 与 CDC 消费端（EntityDatasourceDMLListener 链路）一致：表含 is_deleted 软删列时只同步未删除行
         boolean hasDeletedField = Boolean.TRUE.equals(
                 tableMetadataMapper.isColumnExist(schema, table, "is_deleted"));
@@ -452,7 +495,7 @@ public class CdcFullSyncServiceImpl implements CdcFullSyncService {
         int offset = 0;
         while (true) {
             List<Map<String, Object>> rows = lakeObjectMapper.queryMapsPage(
-                    schema, table, null, null, null, PAGE_SIZE, offset, hasDeletedField);
+                    schema, table, null, null, null, PAGE_SIZE, offset, hasDeletedField, null);
             if (CollectionUtils.isEmpty(rows)) {
                 break;
             }
@@ -476,6 +519,7 @@ public class CdcFullSyncServiceImpl implements CdcFullSyncService {
             }
             if (!batch.isEmpty()) {
                 instanceRepository.saveAll(batch);
+                vector.run("实例", () -> vectorSyncService.reindexInstances(batch));
                 synced += batch.size();
             }
             if (rows.size() < PAGE_SIZE) {
@@ -586,5 +630,91 @@ public class CdcFullSyncServiceImpl implements CdcFullSyncService {
         } catch (Exception e) {
             log.warn("索引 refresh 失败: {}", e.getMessage());
         }
+    }
+
+    /**
+     * 本次全量同步的向量段累计（本次执行量，不是库内累计）。
+     * <p>
+     * 开关与就绪判定收在这一处：{@code enabled=false} 时每个方法都是 no-op，调用点不必各写一遍条件，
+     * 连"读库准备向量入参"都不会发生。异常只记日志不外抛——ES 和图库此刻已经写完，
+     * 向量是投影，挂掉只应体现为 vectorFailed / vectorNote。
+     */
+    private static final class VectorStat {
+
+        private final String notReadyReason;
+        private final boolean enabled;
+        private long synced;
+        private long deleted;
+        private long failed;
+        private boolean sweepSkipped;
+        private int stagesFailed;
+
+        VectorStat(String notReadyReason) {
+            this.notReadyReason = notReadyReason;
+            this.enabled = notReadyReason == null;
+        }
+
+        /** 生成挂到 ES 阶段的向量回调，入参列表即该类的全量期望集合 */
+        <T> Consumer<List<T>> stage(String label, Function<List<T>, VectorSyncService.ReindexCount> reindexer) {
+            if (!enabled) {
+                return docs -> { };
+            }
+            return docs -> run(label, () -> reindexer.apply(docs));
+        }
+
+        void run(String label, Supplier<VectorSyncService.ReindexCount> stage) {
+            if (!enabled) {
+                return;
+            }
+            try {
+                VectorSyncService.ReindexCount count = stage.get();
+                synced += count.synced();
+                deleted += count.deleted();
+                failed += count.failed();
+                sweepSkipped |= count.sweepSkipped();
+            } catch (Exception e) {
+                stagesFailed++;
+                log.error("向量全量重灌[{}]段异常，其余段继续", label, e);
+            }
+        }
+
+        String note(boolean requested) {
+            if (!requested) {
+                return null;
+            }
+            if (!enabled) {
+                return "向量段跳过：" + notReadyReason;
+            }
+            StringBuilder sb = new StringBuilder();
+            if (failed > 0) {
+                sb.append("写入失败 ").append(failed).append(" 条；");
+            }
+            if (stagesFailed > 0) {
+                sb.append(stagesFailed).append(" 个类别的向量段异常中断；");
+            }
+            if (sweepSkipped) {
+                sb.append("部分集合存量达扫描上限，向量孤儿未清理；");
+            }
+            return sb.length() == 0 ? null : sb.append("重跑全量同步即可补齐").toString();
+        }
+    }
+
+    /**
+     * 行为行 → 向量写侧入参（只填向量投影用得到的字段）。
+     * PO 上 {@code ontology_unique_identifier} 是 List&lt;String&gt;（MyBatis 逗号转换器），
+     * CDC DTO 用逗号裸串，写侧 {@code splitUids} 再拆回来——与 Debezium 送来的形状一致。
+     */
+    private static OntologyActionCdcDTO toActionCdc(OntologyAction po) {
+        OntologyActionCdcDTO dto = new OntologyActionCdcDTO();
+        dto.setId(po.getId());
+        dto.setApi(po.getApi());
+        dto.setDisplayName(po.getDisplayName());
+        dto.setDescription(po.getDescription());
+        dto.setStatus(po.getStatus());
+        dto.setActionKind(po.getActionKind() == null ? null : po.getActionKind().name());
+        dto.setOntologySpaceId(po.getOntologySpaceId());
+        dto.setOntologyUniqueIdentifier(po.getOntologyUniqueIdentifier() == null
+                ? "" : String.join(",", po.getOntologyUniqueIdentifier()));
+        return dto;
     }
 }

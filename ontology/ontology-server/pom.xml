@@ -227,6 +227,15 @@
             <version>7.25.0</version>
         </dependency>
 
+        <!-- Milvus 官方 Java SDK：向量检索投影（检索投影写侧，与 ES 并存）。
+             2.6.x 与服务端 2.6.22 同 minor；会带进 grpc/protobuf/gson 传递依赖，
+             升级或换版本后需重新确认启动不冲突。 -->
+        <dependency>
+            <groupId>io.milvus</groupId>
+            <artifactId>milvus-sdk-java</artifactId>
+            <version>2.6.0</version>
+        </dependency>
+
         <!-- Jakarta JSON-P implementation: required at runtime by jackson-datatype-jakarta-jsonp's
              JSONPModule (its <init> calls jakarta.json.spi.JsonProvider.provider()); without it,
              ObjectMapper.findAndRegisterModules() throws ServiceConfigurationError and SchemaHandleUtil

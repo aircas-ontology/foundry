@@ -6,6 +6,7 @@ import com.aircas.ptr.foundry.ontology.model.dto.ActionContextInfoDTO;
 import com.aircas.ptr.foundry.ontology.model.enums.ActionSchedulingTypeEnum;
 import com.aircas.ptr.foundry.ontology.model.enums.TaskStatusEnum;
 import com.aircas.ptr.foundry.ontology.model.param.ActionCreateOrUpdateParam;
+import com.aircas.ptr.foundry.ontology.model.param.BasicFunctionCommonPropertyParam;
 import com.aircas.ptr.foundry.ontology.model.param.ActionSchedulingCreateParam;
 import com.aircas.ptr.foundry.ontology.model.param.ActionSchedulingUpdateParam;
 import com.aircas.ptr.foundry.ontology.model.param.EntityActionExecuteParam;
@@ -31,6 +32,7 @@ public interface OntologyActionService extends IService<OntologyAction> {
 
     /**
      * 发布行为：草稿的行为置为已发布，才对智能体和调度可用。
+     * 应用行为允许建不绑算子/对象/属性/关系的空壳草稿，基础行为允许建不绑对象/属性/关系的空壳草稿，这类行为不能发布。
      * 绑算子的行为要求算子已发布，否则执行时取不到可用版本。
      * <p>行为树走同一个接口：树没有版本，状态就是唯一开关，发布前会用库里的树定义重新校验一次。</p>
      *
@@ -61,17 +63,38 @@ public interface OntologyActionService extends IService<OntologyAction> {
 
     /**
      * 主题新建时可选的已发布行为。
-     * <p>同时按对象编号和函数编号收窄：行为的算子 api 落在传入的函数里，且挂载对象与传入的对象有交集。
-     * 同一个行为被多个对象或函数命中时只返回一条。</p>
+     * <p>按属性、关系、对象、函数四个维度收窄：挂载对象与传入对象有交集，行为引用到传入属性之一，
+     * 行为绑定到传入关系之一，应用行为的算子 api 落在传入函数里；同时传的维度取交集。
+     * 四个维度至少传一个，对象不再必传。同一个行为被多个维度命中时只返回一条。</p>
      *
      * @param ontologySpaceId      对象空间 id
      * @param ontologyIdentifiers  对象编号（对象 uniqueIdentifier），可逗号分隔或重复传参
      * @param functionApis         函数编号（函数 api），可逗号分隔或重复传参
+     * @param propertyIdentifiers  属性编号（属性 uniqueIdentifier），可逗号分隔或重复传参
+     * @param linkIdentifiers      关系编号（关系 uniqueIdentifier），可逗号分隔或重复传参
      */
     List<OntologyActionInfoVO> listSelectableActions(Integer ontologySpaceId, List<String> ontologyIdentifiers,
-                                                     List<String> functionApis);
+                                                     List<String> functionApis, List<String> propertyIdentifiers,
+                                                     List<String> linkIdentifiers);
+
+    /**
+     * 反查引用了给定行为的行为树：主题创建时前端选完行为，用它的结果带出依赖这些行为的树。
+     * <p>行为按 id 或 api 定位，两者合并；树节点按行为 api 引用，命中任一即返回，并回传命中的行为 api。</p>
+     *
+     * @param ontologySpaceId 对象空间id
+     * @param actionIds       行为 id（ontology_action.id），可逗号分隔或重复传参
+     * @param actionApis      行为 api，可逗号分隔或重复传参
+     */
+    List<ActionTreeReferencingVO> listTreesReferencingActions(Integer ontologySpaceId, List<Long> actionIds,
+                                                              List<String> actionApis);
 
     OntologyActionDetailVO getActionByApi(Integer ontologySpaceId, String actionApi);
+
+    /**
+     * 基础函数多对象的公共字段：前端选了多个对象后，查询字段、聚合目标与条件字段只能从这批里选。
+     * <p>只返回每个对象都有、类型完全一致且都已关联数据源的属性；单对象时返回该对象全部可用字段。</p>
+     */
+    BasicFunctionCommonPropertyVO basicFunctionCommonProperties(BasicFunctionCommonPropertyParam param);
 
     /**
      * 按对象下全部实例执行行为（对外手动触发）：一次请求记一条手动执行日志。
@@ -165,4 +188,18 @@ public interface OntologyActionService extends IService<OntologyAction> {
 
     Page<SchedulingResultVO> getSchedulingResult(Long id, ActionSchedulingTypeEnum type, TaskStatusEnum taskStatus,
                                                  Date beginTime, Date endTime, Integer pageNum, Integer pageSize);
+
+    /**
+     * 按行为分页查询执行日志：手动执行（按行为id记录）+ 该行为名下定时、规则调度产生的记录（按调度id记录）合并后按记录id倒序。
+     *
+     * @param ontologySpaceId 对象空间id，行为在该空间内按 api 唯一定位
+     * @param actionApi       行为api
+     * @param type            只查某类来源时可传 MANUAL/TASK/RULE，不传查全部
+     * @param taskStatus      执行状态过滤，可选
+     * @param beginTime       触发时间起，可选
+     * @param endTime         触发时间止，可选
+     */
+    Page<ActionExecuteLogVO> listExecuteLogs(Integer ontologySpaceId, String actionApi, ActionSchedulingTypeEnum type,
+                                             TaskStatusEnum taskStatus, Date beginTime, Date endTime,
+                                             Integer pageNum, Integer pageSize);
 }

@@ -11,6 +11,7 @@ import com.aircas.ptr.foundry.ontology.model.param.OntologySpaceUpdateParam;
 import com.aircas.ptr.foundry.ontology.model.vo.OntologySpaceCanvasCreateVO;
 import com.aircas.ptr.foundry.ontology.model.vo.OntologySpaceStatisticVO;
 import com.aircas.ptr.foundry.ontology.model.vo.OntologySpaceVO;
+import com.aircas.ptr.foundry.ontology.model.vo.OntologyTopicStatisticVO;
 import com.aircas.ptr.foundry.ontology.model.param.OntologySubspaceCreateParam;
 import com.aircas.ptr.foundry.ontology.model.vo.OntologySubspaceCreateVO;
 import com.aircas.ptr.foundry.ontology.service.OntologySpaceService;
@@ -168,6 +169,16 @@ public class OntologySpaceController {
                                                              @Parameter(description = "对象空间id")
                                                              @SpaceIdVerify Integer spaceId) {
         OntologySpaceStatisticVO res = ontologySpaceService.getStatistic(spaceId);
+        return RestResult.ofData(res);
+    }
+
+    @GetMapping("/statistic/topic")
+    @Operation(summary = "查询当前用户全部主题的资源统计",
+            description = "无需入参，按 access-token 识别当前用户；主题可见性与 GET /space?type=1 同一口径"
+                    + "（创建人=当前用户，admin/admin1 不限）。返回 topics（逐主题统计，指标与 GET /space/statistic 一致）"
+                    + "和 overall（全部主题合计，其中函数数按 api 跨主题去重）")
+    public RestResult<OntologyTopicStatisticVO> getTopicStatistic() {
+        OntologyTopicStatisticVO res = ontologySpaceService.getTopicStatistic();
         return RestResult.ofData(res);
     }
 

@@ -4,6 +4,7 @@ import com.aircas.ptr.foundry.ontology.mcp.McpTools;
 import com.aircas.ptr.foundry.ontology.model.dto.OntologyCreateDTO;
 import com.aircas.ptr.foundry.ontology.model.enums.OntologyExportTypeEnum;
 import com.aircas.ptr.foundry.ontology.model.enums.OntologyOrderByEnum;
+import com.aircas.ptr.foundry.ontology.model.enums.OntologySourceEnum;
 import com.aircas.ptr.foundry.ontology.model.enums.QuerySortEnum;
 import com.aircas.ptr.foundry.ontology.model.param.OntologyAssetBuildParam;
 import com.aircas.ptr.foundry.ontology.model.param.OntologyBatchDeleteParam;
@@ -122,7 +123,7 @@ public class OntologyMetaMcpTools implements McpTools {
         param.setGroupIds(groupIds);
         param.setParentOntologyUniqueIdentifier(parentOntologyUniqueIdentifier);
         param.setCategoryId(categoryId);
-        return ontologyMetaService.createOntology(param);
+        return ontologyMetaService.createOntology(param, OntologySourceEnum.LLM_BUILD);
     }
 
     @Tool(description = """
@@ -133,7 +134,7 @@ public class OntologyMetaMcpTools implements McpTools {
             """)
     public List<String> importOntologiesFromJson(
             @ToolParam(description = "对象导入 JSON 字符串（数组格式）") String jsonContent) {
-        return ontologyMetaService.importOntologiesFromJson(jsonContent);
+        return ontologyMetaService.importOntologiesFromJson(jsonContent, OntologySourceEnum.LLM_BUILD);
     }
 
     @Tool(description = """
@@ -145,7 +146,7 @@ public class OntologyMetaMcpTools implements McpTools {
     public List<String> importOntologiesToSpaceFromJson(
             @ToolParam(description = "目标空间 ID") Integer spaceId,
             @ToolParam(description = "对象导入 JSON 字符串（数组格式）") String jsonContent) {
-        return ontologyMetaService.importOntologiesToSpaceFromJson(spaceId, jsonContent);
+        return ontologyMetaService.importOntologiesToSpaceFromJson(spaceId, jsonContent, OntologySourceEnum.LLM_BUILD);
     }
 
     @Tool(description = """
@@ -219,7 +220,7 @@ public class OntologyMetaMcpTools implements McpTools {
             param.setProperties(parseJson(propertiesJson, new TypeReference<List<OntologyPropertyCreateParam>>() {
             }, "propertiesJson"));
         }
-        return ontologyMetaService.createOntologyWithProperties(param);
+        return ontologyMetaService.createOntologyWithProperties(param, OntologySourceEnum.LLM_BUILD);
     }
 
     @Tool(description = """

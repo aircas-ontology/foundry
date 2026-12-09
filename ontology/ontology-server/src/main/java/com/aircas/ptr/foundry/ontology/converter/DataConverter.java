@@ -5,6 +5,7 @@ import com.aircas.ptr.foundry.common.exception.BusinessException;
 import com.aircas.ptr.foundry.common.util.DateUtils;
 import com.aircas.ptr.foundry.common.util.IdGenerator;
 import com.aircas.ptr.foundry.ontology.model.document.EntityRelation;
+import com.aircas.ptr.foundry.ontology.model.enums.OntologySourceEnum;
 import com.aircas.ptr.foundry.ontology.model.enums.Status;
 import com.aircas.ptr.foundry.ontology.model.enums.VisibilityEnum;
 import com.aircas.ptr.foundry.ontology.model.param.OntologyPropertyCreateParam;
@@ -56,6 +57,7 @@ public class DataConverter {
                 .displayNameFrom(relation.getFrom().getDisplayName())
                 .displayNameTo(relation.getTo().getDisplayName())
                 .linkName(relation.getName())
+                .linkUniqIdentifier(relation.getOntologyLinkId())
                 .linkType(relation.getType())
                 .entityNodeFrom(relation.getFrom().getId())
                 .entityNodeTo(relation.getTo().getId())
@@ -160,6 +162,8 @@ public class DataConverter {
                 .spaceId(ontologyMeta.getOntologySpaceId())
                 .ontologyCategoryId(ontologyMeta.getOntologyCategoryId())
                 .parentOntologyUniqueIdentifier(ontologyMeta.getParentUniqueIdentifier())
+                .source(ontologyMeta.getSource())
+                .sourceName(OntologySourceEnum.nameOf(ontologyMeta.getSource()))
                 .build();
     }
 

@@ -10,6 +10,7 @@ import com.aircas.ptr.foundry.ontology.repository.elasticsearch.OntologyInstance
 import com.aircas.ptr.foundry.ontology.repository.elasticsearch.OntologyMetaRepository;
 import com.aircas.ptr.foundry.ontology.repository.mainMapper.OntologySpaceMapper;
 import com.aircas.ptr.foundry.ontology.service.MetaCdcJobService;
+import com.aircas.ptr.foundry.ontology.service.VectorSyncService;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.elasticsearch.core.ElasticsearchOperations;
@@ -35,12 +36,15 @@ public class MetaCdcJobServiceImpl implements MetaCdcJobService {
     ElasticsearchOperations elasticsearchOperations;
     @Autowired
     OntologySpaceMapper spaceMapper;
+    @Autowired
+    VectorSyncService vectorSyncService;
 
     @Override
     public void handleCreateCdc(OntologyMeta ontologyMeta) {
         EsOntologyMetaDTO esOntologyMetaDTO = OntologyMetaConverter.convert(ontologyMeta);
         enrichMetaDTO(esOntologyMetaDTO);
         ontologyMetaRepository.save(esOntologyMetaDTO);
+        vectorSyncService.syncMeta(esOntologyMetaDTO);
     }
 
     @Override
@@ -51,6 +55,9 @@ public class MetaCdcJobServiceImpl implements MetaCdcJobService {
         EsOntologyMetaDTO esOntologyMetaDTO = OntologyMetaConverter.convert(after);
         enrichMetaDTO(esOntologyMetaDTO);
         ontologyMetaRepository.save(esOntologyMetaDTO);
+        // 行里还带 status / space_name 等标量字段，名称没变也要重写；
+        // 实例向量不随对象改名重算——实例的 embed_text 只取实例名本身
+        vectorSyncService.syncMeta(esOntologyMetaDTO);
 
         // 2. 实例文档（ontology_instance 索引）中来源于对象的字段：
         //    ontology_name = 对象 displayName，api_name = 对象 apiName。
@@ -88,6 +95,7 @@ public class MetaCdcJobServiceImpl implements MetaCdcJobService {
         // 1. 删除对象元数据文档
         if (ontologyMeta.getId() != null) {
             ontologyMetaRepository.deleteById(ontologyMeta.getId());
+            vectorSyncService.deleteMeta(ontologyMeta.getId());
         }
 
         // 2. 级联删除该对象下所有由数据湖同步来的实例对象文档
@@ -97,6 +105,7 @@ public class MetaCdcJobServiceImpl implements MetaCdcJobService {
         var response = elasticsearchOperations.delete(deleteQuery, EsOntologyInstanceDTO.class);
         log.info("对象[{}]删除，级联删除实例文档 {} 条",
                 ontologyMeta.getUniqueIdentifier(), response.getDeleted());
+        vectorSyncService.deleteInstancesOfOntology(ontologyMeta.getUniqueIdentifier());
         return true;
     }
 

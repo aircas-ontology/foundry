@@ -123,12 +123,12 @@ public class OntologyActionMcpTools implements McpTools {
             参数 actionJson 为 ActionCreateOrUpdateParam 的 JSON 对象字符串，主要字段：
             - actionApi（必填）：行为 api，仅空间内唯一；displayName（必填）：显示名称；categoryId（必填）：行为分类 id（可先用 listActionCategories 查）。
             - actionKind（必填）：行为类别，可选 BASE 基础行为 / APPLICATION 应用行为 / TREE 行为树。
-            - ontologyIdentifier：对象唯一标识（操作范围）；BASE/APPLICATION 必填，TREE 和基础函数行为不传。
+            - ontologyIdentifier：对象唯一标识（操作范围）；BASE（基础函数除外）绑了属性/关系时必填，只建空壳草稿可不传；APPLICATION 可不传；TREE 不传。
             - ontologySpaceId：所属空间 id；行为树没有对象 id 反查空间，必须传。
             - subjectType：actionKind=BASE 时必填，可选 PROPERTY_VALUE 属性值 / LINK 实例关系 / BASIC_FUNCTION 基础函数（BASIC_OPERATOR 已停止新建）。
-            - operation：属性值/实例关系行为必填，可选 CREATE 新增 / UPDATE 修改 / DELETE 删除；基础函数不可传。
-            - storageGroup：目标存储分组（物理表名，main 主表不允许），仅属性值行为必填。
-            - functionApi：绑定的函数 api，应用行为必填（函数须已发布）；属性值/实例关系/基础函数行为不可传。
+            - operation：属性值/实例关系行为必填（只建空壳草稿可不传），可选 CREATE 新增 / UPDATE 修改 / DELETE 删除；基础函数不可传。
+            - storageGroup：目标存储分组（物理表名，main 主表不允许），仅属性值行为必填（只建空壳草稿可不传）。
+            - functionApi：绑定的函数 api，应用行为使用（发布前函数须已发布）；可不传，不绑算子只能保存为草稿且不能发布；属性值/实例关系/基础函数行为不可传。
             - mappingIns：入参映射数组（应用行为用，每行含 outputMode 等）；linkMapping：出参写属性/绑关系的映射，实例关系行为必填。
             - basicFunction：subjectType=BASIC_FUNCTION 时必填的基础函数配置（查询对象、聚合/查询、字段与条件；可选 writeBack 结果回写，
             查询方式把结果行追加到目标对象的子表分组、聚合方式把聚合值写进目标对象主表属性，不配就只返回结果）。
@@ -163,7 +163,7 @@ public class OntologyActionMcpTools implements McpTools {
     @Tool(description = """
             发布行为（对应 PUT /action/publish）。写操作：把行为状态从草稿(2)改为已发布(1)，发布后对智能体和调度可用。
             当用户新建/编辑行为后要求上线生效时使用。
-            绑算子的应用行为要求所绑函数已发布，否则报错；行为树同样走这里，发布前会用库里的树定义重新校验整树，不合法则拒绝发布。
+            空壳草稿拒绝发布：应用行为未绑算子、基础行为未绑对象/属性/关系时不能发布；绑了算子的要求函数已发布，否则报错；行为树同样走这里，发布前会用库里的树定义重新校验整树，不合法则拒绝发布。
             参数：ontologySpaceId 为对象空间 id（行为 api 仅空间内唯一，必须带空间定位）；actionApi 为行为 api。
             返回发布结果说明字符串。
             """)
@@ -294,15 +294,18 @@ public class OntologyActionMcpTools implements McpTools {
             - entityPrimaryKey：行为所属对象的实例主键，只涉及一个对象时用它，不支持数组。
             - entityPrimaryKeys：对象 id -> 实例主键 的映射，映射涉及的对象都要提供；行为绑关系时用保留键 from/to 传关系两端实例。
               值写成数组即批量测试：只选实例时各轴做笛卡尔积，选了非 main 分组的行时改为按下标配对成组，最多 50 组，逐组执行各自落库。
-            - inputParams：入参名 -> 数据位置数组（每个元素 {"entityPrimaryKey":..,"dataPrimaryKeys":{分组:行主键}}），
-              按算子入参单独指定读哪个实例/哪一行，多元素即批量候选值；命中时优先于 entityPrimaryKeys。
+            - inputParams：入参名/绑定行字段名 -> 数据位置。非 LIST 入参写一维数组，每个元素 {"ontologyIdentifier":..,"entityPrimaryKey":..,"dataPrimaryKeys":{分组:行主键}} 是一个批量候选，多个才按 inputMode 展开；
+              LIST 入参一维数组是这一次执行的列表元素（可来自不同对象/实例，一次执行不展开），要按候选展开就写二维数组（外层一个元素是一份完整列表），按 inputMode 展开；
+              二维候选里只有一个位置且没给 dataPrimaryKeys 时，这一组按该实例默认口径读整份列表（最近 10 行，配了 listReadRules 按规则）；
+              命中时优先于 entityPrimaryKeys。
             - outputParams：出参 key -> 写回位置 {"entityPrimaryKey":..,"dataPrimaryKeys":{..}}，
-              key 优先级：属性唯一标识 > 出参字段名 > 顶层算子出参名；不支持数组。
+              key 优先级：属性唯一标识 > 出参名.字段名（如 result.deviceId）> 出参字段名 > 顶层算子出参名；不支持数组。
             - dataPrimaryKey：分组表行主键，属性值-修改/删除必填；linkEntityPrimaryKey：关系对端实体主键（兼容写法，建议用 from/to）。
-            - params：来源为外部输入的参数取值（参数名 -> 值），固定值不传。
+            - params：来源为外部输入的参数取值（参数名 -> 值），固定值不传。可写成对象，也可写成一维对象数组（一组一份参数取值，
+              多组按 inputMode 展开；只给一份等同于对象写法）；数组值本身是 LIST 参数的内容，不参与展开。
             示例：{"ontologySpaceId":156,"actionApi":"syncSpeed","entityPrimaryKey":1,"params":{"factor":2}}
-            返回 ActionTestResultVO：actionApi、message 落库动作说明、result 算子返回结果（绑算子时）、
-            cases 批量测试时逐组的执行结果与失败原因。
+            返回 ActionTestResultVO：actionApi、message 落库动作说明、result 执行结果（绑算子时；JSON 结果直接是对象，
+            不需要再解析字符串）、cases 批量测试时逐组的执行结果与失败原因。
             """)
     public ActionTestResultVO testAction(
             @ToolParam(description = "ActionTestParam 的 JSON 对象字符串，字段见工具描述") String testParamJson) {

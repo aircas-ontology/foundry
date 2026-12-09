@@ -24,6 +24,9 @@ import java.util.List;
  * <p>同时注册 {@link McpServiceTokenFilter}，仅对 {@code /sse} 建连做服务令牌校验（服务级信任）。
  * 过滤器不声明为 {@code @Component}，改由本 {@link FilterRegistrationBean} 精确绑定 URL，避免被
  * Spring Boot 自动注册到 {@code /*} 造成重复拦截。</p>
+ *
+ * <p>另注册 {@link McpUnknownMethodFilter}：SDK 会把未知方法（如新协议的 {@code server/discover} 探查）回成
+ * HTTP 500，导致新版客户端版本协商直接失败而非回退旧协议，故在进入 SDK 前兜底为 404 + {@code -32601}。</p>
  */
 @Configuration
 public class McpServerConfig {
@@ -44,6 +47,22 @@ public class McpServerConfig {
         registration.addUrlPatterns("/sse", "/mcp");
         registration.setName("mcpServiceTokenFilter");
         registration.setOrder(1);
+        return registration;
+    }
+
+    /**
+     * 未知方法兜底，排在令牌校验之后：未过鉴权的调用方不应探到服务端协议能力。
+     * 端点随 {@code spring.ai.mcp.server.streamable-http.mcp-endpoint} 变化（默认 {@code /mcp}，
+     * STATELESS 与 STREAMABLE 传输共用该配置）。
+     */
+    @Bean
+    public FilterRegistrationBean<McpUnknownMethodFilter> mcpUnknownMethodFilterRegistration(
+            @Value("${spring.ai.mcp.server.streamable-http.mcp-endpoint:/mcp}") String mcpEndpoint) {
+        FilterRegistrationBean<McpUnknownMethodFilter> registration =
+                new FilterRegistrationBean<>(new McpUnknownMethodFilter());
+        registration.addUrlPatterns(mcpEndpoint);
+        registration.setName("mcpUnknownMethodFilter");
+        registration.setOrder(2);
         return registration;
     }
 }

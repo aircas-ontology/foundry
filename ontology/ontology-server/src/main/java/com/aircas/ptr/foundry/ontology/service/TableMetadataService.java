@@ -21,4 +21,14 @@ public interface TableMetadataService {
     void initSpaceSchema(String schemaName);
 
     Page<DatasourceTableVO> getTables(Integer spaceId, String keyword, Integer pageNum, Integer pageSize);
+
+    /**
+     * schema 下真实存在的表名；schema 不存在时返回空列表。
+     */
+    List<String> listTableNames(String schemaName);
+
+    /**
+     * schema 在数据湖中占用的磁盘字节数；schema 不存在时返回 0。
+     */
+    long getSchemaSizeBytes(String schemaName);
 }

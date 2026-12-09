@@ -406,7 +406,7 @@ public class CdcIncrementalSyncServiceImpl implements CdcIncrementalSyncService 
         int offset = 0;
         while (true) {
             List<Map<String, Object>> rows = lakeObjectMapper.queryMapsPage(
-                    schema, table, null, null, null, PAGE_SIZE, offset, hasDeletedField);
+                    schema, table, null, null, null, PAGE_SIZE, offset, hasDeletedField, null);
             if (CollectionUtils.isEmpty(rows)) {
                 break;
             }

@@ -23,6 +23,11 @@ public interface TableMetadataMapper {
 
     Integer countTables(@Param("schemaName") String schemaName, @Param("keyword") String keyword);
 
+    /**
+     * schema 在数据湖中占用的磁盘字节数；schema 不存在时返回 0。
+     */
+    Long querySchemaSizeBytes(@Param("schemaName") String schemaName);
+
     Boolean isColumnExist(@Param("schemaName") String schemaName,@Param("tableName") String tableName, @Param("columnName") String columnName);
 
 

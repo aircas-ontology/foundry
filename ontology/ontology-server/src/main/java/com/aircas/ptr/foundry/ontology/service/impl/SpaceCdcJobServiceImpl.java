@@ -6,6 +6,7 @@ import com.aircas.ptr.foundry.ontology.model.dto.elasticsearch.EsOntologySpaceDT
 import com.aircas.ptr.foundry.ontology.model.po.OntologySpace;
 import com.aircas.ptr.foundry.ontology.repository.elasticsearch.OntologySpaceRepository;
 import com.aircas.ptr.foundry.ontology.service.SpaceCdcJobService;
+import com.aircas.ptr.foundry.ontology.service.VectorSyncService;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.elasticsearch.client.elc.NativeQuery;
@@ -27,11 +28,14 @@ public class SpaceCdcJobServiceImpl implements SpaceCdcJobService {
     OntologySpaceRepository ontologySpaceRepository;
     @Autowired
     ElasticsearchOperations elasticsearchOperations;
+    @Autowired
+    VectorSyncService vectorSyncService;
 
     @Override
     public void handleCreateCdc(OntologySpace after) {
         EsOntologySpaceDTO esOntologySpaceDTO = OntologySpaceConverter.convert(after);
         ontologySpaceRepository.save(esOntologySpaceDTO);
+        vectorSyncService.syncSpace(esOntologySpaceDTO);
     }
 
     @Override
@@ -40,7 +44,10 @@ public class SpaceCdcJobServiceImpl implements SpaceCdcJobService {
             return false;
         }
         // 1. 更新对象空间元数据文档（ontology_space 索引）
-        ontologySpaceRepository.save(OntologySpaceConverter.convert(after));
+        EsOntologySpaceDTO esOntologySpaceDTO = OntologySpaceConverter.convert(after);
+        ontologySpaceRepository.save(esOntologySpaceDTO);
+        // 实例向量不随空间改名重算：实例的 embed_text 只取实例名本身
+        vectorSyncService.syncSpace(esOntologySpaceDTO);
 
         // 2. 实例文档（ontology_instance 索引）中来源于空间的字段：
         //    space_display_name = 空间 displayName；api_name 作为数据湖 schema（同时构成实例 pk/_id），
@@ -73,6 +80,7 @@ public class SpaceCdcJobServiceImpl implements SpaceCdcJobService {
         }
         // 1. 删除对象空间元数据文档
         ontologySpaceRepository.deleteById(before.getId().longValue());
+        vectorSyncService.deleteSpace(before.getId().longValue());
 
         // 2. 级联删除该空间下所有由数据湖同步来的实例对象文档
         //    （业务上空间下有对象时不允许删除，此处按 space_id 兜底清理残留实例）
@@ -82,6 +90,7 @@ public class SpaceCdcJobServiceImpl implements SpaceCdcJobService {
         var response = elasticsearchOperations.delete(deleteQuery, EsOntologyInstanceDTO.class);
         log.info("空间[{}]删除，级联删除实例文档 {} 条",
                 before.getId(), response.getDeleted());
+        vectorSyncService.deleteInstancesOfSpace(before.getId().longValue());
         return true;
     }
 

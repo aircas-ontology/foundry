@@ -50,6 +50,10 @@ public class ActionParamMappingVO {
     @Schema(description = "属性关联对象id", required = true, example = "abcd1234")
     private String ontologyUniqueIdentifier;
 
+    @Schema(description = "绑定对象的显示名称：PROPERTY 为该属性所属对象，OBJECT 为对象来源指定的对象；外部输入等不涉及对象时为空",
+            example = "舰船轨迹")
+    private String ontologyName;
+
     @Schema(description = "参数对应的对象属性ID", required = true, example = "fdsfa-gfdsagf-dfs")
     private String propertyUniqueIdentifier;
 
@@ -58,6 +62,10 @@ public class ActionParamMappingVO {
 
     @Schema(description = "参数对应属性的显示名称", example = "推力")
     private String displayName;
+
+    @Schema(description = "绑定属性的显示名称（与 displayName 同值，字段名对齐其余接口的 propertyDisplayName，供界面展示绑定关系）",
+            example = "推力")
+    private String propertyDisplayName;
 
     @Schema(description = "参数对应属性所在的存储分组（main 表示主表，其余为子表分组名）；"
             + "按行取参/写回时 dataPrimaryKeys 的分组名就用它，与执行侧同源实时取自对象属性定义，属性换分组后这里跟着变",

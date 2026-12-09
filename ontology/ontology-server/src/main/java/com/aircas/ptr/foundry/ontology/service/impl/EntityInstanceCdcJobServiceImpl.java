@@ -15,6 +15,7 @@ import com.aircas.ptr.foundry.ontology.repository.mainMapper.OntologyPropertyMap
 import com.aircas.ptr.foundry.ontology.repository.mainMapper.OntologySpaceMapper;
 import com.aircas.ptr.foundry.ontology.service.EntityInstanceCdcJobService;
 import com.aircas.ptr.foundry.ontology.service.EntityService;
+import com.aircas.ptr.foundry.ontology.service.VectorSyncService;
 import com.aircas.ptr.foundry.ontology.service.ActionRuleTriggerService;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import lombok.extern.slf4j.Slf4j;
@@ -69,6 +70,8 @@ public class EntityInstanceCdcJobServiceImpl implements EntityInstanceCdcJobServ
     EntityService entityService;
     @Autowired
     TableFieldMappingMapper tableFieldMappingMapper;
+    @Autowired
+    VectorSyncService vectorSyncService;
 
     @Autowired
     ActionRuleTriggerService actionRuleTriggerService;
@@ -201,6 +204,7 @@ public class EntityInstanceCdcJobServiceImpl implements EntityInstanceCdcJobServ
                 schema, table, pkValue, titleValue, row, meta, space);
         if (dto != null) {
             ontologyInstanceRepository.save(dto);
+            vectorSyncService.syncInstance(dto);
             log.debug("数据湖[{}.{}]实例文档同步成功, pk={}", schema, table, dto.getPk());
             syncGraphNode(meta.getUniqueIdentifier(), table, row, pkValue, dto.getName(), rebuildNode);
             // 行级事件到达后触发规则调度：监测条件按事件类型+对象+分组匹配，属性条件按表+变更字段过滤
@@ -273,6 +277,7 @@ public class EntityInstanceCdcJobServiceImpl implements EntityInstanceCdcJobServ
                 .build();
         var response = elasticsearchOperations.delete(deleteQuery, EsOntologyInstanceDTO.class);
         log.debug("数据湖实例文档删除, pk={}, 删除 {} 条", pk, response.getDeleted());
+        vectorSyncService.deleteInstance(pk);
     }
 
     /** 主表行被删除：实例文档与节点已删，再触发规则（删除后取不到当前值，新增/删除条件按删除前的行值判断） */

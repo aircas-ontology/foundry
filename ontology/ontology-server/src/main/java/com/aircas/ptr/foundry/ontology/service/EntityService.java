@@ -27,6 +27,12 @@ public interface EntityService {
 
     void deleteRelationsByLinkId(String linkId);
 
+    /**
+     * 删除一条实例关系：按关系定义与两端实体主键定位边并从图库删除。
+     * <p>幂等：边已不存在时直接返回，重复删除不报错。</p>
+     */
+    void deleteEntityRelation(String linkUniqIdentifier, Object entityPrimaryKeyFrom, Object entityPrimaryKeyTo);
+
     void deleteNodesAndRelationsByOntologyId(String ontologyUniqueIdentifier);
 
     /**
@@ -73,6 +79,12 @@ public interface EntityService {
                                                  Map<String, Integer> maxRowsByProperty);
 
     Page<EntityInfoVO> getEntities(String ontologyUniqueIdentifier, String propertyName, Object propertyValue, Integer pageNum, Integer pageSize, Boolean needFilterVisibility);
+
+    /**
+     * 带关键字模糊搜索的分页查询：keyword 非空时按名称键（无名称键回退主键）模糊匹配，忽略 propertyName/propertyValue。
+     */
+    Page<EntityInfoVO> getEntities(String ontologyUniqueIdentifier, String propertyName, Object propertyValue, String keyword,
+                                   Integer pageNum, Integer pageSize, Boolean needFilterVisibility);
 
     List<EntityNode> getByByOntologyUniqIdentifier(String ontologyIdentifier);
 
@@ -131,6 +143,14 @@ public interface EntityService {
      */
     Page<List<EntityPropertyGenericQueryVO>> genericAggregateUnion(EntityUnionAggregateParam param);
 
+    /**
+     * 跨对象合并查询：每个对象各查一遍同一批字段，SQL 层 UNION ALL 拼起来后统一分页、统一算总行数。
+     *
+     * <p>与 {@link #genericQuery} 逐对象查再在内存合并的差别：分页与总数要作用在整批结果上，
+     * 各对象各查一页再拼会让页码失去意义。字段按 apiName 共用，各对象按自己的属性表解析。</p>
+     */
+    Page<List<EntityPropertyGenericQueryVO>> genericQueryUnion(EntityUnionQueryParam param);
+
     EntityPropertyRowDetailVO getEntityPropertyRowDetail(EntityPropertyRowQueryParam param);
 
     Page<EntityPropertyRowDetailVO.PropertyGroupData> getEntityPropertyRowDetailPage(EntityPropertyRowPageQueryParam param);
@@ -141,6 +161,9 @@ public interface EntityService {
      *
      * <p>传了 entityPrimaryKey 就只取该实例在此分组下的数据行（实体不存在直接报错，与 row_detail 口径一致），
      * 不传则覆盖该对象全部实例的数据。</p>
+     *
+     * <p>filters 复用通用查询的过滤树（大于/小于/等于/IN/BETWEEN/LIKE 等）与值类型校验；
+     * 分组数据都在同一张表里，所以过滤属性只能是本分组的属性。</p>
      */
     List<EntityStorageGroupDataVO> queryByStorageGroup(List<EntityStorageGroupQueryParam> params);
 
@@ -162,6 +185,11 @@ public interface EntityService {
     Object convertWriteValue(Object value, OntologyProperty property);
 
     Integer countEntity(String datasourceSchema, String datasourceId);
+
+    /**
+     * 多张实体表的行数合计，供空间统计一次取回实例数量；tableNames 为空时返回 0。
+     */
+    long countEntities(String datasourceSchema, List<String> tableNames);
 
     void updateEntityRelation(EntityRelationUpdateParam param);
 

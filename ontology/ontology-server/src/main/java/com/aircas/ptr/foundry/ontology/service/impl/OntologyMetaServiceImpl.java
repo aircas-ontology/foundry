@@ -17,6 +17,7 @@ import com.aircas.ptr.foundry.ontology.model.enums.MetadataValueTypeEnum;
 import com.aircas.ptr.foundry.ontology.model.enums.OntologyExportTypeEnum;
 import com.aircas.ptr.foundry.ontology.model.enums.OntologyLinkTypeEnum;
 import com.aircas.ptr.foundry.ontology.model.enums.OntologyOrderByEnum;
+import com.aircas.ptr.foundry.ontology.model.enums.OntologySourceEnum;
 import com.aircas.ptr.foundry.ontology.model.enums.QuerySortEnum;
 import com.aircas.ptr.foundry.ontology.model.enums.Status;
 import com.aircas.ptr.foundry.ontology.model.param.*;
@@ -68,6 +69,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Queue;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -139,6 +141,12 @@ public class OntologyMetaServiceImpl extends ServiceImpl<OntologyMetaMapper, Ont
     @Override
     @Transactional(value = "mainTransactionManager")
     public String createOntology(OntologyMetaCreateParam ontologyCreateParam) {
+        return createOntology(ontologyCreateParam, OntologySourceEnum.MANUAL);
+    }
+
+    @Override
+    @Transactional(value = "mainTransactionManager")
+    public String createOntology(OntologyMetaCreateParam ontologyCreateParam, OntologySourceEnum source) {
         //参数校验:displayName,apiName,groupIds
         var duplicateDisplayName = getOne(new LambdaQueryWrapper<OntologyMeta>()
                 .eq(OntologyMeta::getOntologySpaceId, ontologyCreateParam.getSpaceId())
@@ -163,6 +171,7 @@ public class OntologyMetaServiceImpl extends ServiceImpl<OntologyMetaMapper, Ont
                 .status(Status.ENABLE.getValue())
                 .icon(ontologyCreateParam.getIconUrl())
                 .ontologySpaceId(ontologyCreateParam.getSpaceId())
+                .source(source == null ? OntologySourceEnum.MANUAL : source)
                 .build();
         //自主创建
         if (StringUtils.isEmpty(ontologyCreateParam.getParentOntologyUniqueIdentifier())) {
@@ -187,11 +196,17 @@ public class OntologyMetaServiceImpl extends ServiceImpl<OntologyMetaMapper, Ont
     @Override
     @Transactional(value = "chainedTransactionManager", rollbackFor = Exception.class)
     public String createOntologyWithProperties(OntologyAssetBuildParam param) {
+        return createOntologyWithProperties(param, OntologySourceEnum.ASSET_BUILD);
+    }
+
+    @Override
+    @Transactional(value = "chainedTransactionManager", rollbackFor = Exception.class)
+    public String createOntologyWithProperties(OntologyAssetBuildParam param, OntologySourceEnum source) {
         // 对象分类兜底：不传则挂到本空间对象分类根节点
         if (param.getCategoryId() == null) {
             param.setCategoryId(getOntologyCategoryRootId(param.getSpaceId()));
         }
-        var uniqueIdentifier = createOntology(param);
+        var uniqueIdentifier = createOntology(param, source);
 
         // 确保 properties 不为 null
         var properties = param.getProperties();
@@ -503,6 +518,11 @@ public class OntologyMetaServiceImpl extends ServiceImpl<OntologyMetaMapper, Ont
                     .ontologyUniqueIdentifier(action.getOntologyUniqueIdentifier() == null ? new ArrayList<>()
                             : action.getOntologyUniqueIdentifier().stream()
                             .map(id -> parentIdentifier.equals(id) ? childIdentifier : id)
+                            .distinct().collect(Collectors.toList()))
+                    // 属性引用里父对象的属性换成子对象的同名属性，绑在其他对象上的照旧
+                    .propertyUniqueIdentifier(action.getPropertyUniqueIdentifier() == null ? new ArrayList<>()
+                            : action.getPropertyUniqueIdentifier().stream()
+                            .map(id -> findChildOntologyProperty(parentProperties, childProps, id))
                             .distinct().collect(Collectors.toList()))
                     .icon(action.getIcon())
                     .build();
@@ -947,6 +967,8 @@ public class OntologyMetaServiceImpl extends ServiceImpl<OntologyMetaMapper, Ont
                         .parentUniqueIdentifier(v.getParentUniqueIdentifier())
                         .uniqueIdentifier(v.getUniqueIdentifier())
                         .displayName(v.getDisplayName())
+                        .source(v.getSource())
+                        .sourceName(OntologySourceEnum.nameOf(v.getSource()))
                         .childNodes(new ArrayList<>())
                         .build()));
         return metaMap.values().stream().filter(v -> StringUtils.isEmpty(v.getParentUniqueIdentifier())).map(parent ->
@@ -972,6 +994,8 @@ public class OntologyMetaServiceImpl extends ServiceImpl<OntologyMetaMapper, Ont
                         .parentUniqueIdentifier(v.getParentUniqueIdentifier())
                         .uniqueIdentifier(v.getUniqueIdentifier())
                         .displayName(v.getDisplayName())
+                        .source(v.getSource())
+                        .sourceName(OntologySourceEnum.nameOf(v.getSource()))
                         .childNodes(new ArrayList<>())
                         .build(),
                 (a, b) -> a));
@@ -1281,12 +1305,18 @@ public class OntologyMetaServiceImpl extends ServiceImpl<OntologyMetaMapper, Ont
     @SneakyThrows
     @Override
     public List<String> importOntologiesFromJson(String jsonContent) {
+        return importOntologiesFromJson(jsonContent, OntologySourceEnum.IMPORT);
+    }
+
+    @SneakyThrows
+    @Override
+    public List<String> importOntologiesFromJson(String jsonContent, OntologySourceEnum source) {
         List<OntologyCreateDTO> ontologyList = objectMapper.readValue(jsonContent, new TypeReference<List<OntologyCreateDTO>>() {
         });
         List<String> failedOntology = Lists.newArrayList();
         ontologyList.forEach(dto -> {
             try {
-                proxyService.importOntology(dto);
+                proxyService.importOntology(dto, null, source);
             } catch (Exception e) {
                 log.error("对象 {} 导入失败", dto.getMetadata().getDisplayName(), e);
                 failedOntology.add(dto.getMetadata().getDisplayName());
@@ -1298,6 +1328,12 @@ public class OntologyMetaServiceImpl extends ServiceImpl<OntologyMetaMapper, Ont
     @SneakyThrows
     @Override
     public List<String> importOntologiesToSpaceFromJson(Integer targetSpaceId, String jsonContent) {
+        return importOntologiesToSpaceFromJson(targetSpaceId, jsonContent, OntologySourceEnum.IMPORT);
+    }
+
+    @SneakyThrows
+    @Override
+    public List<String> importOntologiesToSpaceFromJson(Integer targetSpaceId, String jsonContent, OntologySourceEnum source) {
         // 尝试读取为完整空间结构，如果失败则按对象列表处理
         List<OntologyCreateDTO> ontologyList;
         try {
@@ -1327,7 +1363,7 @@ public class OntologyMetaServiceImpl extends ServiceImpl<OntologyMetaMapper, Ont
                 // 检查并删除冲突对象（按 displayName 或 apiName 匹配）
                 deleteConflictingOntology(targetSpaceId, metaData.getDisplayName(), metaData.getApiName());
 
-                var result = proxyService.importOntology(dto, targetSpaceId);
+                var result = proxyService.importOntology(dto, targetSpaceId, source);
                 if (result != null) {
                     // 查询新创建的对象 uniqueIdentifier
                     var meta = getOne(new LambdaQueryWrapper<OntologyMeta>()
@@ -1399,7 +1435,25 @@ public class OntologyMetaServiceImpl extends ServiceImpl<OntologyMetaMapper, Ont
 
     @Transactional(value = "mainTransactionManager")
     public Map<String, Object> importOntology(OntologyCreateDTO dto) {
-        return importOntology(dto, null);
+        return importOntology(dto, null, OntologySourceEnum.IMPORT);
+    }
+
+    /**
+     * 导入文件里同一对象的属性 apiName 查重，不区分大小写：{@code name} 与 {@code NAME} 落库后
+     * CDC 侧会被当成同一列。放在建对象、建分类之前，整单失败并点名冲突属性，避免导一半才回滚。
+     */
+    private void validateImportedPropertyApiNames(String ontologyDisplayName, List<OntologyPropertyDTO> properties) {
+        if (CollectionUtils.isEmpty(properties)) {
+            return;
+        }
+        Map<String, String> seenApiNames = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+        for (var property : properties) {
+            String previous = seenApiNames.putIfAbsent(property.getApiName(), property.getApiName());
+            PreconditionUtils.checkArgument(previous == null,
+                    String.format("对象【%s】属性 apiName【%s】与【%s】重复（不区分大小写），同一对象内属性标识必须唯一",
+                            ontologyDisplayName, property.getApiName(), previous),
+                    HttpStatus.BAD_REQUEST);
+        }
     }
 
     /**
@@ -1412,9 +1466,16 @@ public class OntologyMetaServiceImpl extends ServiceImpl<OntologyMetaMapper, Ont
      */
     @Transactional(value = "mainTransactionManager")
     public Map<String, Object> importOntology(OntologyCreateDTO dto, Integer targetSpaceId) {
+        return importOntology(dto, targetSpaceId, OntologySourceEnum.IMPORT);
+    }
+
+    @Transactional(value = "mainTransactionManager")
+    public Map<String, Object> importOntology(OntologyCreateDTO dto, Integer targetSpaceId, OntologySourceEnum source) {
 
         var metaData = dto.getMetadata();
         PreconditionUtils.checkNotNull(metaData, "ontology meta data is null");
+        //属性 apiName 大小写不敏感查重：name 与 NAME 落库后 CDC 会当成同一列，必须建对象前拦住
+        validateImportedPropertyApiNames(metaData.getDisplayName(), dto.getProperties());
         //保存基本信息
         var space = targetSpaceId != null ? spaceService.getById(targetSpaceId)
                 : spaceService.getOne(new LambdaQueryWrapper<OntologySpace>()
@@ -1462,6 +1523,7 @@ public class OntologyMetaServiceImpl extends ServiceImpl<OntologyMetaMapper, Ont
                 .uniqueIdentifier(IdGenerator.generateUUID())
                 .ontologySpaceId(space.getId())
                 .ontologyCategoryId(ontologyCategoryId)
+                .source(source == null ? OntologySourceEnum.IMPORT : source)
                 .build();
         save(meta);
         //保存属性分类：JSON 未携带分类树时，与正常创建对象一致，默认建根节点"全部"

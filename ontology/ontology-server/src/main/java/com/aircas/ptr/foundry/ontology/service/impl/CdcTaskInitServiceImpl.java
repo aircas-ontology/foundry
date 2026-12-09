@@ -43,12 +43,30 @@ public class CdcTaskInitServiceImpl implements CdcTaskInitService {
     private  String tableOntologyProperty;
     @Value("${cdc.ontology-link-group}")
     private  String tableOntologyLinkGroup;
+    @Value("${cdc.ontology-action:ontology.ontology_action}")
+    private  String tableOntologyAction;
 
-    private static final String TASK_1_NAME = "entity-datasource-cdc";
+
+    @Value("${cdc.connector-task1-name:entity-datasource-cdc}")
+    private  String TASK_1_NAME;
+    @Value("${cdc.connector-task2-name:ontology-meta-cdc}")
+    private  String TASK_2_NAME;
+    @Value("${cdc.connector-task3-name:entity-space-cdc}")
+    private  String TASK_3_NAME;
+    @Value("${cdc.connector-task4-name:entity-property-cdc}")
+    private  String TASK_4_NAME;
+    @Value("${cdc.connector-task5-name:entity-link-group-cdc}")
+    private  String TASK_5_NAME;
+    @Value("${cdc.connector-task6-name:ontology-action-cdc}")
+    private  String TASK_6_NAME;
+
+
+
+   /* private static final String TASK_1_NAME = "entity-datasource-cdc";
     private static final String TASK_2_NAME = "ontology-meta-cdc";
     private static final String TASK_3_NAME = "ontology-space-cdc";
     private static final String TASK_4_NAME="ontology-property-cdc";
-    private static final String TASK_5_NAME="ontology-link-group-cdc";
+    private static final String TASK_5_NAME="ontology-link-group-cdc";*/
 
 
     private final Map<String,String> publicationNameConfig=new HashMap<>();
@@ -63,6 +81,8 @@ public class CdcTaskInitServiceImpl implements CdcTaskInitService {
         this.slotNameConfig.put(tableOntologySpace,"ontology_space_slot");
         this.slotNameConfig.put(tableOntologyProperty,"ontology_property_slot");
         this.slotNameConfig.put(tableOntologyLinkGroup,"ontology_link_group_slot");
+        this.publicationNameConfig.put(tableOntologyAction,"ontology_action_publication");
+        this.slotNameConfig.put(tableOntologyAction,"ontology_action_slot");
     }
 
     /**
@@ -112,6 +132,13 @@ public class CdcTaskInitServiceImpl implements CdcTaskInitService {
         }else {
             updateConnector(TASK_5_NAME,ontologyLinkGroupTaskConfig);
         }
+        Map<String,Object> ontologyActionTaskConfig = createOntologyTaskConfig(tableOntologyAction);
+        if (!connectorSet.contains(TASK_6_NAME)){
+            ConnectorDTO res = createConnector(TASK_6_NAME, ontologyActionTaskConfig);
+            log.info("创建连接器 {} 成功,{}", TASK_6_NAME, JSONObject.toJSONString(res));
+        }else {
+            updateConnector(TASK_6_NAME, ontologyActionTaskConfig);
+        }
 
         log.info("========== CDC 任务初始化完成 ==========");
     }
@@ -122,7 +149,8 @@ public class CdcTaskInitServiceImpl implements CdcTaskInitService {
      *
      * @return Result<String> - 创建结果
      */
-    private Map<String, Object> createEntityDatasourceCdcConfig(String connectorName) {
+    private Map<String, Object>
+    createEntityDatasourceCdcConfig(String connectorName) {
         log.info("开始创建 CDC 连接器: {}", connectorName);
 
         // 构建连接器配置
@@ -136,11 +164,11 @@ public class CdcTaskInitServiceImpl implements CdcTaskInitService {
         config.put("database.server.name", "entity_datasource_server");
         config.put("topic.prefix", "entity_datasource_server");
         config.put("plugin.name", "pgoutput");
-        config.put("publication.name", "entity_datasource_publication");
+        config.put("publication.name", "entity_datasource_publication_1201");
         config.put("publication.autocreate.mode", "all_tables");
         config.put("include.schema.changes", "true");
         config.put("snapshot.mode", "initial");
-        config.put("slot.name", "entity_datasource_slot");
+        config.put("slot.name", "entity_datasource_slot_1201");
         config.put("poll.interval.ms", "1000");
         config.put("key.converter", "org.apache.kafka.connect.json.JsonConverter");
         config.put("value.converter", "org.apache.kafka.connect.json.JsonConverter");

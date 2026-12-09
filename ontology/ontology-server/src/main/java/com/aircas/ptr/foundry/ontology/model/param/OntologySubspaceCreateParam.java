@@ -18,7 +18,7 @@ import jakarta.validation.constraints.NotNull;
 import java.util.List;
 
 /**
- * 创建子空间请求参数：基于已有空间选择对象、实例、属性（含筛选条件）、关系、函数和行为，生成新的子空间。
+ * 创建子空间请求参数：基于已有空间选择对象、实例、属性（含筛选条件）、关系、函数、行为和行为树，生成新的子空间。
  */
 @Data
 @SuperBuilder
@@ -59,7 +59,8 @@ public class OntologySubspaceCreateParam {
     @Schema(name = "selectedFunctionApis", description = "选中的函数编号（函数 api）。只复制父空间中类型为脚本或外部 API 的算子，复制后出现在新主题的函数列表")
     private List<String> selectedFunctionApis;
 
-    @Schema(name = "selectedActionIds", description = "选中的行为 id，对应 ontology_action.id，如 138。须为父空间已发布行为，复制后出现在新主题的行为列表和行为分类树")
+    @Schema(name = "selectedActionIds", description = "选中的行为或行为树 id，对应 ontology_action.id，如 138。须为父空间已发布记录。"
+            + "行为引用的对象、属性、关系、函数必须一并选中；行为树节点的行为按 api 引用，树里绑定的行为必须一并选中（复制后出现在新主题的行为列表和行为分类树）")
     private List<Long> selectedActionIds;
 
     /**

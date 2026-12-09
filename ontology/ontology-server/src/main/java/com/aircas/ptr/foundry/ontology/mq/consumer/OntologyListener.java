@@ -3,10 +3,12 @@ import com.aircas.ptr.foundry.common.util.JsonUtil;
 import com.alibaba.fastjson2.JSONReader;
 import com.alibaba.fastjson2.TypeReference;
 import com.aircas.ptr.foundry.ontology.model.dto.cdc.DebeziumEnvelopeDTO;
+import com.aircas.ptr.foundry.ontology.model.dto.cdc.OntologyActionCdcDTO;
 import com.aircas.ptr.foundry.ontology.model.po.OntologyLinkGroup;
 import com.aircas.ptr.foundry.ontology.model.po.OntologyMeta;
 import com.aircas.ptr.foundry.ontology.model.po.OntologyProperty;
 import com.aircas.ptr.foundry.ontology.model.po.OntologySpace;
+import com.aircas.ptr.foundry.ontology.service.ActionCdcJobService;
 import com.aircas.ptr.foundry.ontology.service.LinkGroupCdcJobService;
 import com.aircas.ptr.foundry.ontology.service.MetaCdcJobService;
 import com.aircas.ptr.foundry.ontology.service.PropertyCdcJobService;
@@ -32,6 +34,8 @@ public class OntologyListener {
     PropertyCdcJobService propertyCdcJobService;
     @Autowired
     LinkGroupCdcJobService linkGroupCdcJobService;
+    @Autowired
+    ActionCdcJobService actionCdcJobService;
 
 
     @KafkaListener(topics = "${cdc.ontology-topic-prefix}.${cdc.ontology-meta}", groupId = "${cdc.consumer-group:cdc-monitor-group}")
@@ -116,6 +120,28 @@ public class OntologyListener {
             linkGroupCdcJobService.handleUpdateCdc(ontologyLinkGroupDebeziumEnvelopeDTO.getBefore(),ontologyLinkGroupDebeziumEnvelopeDTO.getAfter());
         }else if(Objects.equals(op, "d")){
             linkGroupCdcJobService.handleDeleteCdc(ontologyLinkGroupDebeziumEnvelopeDTO.getBefore());
+        }
+    }
+
+    @KafkaListener(topics = "${cdc.ontology-topic-prefix}.${cdc.ontology-action}", groupId = "${cdc.consumer-group:cdc-monitor-group}")
+    public void actionCdc(ConsumerRecord<String, String> record) {
+        log.debug("action CDC message, key={}, value={}", record.key(), record.value());
+        DebeziumEnvelopeDTO<OntologyActionCdcDTO> actionEnvelope = JsonUtil.parseObject(record.value(), new TypeReference<>() {
+        }, JSONReader.Feature.SupportSmartMatch);
+        if (actionEnvelope == null || actionEnvelope.getOp() == null) {
+            log.warn("action CDC 消息解析为空或缺少 op 字段, key={}", record.key());
+            return;
+        }
+        String op = actionEnvelope.getOp();
+        log.debug("action CDC, op={}, id={}", op,
+                actionEnvelope.getAfter() != null ? actionEnvelope.getAfter().getId() : null);
+        // op=r 为 Debezium 快照读（initial snapshot），语义等同新增文档
+        if(Objects.equals(op, "c") || Objects.equals(op, "r")){
+            actionCdcJobService.handleCreateCdc(actionEnvelope.getAfter());
+        }else if(Objects.equals(op, "u")){
+            actionCdcJobService.handleUpdateCdc(actionEnvelope.getBefore(), actionEnvelope.getAfter());
+        }else if(Objects.equals(op, "d")){
+            actionCdcJobService.handleDeleteCdc(actionEnvelope.getBefore());
         }
     }
 }

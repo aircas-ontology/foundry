@@ -9,17 +9,21 @@ import com.aircas.ptr.foundry.ontology.model.param.OntologyCategoryDeleteParam;
 import com.aircas.ptr.foundry.ontology.model.param.OntologyCategoryUpdateParam;
 import com.aircas.ptr.foundry.ontology.model.po.OntologyCategory;
 import com.aircas.ptr.foundry.ontology.model.po.OntologyMeta;
+import com.aircas.ptr.foundry.ontology.model.po.OntologyProperty;
 import com.aircas.ptr.foundry.ontology.model.vo.OntologyCategoryVO;
 import com.aircas.ptr.foundry.ontology.model.vo.OntologyMetaStatisticVO;
 import com.aircas.ptr.foundry.ontology.repository.mainMapper.OntologyCategoryMapper;
 import com.aircas.ptr.foundry.ontology.repository.mainMapper.OntologyMetaMapper;
+import com.aircas.ptr.foundry.ontology.service.EntityService;
 import com.aircas.ptr.foundry.ontology.service.OntologyCategoryService;
+import com.aircas.ptr.foundry.ontology.service.OntologyPropertyService;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.spring.service.impl.ServiceImpl;
 import com.google.common.collect.Lists;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.collections4.CollectionUtils;
 import org.apache.commons.collections4.MapUtils;
+import org.apache.commons.lang3.StringUtils;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -37,6 +41,12 @@ public class OntologyCategoryServiceImpl extends ServiceImpl<OntologyCategoryMap
 
     @Resource
     private OntologyMetaServiceImpl ontologyMetaService;
+
+    @Resource
+    private OntologyPropertyService ontologyPropertyService;
+
+    @Resource
+    private EntityService entityService;
 
     @Transactional(transactionManager = "mainTransactionManager")
     @Override
@@ -240,10 +250,12 @@ public class OntologyCategoryServiceImpl extends ServiceImpl<OntologyCategoryMap
         // 整个空间的对象计数一次批量取数，替代逐对象 4N 次查询
         var statisticMap = ontologyMetaService.batchBuildStatistic(spaceId,
                 metas.stream().map(OntologyMeta::getUniqueIdentifier).collect(Collectors.toList()));
+        var entityCountMap = buildEntityCountMap(
+                metas.stream().map(OntologyMeta::getUniqueIdentifier).collect(Collectors.toList()));
         long statisticTime = System.currentTimeMillis();
         log.info("[getCategoryTree] spaceId={} 批量统计耗时={}ms", spaceId, statisticTime - metaQueryTime);
 
-        var result = buildCategoryVO(roots.get(0), categoryMap, metaMap, displayMap, statisticMap);
+        var result = buildCategoryVO(roots.get(0), categoryMap, metaMap, displayMap, statisticMap, entityCountMap);
         long buildTreeEndTime = System.currentTimeMillis();
         log.info("[getCategoryTree] spaceId={} 构建分类树耗时={}ms", spaceId, buildTreeEndTime - statisticTime);
 
@@ -262,7 +274,8 @@ public class OntologyCategoryServiceImpl extends ServiceImpl<OntologyCategoryMap
                                                Map<Integer, List<OntologyCategory>> categoryMap,
                                                Map<Integer, List<OntologyMeta>> metaMap,
                                                Map<String, String> displayMap,
-                                               Map<String, OntologyMetaStatisticVO> statisticMap) {
+                                               Map<String, OntologyMetaStatisticVO> statisticMap,
+                                               Map<String, Integer> entityCountMap) {
 
         var vo = new OntologyCategoryVO()
                 .setCategoryId(category.getId())
@@ -274,7 +287,8 @@ public class OntologyCategoryServiceImpl extends ServiceImpl<OntologyCategoryMap
                 var metaInfoVO = DataConverter.convert(v);
                 metaInfoVO.setParentOntologyDisplayName(displayMap.get(v.getParentUniqueIdentifier()));
                 var statistic = statisticMap.get(v.getUniqueIdentifier());
-                metaInfoVO.setPropertyCount(statistic.getPropertyCount())
+                metaInfoVO.setEntityCount(entityCountMap.getOrDefault(v.getUniqueIdentifier(), 0))
+                        .setPropertyCount(statistic.getPropertyCount())
                         .setRelationCount(statistic.getRelationCount())
                         .setActionCount(statistic.getActionCount());
                 return metaInfoVO;
@@ -285,10 +299,52 @@ public class OntologyCategoryServiceImpl extends ServiceImpl<OntologyCategoryMap
         var children = categoryMap.get(category.getId());
         if (CollectionUtils.isNotEmpty(children)) {
             vo.setChildren(children.stream()
-                    .map(child -> buildCategoryVO(child, categoryMap, metaMap, displayMap, statisticMap))
+                    .map(child -> buildCategoryVO(child, categoryMap, metaMap, displayMap, statisticMap, entityCountMap))
                     .collect(Collectors.toList()));
         }
         return vo;
+    }
+
+    /**
+     * 批量统计对象实例数；多个对象共用同一张实体主表时只查询一次。
+     * 未绑定主表或数据湖不可达时返回 0，不影响分类树主体数据。
+     */
+    private Map<String, Integer> buildEntityCountMap(List<String> ontologyIdentifiers) {
+        if (CollectionUtils.isEmpty(ontologyIdentifiers)) {
+            return Collections.emptyMap();
+        }
+        var result = new HashMap<String, Integer>(ontologyIdentifiers.size());
+        ontologyIdentifiers.forEach(identifier -> result.put(identifier, 0));
+
+        var tableCountCache = new HashMap<String, Integer>();
+        ontologyPropertyService.list(new LambdaQueryWrapper<OntologyProperty>()
+                        .eq(OntologyProperty::getIsPrimaryKey, 1)
+                        .in(OntologyProperty::getOntologyUniqueIdentifier, ontologyIdentifiers))
+                .stream()
+                .filter(pk -> StringUtils.isNotEmpty(pk.getOntologyUniqueIdentifier()))
+                .filter(pk -> StringUtils.isNotEmpty(pk.getDatasourceSchema())
+                        && StringUtils.isNotEmpty(pk.getDatasourceId()))
+                .forEach(pk -> {
+                    var schema = pk.getDatasourceSchema();
+                    var table = pk.getDatasourceId();
+                    var count = tableCountCache.computeIfAbsent(schema + '\u0000' + table,
+                            key -> countEntityTable(schema, table));
+                    result.put(pk.getOntologyUniqueIdentifier(), count);
+                });
+        return result;
+    }
+
+    private int countEntityTable(String schema, String table) {
+        if (table.indexOf('"') >= 0) {
+            return 0;
+        }
+        try {
+            var count = entityService.countEntity(schema, table);
+            return count == null ? 0 : count;
+        } catch (Exception e) {
+            log.warn("分类树实例数量取数失败，schema={}，table={}", schema, table, e);
+            return 0;
+        }
     }
 
 }

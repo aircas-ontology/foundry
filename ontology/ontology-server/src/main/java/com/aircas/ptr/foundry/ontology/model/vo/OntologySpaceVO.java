@@ -55,6 +55,9 @@ public class OntologySpaceVO {
     @Schema(description = "对象属性统计")
     private Integer propertyCount;
 
+    @Schema(name = "entityCount", description = "实例数量（空间内对象主表行数合计，共用同一主表只计一次）")
+    private Integer entityCount;
+
 
     /**
      * 对象关系统计

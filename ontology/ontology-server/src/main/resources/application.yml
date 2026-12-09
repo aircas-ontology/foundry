@@ -103,7 +103,36 @@ cdc:
   ontology-space: ontology.ontology_space
   ontology-property: ontology.ontology_property
   ontology-link-group: ontology.ontology_link_group
+  ontology-action: ontology.ontology_action
   entity-datasource-prefix: entity_datasource_server
+  connector-task1-name: entity-datasource-cdc_1201
+  connector-task2-name: ontology-meta-cdc
+  connector-task3-name: ontology-space-cdc
+  connector-task4-name: ontology-property-cdc
+  connector-task5-name: ontology-link-group-cdc
+  connector-task6-name: ontology-action-cdc
+
+
+# 向量检索投影（Milvus）
+foundry:
+  integration:
+    milvus:
+      enabled: false
+      token:
+      db-name: default
+      collection:
+        space: ontology_space_vec
+        meta: ontology_meta_vec
+        property: ontology_property_vec
+        link: ontology_link_vec
+        action: ontology_action_vec
+        instance: ontology_instance_vec
+    embedding:
+      api-key:
+      path: /v1/embeddings
+      timeout-ms: 8000
+      # 全量重灌一次提交多少条文本给 embedding（按服务端的批量上限调，超过会被拒）
+      batch-size: 64
 
 rabbitmq:
   exchange: entity.schema.exchange
@@ -117,8 +146,8 @@ ontology:
     enable: true
   space-binding:
     users:
-      admin2: 89
-      admin3: 88
+      admin2: 47
+      admin3: 157
   # 函数编排（LiteFlow 组合函数）运行期配置
   composite:
     # JS 转换脚本通过 node 子进程执行（JDK17 无 Nashorn/GraalJS），可用值：node 的绝对路径或命令名

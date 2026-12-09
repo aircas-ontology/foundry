@@ -1,0 +1,107 @@
+version: '3.8'
+
+services:
+  etcd:
+    restart: always
+    image: quay.io/coreos/etcd:v3.5.18
+    container_name: ontology-milvus-etcd
+    environment:
+      - ETCD_AUTO_COMPACTION_MODE=revision
+      - ETCD_AUTO_COMPACTION_RETENTION=1000
+      - ETCD_QUOTA_BACKEND_BYTES=4294967296
+      - ETCD_SNAPSHOT_COUNT=50000
+      - TZ=UTC
+    volumes:
+      - ./etcd-data:/etcd
+    command: etcd -advertise-client-urls=http://etcd:2379 -listen-client-urls http://0.0.0.0:2379 --data-dir /etcd
+    healthcheck:
+      test: ["CMD", "etcdctl", "endpoint", "health"]
+      interval: 30s
+      timeout: 20s
+      retries: 3
+    networks:
+      - dynamic-ontology-net
+
+  minio:
+    restart: always
+    image: minio/minio:RELEASE.2023-03-20T20-16-18Z
+    container_name: ontology-milvus-minio
+    # 沿用镜像默认凭据：milvus 侧只注入了 MINIO_ADDRESS，没覆盖 accessKey/secretKey，改了这里就连不上
+    environment:
+      - MINIO_ACCESS_KEY=minioadmin
+      - MINIO_SECRET_KEY=minioadmin
+      - TZ=UTC
+    volumes:
+      - ./minio-data:/minio_data
+    command: minio server /minio_data --console-address ":9001"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
+      interval: 30s
+      timeout: 20s
+      retries: 3
+    networks:
+      - dynamic-ontology-net
+
+  milvus:
+    restart: always
+    image: milvusdb/milvus:v2.6.22
+    container_name: ontology-milvus
+    command: ["milvus", "run", "standalone"]
+    # 官方 standalone 编排自带这一项：默认 seccomp 配置会拦下 milvus 用到的部分系统调用
+    security_opt:
+      - seccomp:unconfined
+    environment:
+      - ETCD_ENDPOINTS=etcd:2379
+      - MINIO_ADDRESS=minio:9000
+      - TZ=UTC
+    ports:
+      - "19530:19530"   # SDK/gRPC
+      - "9091:9091"     # 健康检查 + metrics
+    volumes:
+      - ./milvus-data:/var/lib/milvus
+    ulimits:
+      nofile:
+        soft: 65536
+        hard: 65536
+    logging:
+      driver: json-file
+      options:
+        max-size: "100m"
+        max-file: "3"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9091/healthz"]
+      interval: 30s
+      timeout: 20s
+      retries: 5
+      start_period: 90s
+    depends_on:
+      etcd:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+    networks:
+      - dynamic-ontology-net
+
+  attu:
+    restart: always
+    image: zilliz/attu:latest
+    container_name: ontology-milvus-attu
+    # 同一网络内直接用服务名解析，不需要绕宿主机端口回环
+    environment:
+      - MILVUS_URL=milvus:19530
+      - TZ=UTC
+    ports:
+      - "8000:3000"     # 浏览器访问的网页端口
+    depends_on:
+      - milvus
+    networks:
+      - dynamic-ontology-net
+
+networks:
+  dynamic-ontology-net:
+    # 宿主机上 172.16/192.168 的地址池已被占满，不写死子网会报 "all predefined address pools have been fully subnetted"
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 10.225.0.0/16
+          gateway: 10.225.0.1

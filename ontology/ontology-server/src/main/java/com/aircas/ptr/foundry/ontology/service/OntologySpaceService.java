@@ -10,6 +10,7 @@ import com.aircas.ptr.foundry.ontology.model.po.OntologySpace;
 import com.aircas.ptr.foundry.ontology.model.vo.OntologySpaceCanvasCreateVO;
 import com.aircas.ptr.foundry.ontology.model.vo.OntologySpaceStatisticVO;
 import com.aircas.ptr.foundry.ontology.model.vo.OntologySpaceVO;
+import com.aircas.ptr.foundry.ontology.model.vo.OntologyTopicStatisticVO;
 import com.aircas.ptr.foundry.ontology.model.vo.OntologySubspaceCreateVO;
 import com.baomidou.mybatisplus.spring.service.IService;
 import org.springframework.web.multipart.MultipartFile;
@@ -58,6 +59,16 @@ public interface OntologySpaceService extends IService<OntologySpace> {
     List<OntologySpaceVO> querySpaceByName(String name);
 
     OntologySpaceStatisticVO getStatistic(Integer spaceId);
+
+    /**
+     * 统计当前用户可见的全部主题：逐主题给出与 {@link #getStatistic} 同一套指标，再给出合计。
+     *
+     * <p>不接收入参，当前用户取自 access-token（{@code UserContextHolder}），
+     * 主题可见性与 {@code GET /space?type=1} 同一口径。</p>
+     *
+     * @return 每个主题的统计（按主题 id 倒序）与合计
+     */
+    OntologyTopicStatisticVO getTopicStatistic();
 
     void deleteSpace(Integer spaceId);
 

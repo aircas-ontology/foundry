@@ -40,13 +40,16 @@ public interface DataLakeObjectMapper extends BaseMapper<Object> {
     /**
      * 按主键升序分页取主键值，lastKey 传上一页最后一个主键（keyset 分页，不用 OFFSET）。
      * <p>批量执行按页处理实例，避免一次把整表主键读进内存；lastKey 为空表示第一页。</p>
+     * <p>{@code binaryCollation} 为真时排序与游标比较都改用 {@code COLLATE "C"}：字符串主键按库默认排序翻页，
+     * 两个不同的值可能被判成相等而整批漏掉。整型主键不允许带 COLLATE，所以按主键类型分别拼。</p>
      */
     List<Object> queryPrimaryKeyValuePage(@Param("schemaName") String schemaName,
                                           @Param("tableName") String tableName,
                                           @Param("primaryKeyColumnName") String primaryKeyColumnName,
                                           @Param("lastKey") Object lastKey,
                                           @Param("limit") Integer limit,
-                                          @Param("hasDeletedField") Boolean hasDeletedField);
+                                          @Param("hasDeletedField") Boolean hasDeletedField,
+                                          @Param("binaryCollation") Boolean binaryCollation);
 
     List<Map<String, Object>> queryPrimaryKeyAndTitleKeyValue(@Param("schemaName") String schemaName,
                                                               @Param("tableName") String tableName,
@@ -61,8 +64,9 @@ public interface DataLakeObjectMapper extends BaseMapper<Object> {
                                                 @Param("filterColumnValue") Object filterColumnValue,
                                                 @Param("limit") Integer limit,
                                                 @Param("offset") Integer offset,
-                                                @Param("hasDeletedField") Boolean hasDeletedField) {
-        var records = queryMapsPage(schemaName, tableName, columnNames, filterColumnName, filterColumnValue, limit, offset, hasDeletedField);
+                                                @Param("hasDeletedField") Boolean hasDeletedField,
+                                                @Param("filterOp") String filterOp) {
+        var records = queryMapsPage(schemaName, tableName, columnNames, filterColumnName, filterColumnValue, limit, offset, hasDeletedField, filterOp);
         return populate(schemaName, records, tableName, columnNames);
     }
 
@@ -73,24 +77,26 @@ public interface DataLakeObjectMapper extends BaseMapper<Object> {
                                             @Param("filterColumnValue") Object filterColumnValue,
                                             @Param("limit") Integer limit,
                                             @Param("offset") Integer offset,
-                                            @Param("hasDeletedField") Boolean hasDeletedField);
+                                            @Param("hasDeletedField") Boolean hasDeletedField,
+                                            @Param("filterOp") String filterOp);
 
-    /** 整表按指定列排序取数，limit 为空表示不限制条数；filterColumnName 非空时按该列等值过滤 */
+    /** 整表按指定列排序取数，limit 为空表示不限制条数；filterColumnName 非空时按该列等值过滤，whereClause 非空时再 AND 上去 */
     List<Map<String, Object>> querySortedTableData(@Param("schemaName") String schemaName,
                                                    @Param("tableName") String tableName,
                                                    @Param("columnNames") List<String> columnNames,
                                                    @Param("filterColumnName") String filterColumnName,
                                                    @Param("filterColumnValue") Object filterColumnValue,
+                                                   @Param("whereClause") String whereClause,
                                                    @Param("orderBy") String orderBy,
                                                    @Param("sort") String sort,
                                                    @Param("limit") Integer limit,
                                                    @Param("hasDeletedField") Boolean hasDeletedField);
 
     default List<Map<String, Object>> querySortedData(String schemaName, String tableName, List<String> columnNames,
-                                                      String filterColumnName, Object filterColumnValue,
+                                                      String filterColumnName, Object filterColumnValue, String whereClause,
                                                       String orderBy, String sort, Integer limit, Boolean hasDeletedField) {
         var records = querySortedTableData(schemaName, tableName, columnNames, filterColumnName, filterColumnValue,
-                orderBy, sort, limit, hasDeletedField);
+                whereClause, orderBy, sort, limit, hasDeletedField);
         return populate(schemaName, records, tableName, columnNames);
     }
 
@@ -102,7 +108,8 @@ public interface DataLakeObjectMapper extends BaseMapper<Object> {
                        @Param("tableName") String tableName,
                        @Param("filterColumnName") String filterColumnName,
                        @Param("filterColumnValue") Object filterColumnValue,
-                       @Param("hasDeletedField") Boolean hasDeletedField);
+                       @Param("hasDeletedField") Boolean hasDeletedField,
+                       @Param("filterOp") String filterOp);
 
 
     default List<Map<String, Object>> populate(String schemaName, List<Map<String, Object>> records, String tableName, List<String> columns) {
@@ -250,4 +257,11 @@ public interface DataLakeObjectMapper extends BaseMapper<Object> {
 
     Integer count(@Param("schemaName") String schemaName,
                   @Param("tableName") String tableName);
+
+    /**
+     * 多张表行数合计：逐表 count(*) 用 UNION ALL 合成一条 SQL，避免按对象逐表往返。
+     * 表名由调用方保证在 schema 下真实存在，否则整条 SQL 会因表不存在而失败。
+     */
+    Long sumRowCounts(@Param("schemaName") String schemaName,
+                      @Param("tableNames") List<String> tableNames);
 }

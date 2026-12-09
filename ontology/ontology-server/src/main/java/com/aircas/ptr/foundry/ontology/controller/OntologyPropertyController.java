@@ -122,7 +122,7 @@ public class OntologyPropertyController {
 
 
     @PostMapping("/auto_bind_datasource")
-    @Operation(summary = "属性自动关联数据源；列类型冲突且实体表已有实例数据的属性不绑定，明细在data.blockedItems中")
+    @Operation(summary = "属性自动关联数据源；未指定名称键（可为主键id）时整单失败；列类型冲突且实体表已有实例数据的属性不绑定，明细在data.blockedItems中")
     public RestResult<AutoBindDatasourceResultVO> autoBindDatasource(@RequestBody @Valid OntologyIdentifierParam param) {
         return RestResult.ofData(ontologyPropertyService.autoBindDatasource(param.getOntologyIdentifier()));
     }

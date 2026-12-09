@@ -33,13 +33,14 @@ public class OntologyEntityController {
     }
 
 
-    @Operation(summary = "实体分页查询（只返回实体主属性信息列表）")
+    @Operation(summary = "实体分页查询（只返回实体主属性信息列表，可按名称键关键字模糊搜索）")
     @GetMapping("/list")
     public RestResult<Page<EntityInfoVO>> getEntities(
             @RequestParam(required = true, name = "ontologyUniqueIdentifier") @Parameter(description = "对象id") @OntologyIdVerify String ontologyUniqueIdentifier,
+            @RequestParam(required = false) @Parameter(description = "关键字，按名称键模糊匹配；对象无名称键时回退主键列") String keyword,
             @RequestParam(required = false, defaultValue = "1") Integer pageNum,
             @RequestParam(required = false, defaultValue = "10") Integer pageSize) {
-        return RestResult.ofData(entityService.getEntities(ontologyUniqueIdentifier, "", "", pageNum, pageSize, false));
+        return RestResult.ofData(entityService.getEntities(ontologyUniqueIdentifier, "", "", keyword, pageNum, pageSize, false));
     }
 
 
@@ -75,7 +76,7 @@ public class OntologyEntityController {
     }
 
     @PostMapping("/storage_group/query")
-    @Operation(summary = "按存储分组查询实例数据（可按实体id过滤，按指定属性排序取前limit条，每行带所属实体在主存储分组的展示名）")
+    @Operation(summary = "按存储分组查询实例数据（支持属性过滤条件与按实体id过滤，按指定属性排序取前limit条，每行带所属实体在主存储分组的展示名）")
     public RestResult<List<EntityStorageGroupDataVO>> queryByStorageGroup(@RequestBody @Valid List<EntityStorageGroupQueryParam> params) {
         return RestResult.ofData(entityService.queryByStorageGroup(params));
     }
@@ -166,6 +167,15 @@ public class OntologyEntityController {
     @PutMapping("/update_relation")
     public RestResult updateEntityRelation(@RequestBody @Valid EntityRelationUpdateParam param) {
         entityService.updateEntityRelation(param);
+        return RestResult.success();
+    }
+
+
+    @Operation(summary = "删除实体关系（按关系id与两端实体主键删除单条边，边不存在时幂等返回）")
+    @DeleteMapping("/delete_relation")
+    public RestResult deleteEntityRelation(@RequestBody @Valid EntityRelationDeleteParam param) {
+        entityService.deleteEntityRelation(param.getLinkUniqIdentifier(),
+                param.getEntityPrimaryKeyFrom(), param.getEntityPrimaryKeyTo());
         return RestResult.success();
     }
 
