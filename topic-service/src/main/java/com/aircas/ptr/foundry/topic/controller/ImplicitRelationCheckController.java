@@ -5,6 +5,7 @@ import com.aircas.ptr.foundry.topic.model.param.ImplicitRelationCheckQueryParam;
 import com.aircas.ptr.foundry.topic.model.vo.ImplicitRelationCheckPageVO;
 import com.aircas.ptr.foundry.topic.model.vo.ImplicitRelationCheckVO;
 import com.aircas.ptr.foundry.topic.model.vo.ImplicitRelationPathVO;
+import com.aircas.ptr.foundry.topic.model.vo.SavedRelationCountVO;
 import com.aircas.ptr.foundry.topic.service.ImplicitRelationCheckService;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import io.swagger.v3.oas.annotations.Operation;
@@ -55,7 +56,7 @@ public class ImplicitRelationCheckController {
 
     @GetMapping("/saved-count")
     @Operation(summary = "按多个对象标识查询已保存的关联关系个数")
-    public RestResult<Long> savedCount(
+    public RestResult<SavedRelationCountVO> savedCount(
             @RequestParam @NotEmpty(message = "对象标识不能为空") List<String> ontologyUniqueIdentifiers) {
         return RestResult.ofData(implicitRelationCheckService.countSavedByOntologies(ontologyUniqueIdentifiers));
     }

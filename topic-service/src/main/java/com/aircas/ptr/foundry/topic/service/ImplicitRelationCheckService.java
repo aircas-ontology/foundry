@@ -5,6 +5,7 @@ import com.aircas.ptr.foundry.topic.model.po.ImplicitRelationCheck;
 import com.aircas.ptr.foundry.topic.model.vo.ImplicitRelationCheckPageVO;
 import com.aircas.ptr.foundry.topic.model.vo.ImplicitRelationCheckVO;
 import com.aircas.ptr.foundry.topic.model.vo.ImplicitRelationPathVO;
+import com.aircas.ptr.foundry.topic.model.vo.SavedRelationCountVO;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.spring.service.IService;
 
@@ -18,7 +19,7 @@ public interface ImplicitRelationCheckService extends IService<ImplicitRelationC
 
     ImplicitRelationPathVO getPaths(Long checkId);
 
-    long countSavedByOntologies(List<String> ontologyUniqueIdentifiers);
+    SavedRelationCountVO countSavedByOntologies(List<String> ontologyUniqueIdentifiers);
 
     void delete(Long id);
 
