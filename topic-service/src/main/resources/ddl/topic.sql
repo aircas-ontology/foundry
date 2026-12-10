@@ -432,6 +432,8 @@ CREATE TABLE IF NOT EXISTS topic.entity_property_record
     category_id                  bigint,
     metadata                     text,
     modified                     integer,
+    start_position               integer,
+    end_position                 integer,
     create_time                  timestamp(6)
 );
 
@@ -449,6 +451,8 @@ COMMENT ON COLUMN topic.entity_property_record.property_value IS '属性值，�
 COMMENT ON COLUMN topic.entity_property_record.category_id IS '属性分类编号';
 COMMENT ON COLUMN topic.entity_property_record.metadata IS '属性元数据，JSON文本';
 COMMENT ON COLUMN topic.entity_property_record.modified IS '是否修改：1已修改';
+COMMENT ON COLUMN topic.entity_property_record.start_position IS '开始位置';
+COMMENT ON COLUMN topic.entity_property_record.end_position IS '结束位置';
 COMMENT ON COLUMN topic.entity_property_record.create_time IS '创建时间';
 
 ALTER TABLE topic.entity_property_record ADD COLUMN IF NOT EXISTS data_primary_key varchar(128);
@@ -457,12 +461,16 @@ ALTER TABLE topic.entity_property_record ADD COLUMN IF NOT EXISTS property_value
 ALTER TABLE topic.entity_property_record ADD COLUMN IF NOT EXISTS category_id bigint;
 ALTER TABLE topic.entity_property_record ADD COLUMN IF NOT EXISTS metadata text;
 ALTER TABLE topic.entity_property_record ADD COLUMN IF NOT EXISTS modified integer;
+ALTER TABLE topic.entity_property_record ADD COLUMN IF NOT EXISTS start_position integer;
+ALTER TABLE topic.entity_property_record ADD COLUMN IF NOT EXISTS end_position integer;
 COMMENT ON COLUMN topic.entity_property_record.data_primary_key IS '数据主键';
 COMMENT ON COLUMN topic.entity_property_record.storage_group IS '属性存储分组，如main';
 COMMENT ON COLUMN topic.entity_property_record.property_value IS '属性值，如8';
 COMMENT ON COLUMN topic.entity_property_record.category_id IS '属性分类编号';
 COMMENT ON COLUMN topic.entity_property_record.metadata IS '属性元数据，JSON文本';
 COMMENT ON COLUMN topic.entity_property_record.modified IS '是否修改：1已修改';
+COMMENT ON COLUMN topic.entity_property_record.start_position IS '开始位置';
+COMMENT ON COLUMN topic.entity_property_record.end_position IS '结束位置';
 
 CREATE INDEX IF NOT EXISTS idx_entity_property_record_file_id
     ON topic.entity_property_record (file_id);

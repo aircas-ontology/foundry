@@ -97,7 +97,7 @@ public class TextExtractClient {
     public static class ExtractGroup {
         private Object entityPrimaryKey;
         private String ontologyUniqueIdentifier;
-        private String dataPrimaryKey;
+        private Object dataPrimaryKey;
         private String storageGroup;
         private List<ExtractProperty> list;
     }
@@ -112,5 +112,7 @@ public class TextExtractClient {
         private Long categoryId;
         private String metadata;
         private Integer modified;
+        private Integer start;
+        private Integer end;
     }
 }

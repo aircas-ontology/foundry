@@ -47,4 +47,10 @@ public class EntityPropertyRecordVO {
 
     @Schema(description = "是否修改：1已修改")
     private Integer modified;
+
+    @Schema(description = "开始位置", example = "0")
+    private Integer start;
+
+    @Schema(description = "结束位置", example = "8")
+    private Integer end;
 }

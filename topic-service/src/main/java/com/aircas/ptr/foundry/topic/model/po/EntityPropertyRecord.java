@@ -86,6 +86,18 @@ public class EntityPropertyRecord {
     private Integer modified;
 
     /**
+     * 开始位置
+     */
+    @TableField("start_position")
+    private Integer start;
+
+    /**
+     * 结束位置
+     */
+    @TableField("end_position")
+    private Integer end;
+
+    /**
      * 创建时间
      */
     @TableField(fill = FieldFill.INSERT)

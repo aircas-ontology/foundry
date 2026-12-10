@@ -245,6 +245,8 @@ public class UploadFileServiceImpl extends ServiceImpl<UploadFileMapper, UploadF
                         .categoryId(record.getCategoryId())
                         .metadata(record.getMetadata())
                         .modified(record.getModified())
+                        .start(record.getStart())
+                        .end(record.getEnd())
                         .build())
                 .toList();
     }
