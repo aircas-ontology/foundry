@@ -116,7 +116,7 @@ public interface OntologyMetaService extends IService<OntologyMeta> {
      */
     OntologyMetaBriefVO getMetaById(Long id);
 
-    List<TableFieldMapping> getTableFieldMappings(Long id, String ontologyUniqueIdentifier);
+    List<TableFieldMapping> getTableFieldMappings(String ontologyUniqueIdentifier);
 
     List<OntologyMetaInfoVO> getByCategoryId(Integer categoryId);
 

@@ -148,12 +148,11 @@ public class OntologyMetaController {
     }
 
 
-    @GetMapping("/{id}/table_field_mapping")
+    @GetMapping("/table_field_mapping")
     @Operation(summary = "查询对象主表在数据湖中的主子表字段映射")
     public RestResult<List<TableFieldMapping>> getTableFieldMappings(
-            @PathVariable("id") Long id,
-            @RequestParam("ontologyUniqueIdentifier") @OntologyIdVerify String ontologyUniqueIdentifier) {
-        return RestResult.ofData(ontologyMetaService.getTableFieldMappings(id, ontologyUniqueIdentifier));
+            @RequestParam("ontologyUniqueIdentifier") @Parameter(description = "对象unique identifer") @OntologyIdVerify String ontologyUniqueIdentifier) {
+        return RestResult.ofData(ontologyMetaService.getTableFieldMappings(ontologyUniqueIdentifier));
     }
 
 

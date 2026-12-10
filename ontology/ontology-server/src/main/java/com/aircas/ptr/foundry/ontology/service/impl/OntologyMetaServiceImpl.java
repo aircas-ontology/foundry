@@ -753,10 +753,11 @@ public class OntologyMetaServiceImpl extends ServiceImpl<OntologyMetaMapper, Ont
     }
 
     @Override
-    public List<TableFieldMapping> getTableFieldMappings(Long id, String ontologyUniqueIdentifier) {
-        var meta = getById(id);
-        PreconditionUtils.checkArgument(meta != null && ontologyUniqueIdentifier.equals(meta.getUniqueIdentifier()),
-                "对象不存在或对象 ID 与 ontologyUniqueIdentifier 不匹配", HttpStatus.BAD_REQUEST);
+    public List<TableFieldMapping> getTableFieldMappings(String ontologyUniqueIdentifier) {
+        var meta = getOne(new LambdaQueryWrapper<OntologyMeta>()
+                .eq(OntologyMeta::getUniqueIdentifier, ontologyUniqueIdentifier)
+                .eq(OntologyMeta::getStatus, Status.ENABLE.getValue()));
+        PreconditionUtils.checkNotNull(meta, "对象不存在:" + ontologyUniqueIdentifier, HttpStatus.BAD_REQUEST);
 
         var primaryKey = propertyMapper.selectOne(new LambdaQueryWrapper<OntologyProperty>()
                 .eq(OntologyProperty::getOntologyUniqueIdentifier, meta.getUniqueIdentifier())
