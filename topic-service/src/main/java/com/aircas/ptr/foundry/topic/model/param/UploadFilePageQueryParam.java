@@ -14,6 +14,14 @@ public class UploadFilePageQueryParam {
     @Size(max = 256, message = "关键词最长256个字符")
     private String keyword;
 
+    @Schema(description = "对象编号，精确匹配；与实例主键一起传时按对象下的实例过滤", example = "ea512d439cd34c6ebbcde6b692261ab5")
+    @Size(max = 255, message = "对象编号最长255个字符")
+    private String ontologyUniqueIdentifier;
+
+    @Schema(description = "实例主键，精确匹配；不同对象下实例主键可能相同，建议同时传对象编号", example = "3")
+    @Size(max = 128, message = "实例主键最长128个字符")
+    private String entityPrimaryKey;
+
     @Schema(description = "页码，从1开始", example = "1")
     @Min(value = 1, message = "pageNum最小为1")
     private Integer pageNum = 1;

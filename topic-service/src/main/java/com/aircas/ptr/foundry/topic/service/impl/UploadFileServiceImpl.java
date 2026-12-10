@@ -145,8 +145,12 @@ public class UploadFileServiceImpl extends ServiceImpl<UploadFileMapper, UploadF
         int pageNum = query.getPageNum() == null ? 1 : query.getPageNum();
         int pageSize = query.getPageSize() == null ? 10 : query.getPageSize();
         String keyword = StringUtils.trimToEmpty(query.getKeyword());
+        String ontologyUniqueIdentifier = StringUtils.trimToNull(query.getOntologyUniqueIdentifier());
+        String entityPrimaryKey = StringUtils.trimToNull(query.getEntityPrimaryKey());
         Page<UploadFile> page = page(new Page<>(pageNum, pageSize), new LambdaQueryWrapper<UploadFile>()
                 .eq(UploadFile::getDeleted, DeletedFlagEnum.NOT_DELETED.getCode())
+                .eq(ontologyUniqueIdentifier != null, UploadFile::getOntologyUniqueIdentifier, ontologyUniqueIdentifier)
+                .eq(entityPrimaryKey != null, UploadFile::getEntityPrimaryKey, entityPrimaryKey)
                 .and(StringUtils.isNotBlank(keyword), w -> w
                         .like(UploadFile::getFileName, keyword)
                         .or().like(UploadFile::getOntologySpaceName, keyword)
