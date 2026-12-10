@@ -31,14 +31,14 @@ public class EntityUpdateProperty {
     private Long fileId;
 
     /**
-     * 实体属性记录编号
-     */
-    private Long recordId;
-
-    /**
      * 同一次确认保存的批次编号
      */
     private String batchId;
+
+    /**
+     * 实体属性记录编号
+     */
+    private Long recordId;
 
     /**
      * 数据主键

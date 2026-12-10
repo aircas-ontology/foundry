@@ -15,7 +15,7 @@ public interface EntityUpdatePropertyService extends IService<EntityUpdateProper
     void updateProperty(EntityUpdatePropertyParam param);
 
     /**
-     * 按文件编号回溯已确认的属性。旧值来自抽取记录，新值来自最近一次确认成功的历史。
+     * 按文件回溯属性。抽取记录为旧值，最近一次成功历史为新值。
      */
-    List<EntityPropertyTraceVO> trace(Long fileId);
+    List<EntityPropertyTraceVO> listTrace(Long fileId);
 }

@@ -119,6 +119,7 @@ public class EntityPropertyRecordServiceImpl extends ServiceImpl<EntityPropertyR
     private EntityPropertyRecordVO toVO(EntityPropertyRecord record) {
         return EntityPropertyRecordVO.builder()
                 .id(record.getId())
+                .recordId(record.getId())
                 .fileId(record.getFileId())
                 .entityPrimaryKey(record.getEntityPrimaryKey())
                 .ontologyUniqueIdentifier(record.getOntologyUniqueIdentifier())

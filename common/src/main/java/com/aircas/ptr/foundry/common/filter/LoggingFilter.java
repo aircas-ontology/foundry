@@ -83,10 +83,15 @@ public class LoggingFilter extends OncePerRequestFilter {
         try {
             filterChain.doFilter(requestWrapper, responseWrapper);
         } finally {
-            long duration = System.currentTimeMillis() - startTime;
-            this.logResponse(responseWrapper, duration);
-            responseWrapper.copyBodyToResponse();
-            MDC.clear();
+            try {
+                long duration = System.currentTimeMillis() - startTime;
+                this.logResponse(responseWrapper, duration);
+                responseWrapper.copyBodyToResponse();
+            } catch (Exception ex) {
+                log.warn("写回响应失败，uri={}", request.getRequestURI(), ex);
+            } finally {
+                MDC.clear();
+            }
         }
     }
 

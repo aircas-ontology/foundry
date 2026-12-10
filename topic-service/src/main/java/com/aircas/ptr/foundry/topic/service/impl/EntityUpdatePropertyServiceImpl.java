@@ -51,15 +51,22 @@ public class EntityUpdatePropertyServiceImpl extends ServiceImpl<EntityUpdatePro
     public void updateProperty(EntityUpdatePropertyParam param) {
         requireFile(param.getFileId());
         List<Property> properties = normalize(param.getProperties());
+        List<EntityPropertyRecord> records = listRecords(param.getFileId());
+        Map<Long, EntityPropertyRecord> recordsById = new LinkedHashMap<>();
+        for (EntityPropertyRecord record : records) {
+            recordsById.put(record.getId(), record);
+        }
         Map<String, List<Property>> groups = group(properties);
         String batchId = UUID.randomUUID().toString().replace("-", "");
         Map<Property, Long> rowIds = new IdentityHashMap<>();
+        Map<Property, Long> recordIds = new IdentityHashMap<>();
         for (Property property : properties) {
-            EntityPropertyRecord record = findRecord(param.getFileId(), property);
+            EntityPropertyRecord record = resolveRecord(property, recordsById, records);
+            Long recordId = record == null ? null : record.getId();
             EntityUpdateProperty row = EntityUpdateProperty.builder()
                     .fileId(param.getFileId())
-                    .recordId(record == null ? null : record.getId())
                     .batchId(batchId)
+                    .recordId(recordId)
                     .dataPrimaryKey(property.getDataPrimaryKey())
                     .entityPrimaryKey(property.getEntityPrimaryKey())
                     .storageGroup(property.getStorageGroup())
@@ -77,54 +84,53 @@ public class EntityUpdatePropertyServiceImpl extends ServiceImpl<EntityUpdatePro
                     .build();
             save(row);
             rowIds.put(property, row.getId());
-            if (record != null) {
-                entityPropertyRecordMapper.update(null, new LambdaUpdateWrapper<EntityPropertyRecord>()
-                        .eq(EntityPropertyRecord::getId, record.getId())
-                        .set(EntityPropertyRecord::getModified, MODIFIED));
+            if (recordId != null) {
+                recordIds.put(property, recordId);
             }
         }
         for (List<Property> group : groups.values()) {
             List<Long> ids = group.stream().map(rowIds::get).toList();
+            List<Long> linkedRecordIds = group.stream().map(recordIds::get).filter(id -> id != null).distinct().toList();
             Property first = group.get(0);
             ontologyEntityPropertyClient.updateProperty(first.getDataPrimaryKey(), first.getEntityPrimaryKey(),
                     first.getStorageGroup(), first.getOntologyIdentifier(), group);
             update(new LambdaUpdateWrapper<EntityUpdateProperty>()
                     .in(EntityUpdateProperty::getId, ids)
-                    .set(EntityUpdateProperty::getSuccess, 1));
+                    .set(EntityUpdateProperty::getSuccess, 1)
+                    .set(EntityUpdateProperty::getModified, MODIFIED));
+            if (!linkedRecordIds.isEmpty()) {
+                entityPropertyRecordMapper.update(null, new LambdaUpdateWrapper<EntityPropertyRecord>()
+                        .in(EntityPropertyRecord::getId, linkedRecordIds)
+                        .set(EntityPropertyRecord::getModified, MODIFIED));
+            }
         }
     }
 
     @Override
-    public List<EntityPropertyTraceVO> trace(Long fileId) {
+    public List<EntityPropertyTraceVO> listTrace(Long fileId) {
         requireFile(fileId);
-        List<EntityPropertyRecord> records = entityPropertyRecordMapper.selectList(new LambdaQueryWrapper<EntityPropertyRecord>()
-                .eq(EntityPropertyRecord::getFileId, fileId)
-                .orderByAsc(EntityPropertyRecord::getId));
+        List<EntityPropertyRecord> records = listRecords(fileId);
+        if (records.isEmpty()) {
+            return List.of();
+        }
         Map<Long, EntityPropertyRecord> recordsById = new LinkedHashMap<>();
-        Map<String, EntityPropertyRecord> recordsByKey = new LinkedHashMap<>();
         for (EntityPropertyRecord record : records) {
             recordsById.put(record.getId(), record);
-            recordsByKey.putIfAbsent(recordKey(record.getDataPrimaryKey(), record.getEntityPrimaryKey(),
-                    record.getStorageGroup(), record.getOntologyUniqueIdentifier(), record.getPropertyApiName()), record);
         }
         List<EntityUpdateProperty> histories = list(new LambdaQueryWrapper<EntityUpdateProperty>()
                 .eq(EntityUpdateProperty::getFileId, fileId)
                 .eq(EntityUpdateProperty::getSuccess, 1)
-                .orderByDesc(EntityUpdateProperty::getId));
+                .orderByAsc(EntityUpdateProperty::getId));
         Map<Long, EntityUpdateProperty> latestByRecord = new LinkedHashMap<>();
-        Map<String, EntityUpdateProperty> latestUnmatched = new LinkedHashMap<>();
         for (EntityUpdateProperty history : histories) {
             EntityPropertyRecord record = recordsById.get(history.getRecordId());
             if (record == null) {
-                record = recordsByKey.get(recordKey(history.getDataPrimaryKey(), history.getEntityPrimaryKey(),
-                        history.getStorageGroup(), history.getOntologyIdentifier(), history.getPropertyApiName()));
+                record = matchRecord(records, history.getEntityPrimaryKey(), history.getOntologyIdentifier(),
+                        history.getPropertyApiName(), history.getDataPrimaryKey(), history.getStorageGroup());
             }
             if (record != null) {
-                latestByRecord.putIfAbsent(record.getId(), history);
-                continue;
+                latestByRecord.put(record.getId(), history);
             }
-            latestUnmatched.putIfAbsent(recordKey(history.getDataPrimaryKey(), history.getEntityPrimaryKey(),
-                    history.getStorageGroup(), history.getOntologyIdentifier(), history.getPropertyApiName()), history);
         }
         List<EntityPropertyTraceVO> result = new ArrayList<>();
         for (EntityPropertyRecord record : records) {
@@ -134,60 +140,62 @@ public class EntityUpdatePropertyServiceImpl extends ServiceImpl<EntityUpdatePro
             }
             result.add(toTrace(record, history));
         }
-        for (EntityUpdateProperty history : latestUnmatched.values()) {
-            result.add(toTrace(null, history));
-        }
         return result;
     }
 
-    private EntityPropertyRecord findRecord(Long fileId, Property property) {
-        EntityPropertyRecord matched = entityPropertyRecordMapper.selectOne(new LambdaQueryWrapper<EntityPropertyRecord>()
+    private List<EntityPropertyRecord> listRecords(Long fileId) {
+        return entityPropertyRecordMapper.selectList(new LambdaQueryWrapper<EntityPropertyRecord>()
                 .eq(EntityPropertyRecord::getFileId, fileId)
-                .eq(EntityPropertyRecord::getDataPrimaryKey, property.getDataPrimaryKey())
-                .eq(EntityPropertyRecord::getEntityPrimaryKey, property.getEntityPrimaryKey())
-                .eq(EntityPropertyRecord::getStorageGroup, property.getStorageGroup())
-                .eq(EntityPropertyRecord::getOntologyUniqueIdentifier, property.getOntologyIdentifier())
-                .eq(EntityPropertyRecord::getPropertyApiName, property.getPropertyApiName())
-                .orderByAsc(EntityPropertyRecord::getId)
-                .last("LIMIT 1"));
-        if (matched != null) {
-            return matched;
+                .orderByAsc(EntityPropertyRecord::getId));
+    }
+
+    private EntityPropertyRecord resolveRecord(Property property, Map<Long, EntityPropertyRecord> recordsById,
+                                               List<EntityPropertyRecord> records) {
+        if (property.getRecordId() != null) {
+            EntityPropertyRecord record = recordsById.get(property.getRecordId());
+            if (record != null) {
+                return record;
+            }
         }
-        Long candidate = property.getRecordId() != null ? property.getRecordId() : property.getId();
-        if (candidate == null) {
-            return null;
+        return matchRecord(records, property.getEntityPrimaryKey(), property.getOntologyIdentifier(),
+                property.getPropertyApiName(), property.getDataPrimaryKey(), property.getStorageGroup());
+    }
+
+    private EntityPropertyRecord matchRecord(List<EntityPropertyRecord> records, String entityPrimaryKey,
+                                             String ontologyIdentifier, String propertyApiName,
+                                             String dataPrimaryKey, String storageGroup) {
+        EntityPropertyRecord matched = null;
+        for (EntityPropertyRecord record : records) {
+            if (!sameText(record.getEntityPrimaryKey(), entityPrimaryKey)
+                    || !sameText(record.getOntologyUniqueIdentifier(), ontologyIdentifier)
+                    || !sameText(record.getPropertyApiName(), propertyApiName)
+                    || !sameWhenPresent(record.getDataPrimaryKey(), dataPrimaryKey)
+                    || !sameWhenPresent(record.getStorageGroup(), storageGroup)) {
+                continue;
+            }
+            if (matched == null || record.getId() < matched.getId()) {
+                matched = record;
+            }
         }
-        return entityPropertyRecordMapper.selectOne(new LambdaQueryWrapper<EntityPropertyRecord>()
-                .eq(EntityPropertyRecord::getId, candidate)
-                .eq(EntityPropertyRecord::getFileId, fileId)
-                .last("LIMIT 1"));
+        return matched;
+    }
+
+    private boolean sameText(String left, String right) {
+        return StringUtils.trimToEmpty(left).equals(StringUtils.trimToEmpty(right));
+    }
+
+    private boolean sameWhenPresent(String recordValue, String requestValue) {
+        String stored = StringUtils.trimToEmpty(recordValue);
+        if (stored.isEmpty()) {
+            return true;
+        }
+        return stored.equals(StringUtils.trimToEmpty(requestValue));
     }
 
     private EntityPropertyTraceVO toTrace(EntityPropertyRecord record, EntityUpdateProperty history) {
-        String oldValue = record == null ? null : record.getPropertyValue();
-        String newValue = history.getPropertyValue();
-        if (record == null) {
-            return EntityPropertyTraceVO.builder()
-                    .fileId(history.getFileId())
-                    .entityPrimaryKey(history.getEntityPrimaryKey())
-                    .ontologyUniqueIdentifier(history.getOntologyIdentifier())
-                    .dataPrimaryKey(history.getDataPrimaryKey())
-                    .storageGroup(history.getStorageGroup())
-                    .propertyApiName(history.getPropertyApiName())
-                    .propertyDisplayName(history.getPropertyDisplayName())
-                    .propertyUniqIdentifier(history.getPropertyUniqIdentifier())
-                    .propertyValue(oldValue)
-                    .oldValue(oldValue)
-                    .newValue(newValue)
-                    .categoryId(history.getCategoryId())
-                    .metadata(history.getMetadata())
-                    .modified(history.getModified())
-                    .start(history.getStart())
-                    .end(history.getEnd())
-                    .build();
-        }
         return EntityPropertyTraceVO.builder()
                 .id(record.getId())
+                .historyId(history.getId())
                 .fileId(record.getFileId())
                 .entityPrimaryKey(record.getEntityPrimaryKey())
                 .ontologyUniqueIdentifier(record.getOntologyUniqueIdentifier())
@@ -196,24 +204,16 @@ public class EntityUpdatePropertyServiceImpl extends ServiceImpl<EntityUpdatePro
                 .propertyApiName(record.getPropertyApiName())
                 .propertyDisplayName(record.getPropertyDisplayName())
                 .propertyUniqIdentifier(record.getPropertyUniqIdentifier())
-                .propertyValue(oldValue)
-                .oldValue(oldValue)
-                .newValue(newValue)
+                .propertyValue(record.getPropertyValue())
+                .newPropertyValue(history.getPropertyValue())
                 .categoryId(record.getCategoryId())
                 .metadata(record.getMetadata())
                 .modified(record.getModified())
                 .start(record.getStart())
                 .end(record.getEnd())
+                .createTime(record.getCreateTime())
+                .updateTime(history.getCreateTime())
                 .build();
-    }
-
-    private String recordKey(String dataPrimaryKey, String entityPrimaryKey, String storageGroup,
-                             String ontologyIdentifier, String propertyApiName) {
-        return StringUtils.trimToEmpty(dataPrimaryKey) + "\n"
-                + StringUtils.trimToEmpty(entityPrimaryKey) + "\n"
-                + StringUtils.trimToEmpty(storageGroup) + "\n"
-                + StringUtils.trimToEmpty(ontologyIdentifier) + "\n"
-                + StringUtils.trimToEmpty(propertyApiName);
     }
 
     private void requireFile(Long fileId) {

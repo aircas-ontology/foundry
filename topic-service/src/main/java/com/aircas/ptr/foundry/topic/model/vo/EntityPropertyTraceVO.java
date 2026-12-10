@@ -4,13 +4,18 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Builder;
 import lombok.Data;
 
+import java.util.Date;
+
 @Data
 @Builder
-@Schema(description = "实体属性回溯。字段与实体属性记录一致，并同时给出旧值和新值")
+@Schema(description = "实体属性回溯。抽取记录为旧值，最近一次确认历史为新值")
 public class EntityPropertyTraceVO {
 
     @Schema(description = "实体属性记录编号")
     private Long id;
+
+    @Schema(description = "实体属性历史编号")
+    private Long historyId;
 
     @Schema(description = "文件编号")
     private Long fileId;
@@ -36,14 +41,11 @@ public class EntityPropertyTraceVO {
     @Schema(description = "属性唯一标识")
     private String propertyUniqIdentifier;
 
-    @Schema(description = "属性值，与旧值相同")
+    @Schema(description = "旧值，来自实体属性记录")
     private String propertyValue;
 
-    @Schema(description = "旧值，来自实体属性记录")
-    private String oldValue;
-
     @Schema(description = "新值，来自实体属性历史")
-    private String newValue;
+    private String newPropertyValue;
 
     @Schema(description = "属性分类编号")
     private Long categoryId;
@@ -54,9 +56,15 @@ public class EntityPropertyTraceVO {
     @Schema(description = "是否修改：1已修改")
     private Integer modified;
 
-    @Schema(description = "开始位置", example = "0")
+    @Schema(description = "开始位置")
     private Integer start;
 
-    @Schema(description = "结束位置", example = "8")
+    @Schema(description = "结束位置")
     private Integer end;
+
+    @Schema(description = "创建时间，来自实体属性记录")
+    private Date createTime;
+
+    @Schema(description = "更新时间，来自实体属性历史的创建时间")
+    private Date updateTime;
 }

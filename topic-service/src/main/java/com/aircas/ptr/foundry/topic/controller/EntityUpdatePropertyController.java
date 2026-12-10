@@ -35,9 +35,10 @@ public class EntityUpdatePropertyController {
         return RestResult.success();
     }
 
-    @GetMapping("/property-trace")
-    @Operation(summary = "按文件编号回溯实体属性。旧值是抽取记录，新值是最近一次确认成功的属性值")
-    public RestResult<List<EntityPropertyTraceVO>> trace(@RequestParam @NotNull(message = "文件编号不能为空") Long fileId) {
-        return RestResult.ofData(entityUpdatePropertyService.trace(fileId));
+    @GetMapping("/property_trace")
+    @Operation(summary = "按文件回溯实体属性。旧值来自抽取记录，新值来自最近一次确认历史")
+    public RestResult<List<EntityPropertyTraceVO>> listTrace(
+            @RequestParam @NotNull(message = "文件编号不能为空") Long fileId) {
+        return RestResult.ofData(entityUpdatePropertyService.listTrace(fileId));
     }
 }

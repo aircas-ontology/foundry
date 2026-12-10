@@ -532,7 +532,7 @@ COMMENT ON COLUMN topic.entity_property_history.metadata IS '属性元数据，J
 COMMENT ON COLUMN topic.entity_property_history.modified IS '是否修改：1已修改';
 COMMENT ON COLUMN topic.entity_property_history.start_position IS '开始位置';
 COMMENT ON COLUMN topic.entity_property_history.end_position IS '结束位置';
-COMMENT ON COLUMN topic.entity_property_history.record_id IS '实体属性记录编号';
+COMMENT ON COLUMN topic.entity_property_history.record_id IS '实体属性记录编号，对应entity_property_record.id';
 
 CREATE INDEX IF NOT EXISTS idx_entity_property_history_file
     ON topic.entity_property_history (file_id, batch_id);

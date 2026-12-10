@@ -242,6 +242,7 @@ public class UploadFileServiceImpl extends ServiceImpl<UploadFileMapper, UploadF
                 .stream()
                 .map(record -> EntityPropertyRecordVO.builder()
                         .id(record.getId())
+                        .recordId(record.getId())
                         .fileId(record.getFileId())
                         .entityPrimaryKey(record.getEntityPrimaryKey())
                         .ontologyUniqueIdentifier(record.getOntologyUniqueIdentifier())
@@ -281,7 +282,8 @@ public class UploadFileServiceImpl extends ServiceImpl<UploadFileMapper, UploadF
 
     private EntityPropertyRecordVO historyToVO(EntityUpdateProperty history) {
         return EntityPropertyRecordVO.builder()
-                .id(history.getRecordId() != null ? history.getRecordId() : history.getId())
+                .id(history.getId())
+                .recordId(history.getRecordId())
                 .fileId(history.getFileId())
                 .entityPrimaryKey(history.getEntityPrimaryKey())
                 .ontologyUniqueIdentifier(history.getOntologyIdentifier())
