@@ -9,7 +9,7 @@ import java.util.List;
 
 /**
  * 按关系跳数逐层查询实体关联。下一跳使用上一跳的 entityPrimaryKeyTo 和 ontologyTo。
- * 当前层只有与上一层相同的边时，不再重复拼接该层。出现新的下一跳时，本层结果才写入链路。
+ * 与上一跳相同或方向相反的边不再拼进链路，保留已经形成的路径。只有新的下一跳才继续延伸。
  */
 @Slf4j
 @Component
@@ -57,13 +57,21 @@ public class ImplicitRelationPathCollector {
             remember(displayNameFrom, hops, paths);
             return;
         }
+        boolean remembered = false;
         for (LinkSignature signature : signatures) {
             if (StringUtils.isBlank(signature.entityPrimaryKeyTo())) {
                 continue;
             }
-            boolean echoed = previous != null && sameEdge(previous, signature);
+            if (previous != null && sameEdge(previous, signature)) {
+                log.info("回边不拼接，第{}层，displayNameTo={}", layer, signature.hop().displayNameTo());
+                if (!remembered) {
+                    remember(displayNameFrom, hops, paths);
+                    remembered = true;
+                }
+                continue;
+            }
             hops.add(signature.hop());
-            if (echoed || layer >= hopCount) {
+            if (layer >= hopCount) {
                 remember(displayNameFrom, hops, paths);
             } else {
                 walk(signature.entityPrimaryKeyToValue(), signature.hop().ontologyTo(),
@@ -110,10 +118,15 @@ public class ImplicitRelationPathCollector {
     }
 
     private boolean sameEdge(LinkSignature previous, LinkSignature current) {
-        return previous.ontologyFrom().equals(current.ontologyFrom())
+        boolean sameDirection = previous.ontologyFrom().equals(current.ontologyFrom())
                 && previous.ontologyTo().equals(current.ontologyTo())
                 && previous.entityPrimaryKeyFrom().equals(current.entityPrimaryKeyFrom())
                 && previous.entityPrimaryKeyTo().equals(current.entityPrimaryKeyTo());
+        boolean reverse = previous.ontologyFrom().equals(current.ontologyTo())
+                && previous.ontologyTo().equals(current.ontologyFrom())
+                && previous.entityPrimaryKeyFrom().equals(current.entityPrimaryKeyTo())
+                && previous.entityPrimaryKeyTo().equals(current.entityPrimaryKeyFrom());
+        return sameDirection || reverse;
     }
 
     public static String keyText(Object value) {

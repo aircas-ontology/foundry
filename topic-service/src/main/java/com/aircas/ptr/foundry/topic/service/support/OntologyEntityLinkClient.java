@@ -54,25 +54,9 @@ public class OntologyEntityLinkClient {
         body.put("ontologyUniqueIdentifier", ontologyUniqueIdentifier);
         JsonNode response = invoke("查询实体关联关系", HttpMethod.POST, ontologyProperties.getEntityLinkUrl(), body,
                 "查询实体关联关系失败");
-        return readList(response, EntityLink.class, "查询实体关联关系失败");
-    }
-
-    /**
-     * 查询两个实体之间是否已有关联。返回 true 表示已存在，调用方应丢弃这条隐含关系。
-     */
-    public boolean hasLinkBetween(String ontologyFrom, Object entityPrimaryKeyFrom,
-                                  String ontologyTo, Object entityPrimaryKeyTo) {
-        PreconditionUtils.checkArgument(StringUtils.isNotBlank(ontologyProperties.getEntityLinkBetweenUrl()),
-                "实体间关联接口未配置", HttpStatus.BAD_REQUEST);
-        Map<String, Object> body = new LinkedHashMap<>();
-        body.put("ontologyUniqueIdentifierFrom", ontologyFrom);
-        body.put("entityPrimaryKeyFrom", entityPrimaryKeyFrom);
-        body.put("ontologyUniqueIdentifierTo", ontologyTo);
-        body.put("entityPrimaryKeyTo", entityPrimaryKeyTo);
-        JsonNode response = invoke("查询实体间关联", HttpMethod.POST, ontologyProperties.getEntityLinkBetweenUrl(), body,
-                "查询实体间关联失败");
-        JsonNode data = response.get("data");
-        return data != null && data.isArray() && !data.isEmpty();
+        List<EntityLink> links = readList(response, EntityLink.class, "查询实体关联关系失败");
+        log.info("查询实体关联关系解析，条数={}，明细={}", links.size(), write(links));
+        return links;
     }
 
     /**
@@ -87,7 +71,9 @@ public class OntologyEntityLinkClient {
                 .encode()
                 .toUriString();
         JsonNode response = invoke("查询对象关系", HttpMethod.GET, url, null, "查询对象关系失败");
-        return readList(response, OntologyLink.class, "查询对象关系失败");
+        List<OntologyLink> links = readList(response, OntologyLink.class, "查询对象关系失败");
+        log.info("查询对象关系解析，条数={}，明细={}", links.size(), write(links));
+        return links;
     }
 
     /**
@@ -213,6 +199,7 @@ public class OntologyEntityLinkClient {
         Map<String, String> body = new LinkedHashMap<>();
         body.put("username", ontologyProperties.getUsername());
         body.put("password", ontologyProperties.getPassword());
+        log.info("本体登录请求，url={}，username={}", ontologyProperties.getLoginUrl(), ontologyProperties.getUsername());
         ResponseEntity<String> response;
         try {
             response = restClient.post()
@@ -221,10 +208,17 @@ public class OntologyEntityLinkClient {
                     .body(body)
                     .retrieve()
                     .toEntity(String.class);
+        } catch (RestClientResponseException ex) {
+            log.warn("本体登录失败，url={}，status={}，body={}", ontologyProperties.getLoginUrl(),
+                    ex.getStatusCode().value(), ex.getResponseBodyAsString());
+            throw new BusinessException("本体登录失败", HttpStatus.BAD_REQUEST);
         } catch (RestClientException ex) {
+            log.warn("本体登录失败，url={}", ontologyProperties.getLoginUrl(), ex);
             throw new BusinessException("本体登录失败", HttpStatus.BAD_REQUEST);
         }
         String token = response.getHeaders().getFirst(ACCESS_TOKEN);
+        log.info("本体登录返回，url={}，status={}，accessToken={}", ontologyProperties.getLoginUrl(),
+                response.getStatusCode().value(), StringUtils.isNotBlank(token));
         PreconditionUtils.checkArgument(StringUtils.isNotBlank(token), "本体登录未返回access-token", HttpStatus.BAD_REQUEST);
         return token;
     }

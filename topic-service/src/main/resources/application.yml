@@ -36,7 +36,6 @@ ontology:
   # 本体服务地址（协议 + IP + 端口），各接口地址共用该前缀
   host: http://172.16.18.181:37002
   entity-link-url: ${ontology.host}/ontology/entity/link
-  entity-link-between-url: ${ontology.host}/ontology/entity/link_between
   link-by-ontology-url: ${ontology.host}/ontology/link/by_ontology
   entity-update-relation-url: ${ontology.host}/ontology/entity/update_relation
   entity-update-property-url: ${ontology.host}/ontology/entity/update_property

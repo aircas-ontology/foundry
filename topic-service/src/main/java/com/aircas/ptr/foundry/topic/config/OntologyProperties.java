@@ -15,11 +15,6 @@ public class OntologyProperties {
     private String entityLinkUrl;
 
     /**
-     * 两个实体之间的关联关系查询地址
-     */
-    private String entityLinkBetweenUrl;
-
-    /**
      * 按对象查询对象关系地址
      */
     private String linkByOntologyUrl;

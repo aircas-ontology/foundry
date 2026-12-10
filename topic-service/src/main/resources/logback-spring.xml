@@ -5,6 +5,13 @@
     <springProperty scope="context" name="PROJECT_NAME" source="spring.application.name"/>
     <property name="LOG_HOME" value="./logs/${PROJECT_NAME}"/>
 
+    <appender name="CONSOLE_THIRD_PARTY" class="ch.qos.logback.core.ConsoleAppender">
+        <encoder>
+            <pattern>[%d{yyyy-MM-dd HH:mm:ss.SSS}] [%thread] [%X{logId}] [%-5level] %logger{36} - [%file:%line] %msg%n </pattern>
+            <charset>UTF-8</charset>
+        </encoder>
+    </appender>
+
     <appender name="CONSOLE" class="ch.qos.logback.core.ConsoleAppender">
         <filter class="com.aircas.ptr.foundry.common.filter.StartupWindowConsoleFilter">
             <infoWindowSeconds>120</infoWindowSeconds>
@@ -28,6 +35,11 @@
             <charset>UTF-8</charset>
         </encoder>
     </appender>
+
+    <logger name="com.aircas.ptr.foundry.topic.service.support.OntologyEntityLinkClient" level="INFO" additivity="false">
+        <appender-ref ref="CONSOLE_THIRD_PARTY"/>
+        <appender-ref ref="ALL"/>
+    </logger>
 
     <root level="INFO">
         <appender-ref ref="ALL"/>
