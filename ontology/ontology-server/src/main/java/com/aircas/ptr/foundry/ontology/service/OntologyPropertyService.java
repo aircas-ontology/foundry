@@ -23,6 +23,9 @@ public interface OntologyPropertyService extends IService<OntologyProperty> {
 
     void batchUpdateProperties(OntologyPropertyBatchUpdateParam param);
 
+    /** properties 为空时只保存子存储分组关联，对象由 ontologyUniqueIdentifier 指定 */
+    void batchUpdateProperties(OntologyPropertyBatchUpdateParam param, String ontologyUniqueIdentifier);
+
     List<OntologyPropertyDetailVO> getPropertyDetailByOntologyId(String ontologyUniqueIdentifier);
 
     List<OntologyPropertyInfoVO> getPropertyInfoByOntologyId(String ontologyUniqueIdentifier);

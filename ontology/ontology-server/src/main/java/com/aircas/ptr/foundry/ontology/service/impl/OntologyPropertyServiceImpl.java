@@ -151,23 +151,42 @@ public class OntologyPropertyServiceImpl extends ServiceImpl<OntologyPropertyMap
     @Override
     @Transactional(value = "chainedTransactionManager")
     public void batchUpdateProperties(OntologyPropertyBatchUpdateParam param) {
-        var params = param.getProperties();
+        batchUpdateProperties(param, null);
+    }
+
+    @Override
+    @Transactional(value = "chainedTransactionManager")
+    public void batchUpdateProperties(OntologyPropertyBatchUpdateParam param, String ontologyUniqueIdentifier) {
+        var params = param.getProperties() == null ? List.<OntologyPropertyUpdateParam>of() : param.getProperties();
         var relations = param.getStorageGroupRelations();
-        PreconditionUtils.checkArgument(CollectionUtils.isNotEmpty(params), "properties 不能为空", HttpStatus.BAD_REQUEST);
         //参数校验
         //属性id是否有效
         var updateUniqIds = params.stream().map(v -> v.getUniqueIdentifier()).collect(Collectors.toList());
-        var updateProperties = list(new LambdaQueryWrapper<OntologyProperty>().in(OntologyProperty::getUniqueIdentifier, updateUniqIds));
-        PreconditionUtils.checkArgument(updateUniqIds.size() == updateProperties.size(), "属性不存在", HttpStatus.BAD_REQUEST);
-        ///主键，标题健，数据源校验
-        var ontologyId = updateProperties.get(0).getOntologyUniqueIdentifier();
-        PreconditionUtils.checkArgument(updateProperties.stream().allMatch(p -> ontologyId.equals(p.getOntologyUniqueIdentifier())),
-                "批量更新的属性必须属于同一个对象", HttpStatus.BAD_REQUEST);
+        List<OntologyProperty> updateProperties;
+        String ontologyId;
+        if (updateUniqIds.isEmpty()) {
+            //properties 为空：只保存子存储分组关联，对象由入参指定
+            updateProperties = List.of();
+            PreconditionUtils.checkArgument(StringUtils.isNotBlank(ontologyUniqueIdentifier),
+                    "properties 为空时必须传入 ontologyUniqueIdentifier", HttpStatus.BAD_REQUEST);
+            ontologyId = ontologyUniqueIdentifier;
+        } else {
+            updateProperties = list(new LambdaQueryWrapper<OntologyProperty>().in(OntologyProperty::getUniqueIdentifier, updateUniqIds));
+            PreconditionUtils.checkArgument(updateUniqIds.size() == updateProperties.size(), "属性不存在", HttpStatus.BAD_REQUEST);
+            ///主键，标题健，数据源校验
+            ontologyId = updateProperties.get(0).getOntologyUniqueIdentifier();
+            PreconditionUtils.checkArgument(updateProperties.stream().allMatch(p -> ontologyId.equals(p.getOntologyUniqueIdentifier())),
+                    "批量更新的属性必须属于同一个对象", HttpStatus.BAD_REQUEST);
+            PreconditionUtils.checkArgument(StringUtils.isBlank(ontologyUniqueIdentifier) || ontologyUniqueIdentifier.equals(ontologyId),
+                    "ontologyUniqueIdentifier 与属性所属对象不一致", HttpStatus.BAD_REQUEST);
+        }
         //get ontology apiName
         var ontologyMeta = metaMapper.selectOne(new LambdaQueryWrapper<OntologyMeta>().eq(OntologyMeta::getUniqueIdentifier, ontologyId));
         PreconditionUtils.checkNotNull(ontologyMeta, "对象不存在:" + ontologyId, HttpStatus.BAD_REQUEST);
         var apiName = ontologyMeta.getApiName();
-        var otherProps = list(new LambdaQueryWrapper<OntologyProperty>().eq(OntologyProperty::getOntologyUniqueIdentifier, ontologyId).notIn(OntologyProperty::getUniqueIdentifier, updateUniqIds));
+        var otherProps = list(new LambdaQueryWrapper<OntologyProperty>()
+                .eq(OntologyProperty::getOntologyUniqueIdentifier, ontologyId)
+                .notIn(!updateUniqIds.isEmpty(), OntologyProperty::getUniqueIdentifier, updateUniqIds));
         var datasourceSet = Sets.newHashSet();
         var hasTitleKey = false;
         var hasPrimaryKey = false;
@@ -235,7 +254,9 @@ public class OntologyPropertyServiceImpl extends ServiceImpl<OntologyPropertyMap
         }
         syncTableFieldMappings(ontologyId, updateProperties, otherProps, relations == null ? List.of() : relations);
         //batch update
-        updateBatchById(updateProperties);
+        if (CollectionUtils.isNotEmpty(updateProperties)) {
+            updateBatchById(updateProperties);
+        }
         // updateBatchById 默认忽略 null 字段，元数据置空须显式 set
         if (!clearMetadataIds.isEmpty()) {
             update(new LambdaUpdateWrapper<OntologyProperty>()
@@ -243,7 +264,9 @@ public class OntologyPropertyServiceImpl extends ServiceImpl<OntologyPropertyMap
                     .set(OntologyProperty::getMetadata, null));
         }
         //update arangodb node
-        buildEntityNodes(ontologyId, titleKeyChanged);
+        if (CollectionUtils.isNotEmpty(updateProperties)) {
+            buildEntityNodes(ontologyId, titleKeyChanged);
+        }
     }
 
     private void syncTableFieldMappings(String ontologyId, List<OntologyProperty> updateProperties,
