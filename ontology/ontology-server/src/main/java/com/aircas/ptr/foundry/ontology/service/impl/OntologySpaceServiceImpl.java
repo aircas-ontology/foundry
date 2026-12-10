@@ -1756,9 +1756,6 @@ public class OntologySpaceServiceImpl extends ServiceImpl<OntologySpaceMapper, O
         }
     }
 
-                .build();
-    }
-
     /**
      * 当空间对象数量为0时才可删除，删除对象空间不会删除db下的schema
      *

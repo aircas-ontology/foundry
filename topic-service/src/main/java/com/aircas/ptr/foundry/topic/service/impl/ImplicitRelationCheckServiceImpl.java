@@ -2,6 +2,7 @@ package com.aircas.ptr.foundry.topic.service.impl;
 
 import com.aircas.ptr.foundry.common.util.PreconditionUtils;
 import com.aircas.ptr.foundry.topic.model.enums.DeletedFlagEnum;
+import com.aircas.ptr.foundry.topic.model.enums.DictStatusEnum;
 import com.aircas.ptr.foundry.topic.model.enums.ImplicitRelationCheckStatusEnum;
 import com.aircas.ptr.foundry.topic.model.param.ImplicitRelationCheckQueryParam;
 import com.aircas.ptr.foundry.topic.model.po.ImplicitRelation;
@@ -12,6 +13,7 @@ import com.aircas.ptr.foundry.topic.model.vo.RelationInstanceVO;
 import com.aircas.ptr.foundry.topic.model.vo.ImplicitRelationPathItemVO;
 import com.aircas.ptr.foundry.topic.model.vo.ImplicitRelationPathNodeVO;
 import com.aircas.ptr.foundry.topic.model.vo.ImplicitRelationPathVO;
+import com.aircas.ptr.foundry.topic.model.vo.SavedRelationCountVO;
 import com.aircas.ptr.foundry.topic.repository.ImplicitRelationCheckMapper;
 import com.aircas.ptr.foundry.topic.repository.ImplicitRelationMapper;
 import com.aircas.ptr.foundry.topic.service.ImplicitRelationCheckService;
@@ -35,6 +37,8 @@ import java.util.List;
 @Service
 public class ImplicitRelationCheckServiceImpl extends ServiceImpl<ImplicitRelationCheckMapper, ImplicitRelationCheck>
         implements ImplicitRelationCheckService {
+
+    private static final String IMPLICIT_RELATION_TYPE = "implicit_relation_type";
 
     @Resource
     private ImplicitRelationMapper implicitRelationMapper;
@@ -99,6 +103,34 @@ public class ImplicitRelationCheckServiceImpl extends ServiceImpl<ImplicitRelati
                 .belongSpace(relation.getBelongSpace())
                 .pathCount(paths.size())
                 .paths(paths)
+                .build();
+    }
+
+    @Override
+    public SavedRelationCountVO countSavedByOntologies(List<String> ontologyUniqueIdentifiers) {
+        List<String> identifiers = ontologyUniqueIdentifiers.stream()
+                .map(StringUtils::trimToNull)
+                .filter(StringUtils::isNotBlank)
+                .distinct()
+                .toList();
+        if (identifiers.isEmpty()) {
+            return SavedRelationCountVO.builder().total(0L).categories(List.of()).build();
+        }
+        long total = count(new LambdaQueryWrapper<ImplicitRelationCheck>()
+                .eq(ImplicitRelationCheck::getStatus, ImplicitRelationCheckStatusEnum.SAVED.getCode())
+                .eq(ImplicitRelationCheck::getDeleted, DeletedFlagEnum.NOT_DELETED.getCode())
+                .and(wrapper -> wrapper
+                        .in(ImplicitRelationCheck::getOntologyFrom, identifiers)
+                        .or()
+                        .in(ImplicitRelationCheck::getOntologyTo, identifiers)));
+        return SavedRelationCountVO.builder()
+                .total(total)
+                .categories(baseMapper.countSavedCategories(
+                        identifiers,
+                        IMPLICIT_RELATION_TYPE,
+                        ImplicitRelationCheckStatusEnum.SAVED.getCode(),
+                        DeletedFlagEnum.NOT_DELETED.getCode(),
+                        DictStatusEnum.NORMAL.getCode()))
                 .build();
     }
 

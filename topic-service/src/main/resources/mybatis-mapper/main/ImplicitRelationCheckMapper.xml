@@ -25,4 +25,31 @@
         </if>
         ORDER BY c.id ASC
     </select>
+
+    <select id="countSavedCategories"
+            resultType="com.aircas.ptr.foundry.topic.model.vo.SavedRelationCategoryVO">
+        SELECT d.id,
+               CAST(d.id AS varchar) AS type,
+               d.dict_name AS name,
+               COUNT(c.id) AS quantity
+        FROM topic.dict d
+        LEFT JOIN topic.implicit_relation r
+               ON (r.relation_type = d.dict_name OR r.relation_type = CAST(d.id AS varchar))
+        LEFT JOIN topic.implicit_relation_check c
+               ON c.implicit_relation_id = r.id
+              AND c.status = #{savedStatus}
+              AND c.deleted = #{deletedFlag}
+              AND (c.ontology_from IN
+                   <foreach collection="ontologyUniqueIdentifiers" item="identifier" open="(" separator="," close=")">
+                       #{identifier}
+                   </foreach>
+                   OR c.ontology_to IN
+                   <foreach collection="ontologyUniqueIdentifiers" item="identifier" open="(" separator="," close=")">
+                       #{identifier}
+                   </foreach>)
+        WHERE d.group_code = #{groupCode}
+          AND d.status = #{dictNormalStatus}
+        GROUP BY d.id, d.dict_name
+        ORDER BY d.id ASC
+    </select>
 </mapper>
