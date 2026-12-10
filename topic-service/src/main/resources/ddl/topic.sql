@@ -376,6 +376,8 @@ CREATE TABLE IF NOT EXISTS topic.implicit_relation_check
     display_name_to      varchar(256),
     relation_chain       text         NOT NULL,
     instance_list        text,
+    link_uniq_identifier varchar(255),
+    link_ontology_from   varchar(255),
     status               smallint     DEFAULT 0 NOT NULL,
     creator              varchar(64),
     create_time          timestamp(6)
@@ -386,7 +388,13 @@ COMMENT ON COLUMN topic.implicit_relation_check.id IS '编号，自增';
 COMMENT ON COLUMN topic.implicit_relation_check.implicit_relation_id IS '隐含关系编号';
 COMMENT ON COLUMN topic.implicit_relation_check.relation_chain IS '关系链路，每一层为开始实体名称和结束实体名称拼接，多层逗号分割';
 COMMENT ON COLUMN topic.implicit_relation_check.instance_list IS '对象实例集合，如[{"entityPrimaryKey":"4","ontologyUniqueIdentifier":"ea512d439cd34c6ebbcde6b692261ab5"}]';
+COMMENT ON COLUMN topic.implicit_relation_check.link_uniq_identifier IS '对象关系编号，保存校验时用于更新实体关系';
+COMMENT ON COLUMN topic.implicit_relation_check.link_ontology_from IS '对象关系的开始对象编号，用于按关系方向写入实体';
 ALTER TABLE topic.implicit_relation_check ADD COLUMN IF NOT EXISTS instance_list text;
+ALTER TABLE topic.implicit_relation_check ADD COLUMN IF NOT EXISTS link_uniq_identifier varchar(255);
+ALTER TABLE topic.implicit_relation_check ADD COLUMN IF NOT EXISTS link_ontology_from varchar(255);
+COMMENT ON COLUMN topic.implicit_relation_check.link_uniq_identifier IS '对象关系编号，保存校验时用于更新实体关系';
+COMMENT ON COLUMN topic.implicit_relation_check.link_ontology_from IS '对象关系的开始对象编号，用于按关系方向写入实体';
 
 CREATE INDEX IF NOT EXISTS idx_implicit_relation_check_relation_id
     ON topic.implicit_relation_check (implicit_relation_id);

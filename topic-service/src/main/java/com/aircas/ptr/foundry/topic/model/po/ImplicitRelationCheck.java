@@ -71,6 +71,16 @@ public class ImplicitRelationCheck {
     private String instanceList;
 
     /**
+     * 对象关系编号，保存时用于更新实体关系
+     */
+    private String linkUniqIdentifier;
+
+    /**
+     * 对象关系的开始对象编号
+     */
+    private String linkOntologyFrom;
+
+    /**
      * 状态：0待校验，1已保存，2已忽略
      */
     private Integer status;

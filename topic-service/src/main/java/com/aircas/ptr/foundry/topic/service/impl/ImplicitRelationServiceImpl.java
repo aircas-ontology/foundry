@@ -18,7 +18,10 @@ import com.aircas.ptr.foundry.topic.service.ImplicitRelationService;
 import com.aircas.ptr.foundry.topic.service.support.ImplicitRelationPathCollector;
 import com.aircas.ptr.foundry.topic.service.support.ImplicitRelationPathCollector.RelationHop;
 import com.aircas.ptr.foundry.topic.service.support.ImplicitRelationPathCollector.RelationPath;
+import com.aircas.ptr.foundry.topic.service.support.OntologyEntityLinkClient;
+import com.aircas.ptr.foundry.topic.service.support.OntologyEntityLinkClient.OntologyLink;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import lombok.extern.slf4j.Slf4j;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
@@ -33,15 +36,21 @@ import org.springframework.transaction.support.TransactionTemplate;
 import jakarta.annotation.Resource;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
+@Slf4j
 @Service
 public class ImplicitRelationServiceImpl extends ServiceImpl<ImplicitRelationMapper, ImplicitRelation>
         implements ImplicitRelationService {
 
     @Resource
     private ImplicitRelationPathCollector implicitRelationPathCollector;
+
+    @Resource
+    private OntologyEntityLinkClient ontologyEntityLinkClient;
 
     @Resource
     private ImplicitRelationCheckService implicitRelationCheckService;
@@ -62,6 +71,10 @@ public class ImplicitRelationServiceImpl extends ServiceImpl<ImplicitRelationMap
         String displayNameFrom = param.getDisplayNameFrom().trim();
         List<RelationPath> paths = implicitRelationPathCollector.collect(
                 linkEntityKey(entityPrimaryKeyFrom), ontologyFrom, displayNameFrom, param.getHopCount());
+        List<OntologyLink> ontologyLinks = paths.isEmpty()
+                ? List.of() : collectOntologyLinks(ontologyFrom, param.getHopCount());
+        List<KeptPath> keptPaths = keepImplicitPaths(
+                paths, ontologyFrom, entityPrimaryKeyFrom, param.getRelationType().trim(), ontologyLinks);
         Long id = new TransactionTemplate(transactionManager).execute(status -> {
             ImplicitRelation relation = ImplicitRelation.builder()
                     .ontologyFrom(ontologyFrom)
@@ -76,7 +89,7 @@ public class ImplicitRelationServiceImpl extends ServiceImpl<ImplicitRelationMap
                     .updater("admin")
                     .build();
             save(relation);
-            saveChecks(relation.getId(), relation.getCreator(), ontologyFrom, entityPrimaryKeyFrom, displayNameFrom, paths);
+            saveChecks(relation.getId(), relation.getCreator(), ontologyFrom, entityPrimaryKeyFrom, displayNameFrom, keptPaths);
             return relation.getId();
         });
         return id;
@@ -93,12 +106,115 @@ public class ImplicitRelationServiceImpl extends ServiceImpl<ImplicitRelationMap
         return entityPrimaryKey;
     }
 
+    /**
+     * 从创建时传入的开始对象出发，按跳数逐层查询对象关系。
+     * 跳数是递归层数：1 只查开始对象，2 再查相邻对象，以此类推。
+     */
+    private List<OntologyLink> collectOntologyLinks(String ontologyFrom, int hopCount) {
+        if (hopCount <= 0 || StringUtils.isBlank(ontologyFrom)) {
+            return List.of();
+        }
+        List<OntologyLink> links = new ArrayList<>();
+        Set<String> queried = new LinkedHashSet<>();
+        List<String> current = List.of(ontologyFrom);
+        for (int layer = 1; layer <= hopCount && !current.isEmpty(); layer++) {
+            List<String> next = new ArrayList<>();
+            for (String ontologyId : current) {
+                if (!queried.add(ontologyId)) {
+                    continue;
+                }
+                log.info("递归查询对象关系，第{}层，ontologyUniqueIdentifier={}", layer, ontologyId);
+                List<OntologyLink> layerLinks = ontologyEntityLinkClient.linksByOntology(ontologyId);
+                log.info("递归查询对象关系结果，第{}层，ontologyUniqueIdentifier={}，条数={}",
+                        layer, ontologyId, layerLinks.size());
+                links.addAll(layerLinks);
+                if (layer >= hopCount) {
+                    continue;
+                }
+                for (OntologyLink link : layerLinks) {
+                    addNeighbor(next, ontologyId, link.getOntologyUniqueIdentifierFrom());
+                    addNeighbor(next, ontologyId, link.getOntologyUniqueIdentifierTo());
+                }
+            }
+            current = next.stream().distinct().toList();
+        }
+        return links;
+    }
+
+    private void addNeighbor(List<String> next, String current, String neighbor) {
+        if (StringUtils.isNotBlank(neighbor) && !neighbor.equals(current)) {
+            next.add(neighbor);
+        }
+    }
+
+    /**
+     * 两端实体已经有关联，或开始对象与结束对象在对象关系中没有直接联系的路径，不进入校验表。
+     */
+    private List<KeptPath> keepImplicitPaths(List<RelationPath> paths, String ontologyFrom, String entityPrimaryKeyFrom,
+                                             String relationType, List<OntologyLink> ontologyLinks) {
+        List<KeptPath> kept = new ArrayList<>();
+        for (RelationPath path : paths) {
+            RelationHop first = path.hops().get(0);
+            RelationHop last = path.hops().get(path.hops().size() - 1);
+            String pathOntologyFrom = StringUtils.defaultIfBlank(first.ontologyFrom(), ontologyFrom);
+            String pathOntologyTo = last.ontologyTo();
+            String pathEntityTo = last.entityPrimaryKeyTo();
+            if (StringUtils.isAnyBlank(pathOntologyFrom, pathOntologyTo, pathEntityTo)) {
+                log.info("路径端点不完整，丢弃，ontologyFrom={}，ontologyTo={}，entityPrimaryKeyTo={}",
+                        pathOntologyFrom, pathOntologyTo, pathEntityTo);
+                continue;
+            }
+            if (ontologyEntityLinkClient.hasLinkBetween(pathOntologyFrom, linkEntityKey(entityPrimaryKeyFrom),
+                    pathOntologyTo, linkEntityKey(pathEntityTo))) {
+                log.info("实体间已有关联，丢弃，ontologyFrom={}，entityPrimaryKeyFrom={}，ontologyTo={}，entityPrimaryKeyTo={}",
+                        pathOntologyFrom, entityPrimaryKeyFrom, pathOntologyTo, pathEntityTo);
+                continue;
+            }
+            OntologyLink link = matchOntologyLink(ontologyLinks, pathOntologyFrom, pathOntologyTo, relationType);
+            if (link == null || StringUtils.isBlank(link.getUniqueIdentifier())) {
+                log.info("对象之间未建立联系，丢弃，ontologyFrom={}，ontologyTo={}", pathOntologyFrom, pathOntologyTo);
+                continue;
+            }
+            log.info("隐含关系保留，ontologyFrom={}，ontologyTo={}，linkUniqIdentifier={}",
+                    pathOntologyFrom, pathOntologyTo, link.getUniqueIdentifier());
+            kept.add(new KeptPath(path, link));
+        }
+        log.info("隐含关系过滤完成，原路径{}，保留{}", paths.size(), kept.size());
+        return kept;
+    }
+
+    private OntologyLink matchOntologyLink(List<OntologyLink> links, String ontologyFrom, String ontologyTo, String relationType) {
+        List<OntologyLink> matched = links.stream()
+                .filter(link -> sameOntologyPair(link, ontologyFrom, ontologyTo))
+                .toList();
+        if (matched.isEmpty()) {
+            return null;
+        }
+        OntologyLink chosen = matched.stream()
+                .filter(link -> relationType.equals(link.getName()) || relationType.equals(link.getApiName()))
+                .findFirst()
+                .orElseGet(() -> matched.stream()
+                        .filter(link -> ontologyFrom.equals(link.getOntologyUniqueIdentifierFrom())
+                                && ontologyTo.equals(link.getOntologyUniqueIdentifierTo()))
+                        .findFirst()
+                        .orElse(matched.get(0)));
+        return chosen;
+    }
+
+    private boolean sameOntologyPair(OntologyLink link, String ontologyFrom, String ontologyTo) {
+        String from = StringUtils.trimToEmpty(link.getOntologyUniqueIdentifierFrom());
+        String to = StringUtils.trimToEmpty(link.getOntologyUniqueIdentifierTo());
+        return (ontologyFrom.equals(from) && ontologyTo.equals(to))
+                || (ontologyFrom.equals(to) && ontologyTo.equals(from));
+    }
+
     private void saveChecks(Long implicitRelationId, String creator, String ontologyFrom,
-                            String entityPrimaryKeyFrom, String displayNameFrom, List<RelationPath> paths) {
+                            String entityPrimaryKeyFrom, String displayNameFrom, List<KeptPath> paths) {
         if (paths.isEmpty()) {
             return;
         }
-        List<ImplicitRelationCheck> checks = paths.stream().map(path -> {
+        List<ImplicitRelationCheck> checks = paths.stream().map(kept -> {
+            RelationPath path = kept.path();
             RelationHop last = path.hops().get(path.hops().size() - 1);
             String relationChain = ImplicitRelationPathCollector.relationChain(displayNameFrom, path.hops());
             return ImplicitRelationCheck.builder()
@@ -111,11 +227,16 @@ public class ImplicitRelationServiceImpl extends ServiceImpl<ImplicitRelationMap
                     .displayNameTo(last.displayNameTo())
                     .relationChain(relationChain)
                     .instanceList(instanceList(path.hops()))
+                    .linkUniqIdentifier(StringUtils.trimToNull(kept.link().getUniqueIdentifier()))
+                    .linkOntologyFrom(StringUtils.trimToNull(kept.link().getOntologyUniqueIdentifierFrom()))
                     .status(ImplicitRelationCheckStatusEnum.PENDING.getCode())
                     .creator(creator)
                     .build();
         }).toList();
         implicitRelationCheckService.saveBatch(checks);
+    }
+
+    private record KeptPath(RelationPath path, OntologyLink link) {
     }
 
     private String instanceList(List<RelationHop> hops) {
