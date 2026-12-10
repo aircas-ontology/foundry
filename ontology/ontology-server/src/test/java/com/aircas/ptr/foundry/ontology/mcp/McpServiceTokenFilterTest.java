@@ -1,5 +1,6 @@
 package com.aircas.ptr.foundry.ontology.mcp;
 
+import com.aircas.ptr.foundry.ontology.config.McpUserBindingProperties;
 import com.aircas.ptr.foundry.ontology.config.SpaceBindingProperties;
 import com.aircas.ptr.foundry.ontology.context.UserContextHolder;
 import com.aircas.ptr.foundry.ontology.model.dto.UserContextDTO;
@@ -27,8 +28,10 @@ class McpServiceTokenFilterTest {
     private final JwtUtil jwtUtil = mock(JwtUtil.class);
     private final UserMapper userMapper = mock(UserMapper.class);
     private final SpaceBindingProperties spaceBindingProperties = mock(SpaceBindingProperties.class);
+    private final McpUserBindingProperties mcpUserBindingProperties = new McpUserBindingProperties();
     private final McpServiceTokenFilter filter = new McpServiceTokenFilter(
-            SERVICE_TOKEN, jwtUtil, userMapper, spaceBindingProperties);
+            SERVICE_TOKEN, jwtUtil, userMapper, spaceBindingProperties,
+            mcpUserBindingProperties);
 
     @AfterEach
     void clearContext() {

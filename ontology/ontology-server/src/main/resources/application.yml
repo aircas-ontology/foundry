@@ -148,6 +148,34 @@ ontology:
     users:
       hg: 1
       admin3: 157
+  # 内嵌 AgentScope 的 MCP 用户口令：AgentScope 里每个用户的 MCP 配置在
+  # headers.access-token 写上对应值（Bearer 前缀可有可无）；服务端据此确定用户，
+  # 再按 space-binding 查绑定空间。口令是固定字符串，无过期语义；未登记时按登录 JWT 校验。
+  mcp-user-binding:
+    users:
+      hg: foundry-mcp-hg-7k3q9x
+      zzly: foundry-mcp-zzly-0a90e3
+      xlglly: foundry-mcp-xlglly-c87e08
+      bdgzly: foundry-mcp-bdgzly-a6a333
+      zzgzly: foundry-mcp-zzgzly-088de1
+      zbgl: foundry-mcp-zbgl-b15edb
+      zzmbly: foundry-mcp-zzmbly-c2ed82
+      zcqbly: foundry-mcp-zcqbly-8870d1
+      jdbzly: foundry-mcp-jdbzly-05b3e6
+      missile: foundry-mcp-missile-849149
+      jymmly: foundry-mcp-jymmly-2107a7
+      xxtxly: foundry-mcp-xxtxly-988457
+      gcbzly: foundry-mcp-gcbzly-ae99d6
+      haqly: foundry-mcp-haqly-8cd298
+      hqbzly: foundry-mcp-hqbzly-2f8bd7
+      zdgly: foundry-mcp-zdgly-5a0ee8
+      gfdly: foundry-mcp-gfdly-e51967
+      ghbzly: foundry-mcp-ghbzly-54a11b
+      zhfk: foundry-mcp-zhfk-9b64df
+      # admin 只登记口令、不在 space-binding 里：null 空间=不限空间，可看全部
+      admin: foundry-mcp-admin-9r5t2w
+
+
   # 函数编排（LiteFlow 组合函数）运行期配置
   composite:
     # JS 转换脚本通过 node 子进程执行（JDK17 无 Nashorn/GraalJS），可用值：node 的绝对路径或命令名
