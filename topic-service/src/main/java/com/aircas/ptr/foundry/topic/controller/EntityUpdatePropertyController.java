@@ -23,7 +23,7 @@ public class EntityUpdatePropertyController {
     private final EntityUpdatePropertyService entityUpdatePropertyService;
 
     @PutMapping("/update_property")
-    @Operation(summary = "确认并更新实体属性。本地记录写入成功后，调用本体更新实体属性")
+    @Operation(summary = "确认并更新实体属性。一次提交上传文件查出的全部属性，写入历史后按分组调用本体更新")
     public RestResult<Void> updateProperty(@RequestBody @Valid EntityUpdatePropertyParam param) {
         entityUpdatePropertyService.updateProperty(param);
         return RestResult.success();

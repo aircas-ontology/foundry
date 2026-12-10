@@ -26,6 +26,16 @@ public class EntityUpdateProperty {
     private Long id;
 
     /**
+     * 文件编号
+     */
+    private Long fileId;
+
+    /**
+     * 同一次确认保存的批次编号
+     */
+    private String batchId;
+
+    /**
      * 数据主键
      */
     private String dataPrimaryKey;
@@ -46,9 +56,56 @@ public class EntityUpdateProperty {
     private String ontologyIdentifier;
 
     /**
-     * 属性列表，JSON 文本
+     * 属性列表，JSON 文本。按属性分行保存后不再写入。
      */
     private String props;
+
+    /**
+     * 属性接口名称
+     */
+    private String propertyApiName;
+
+    /**
+     * 属性显示名称
+     */
+    private String propertyDisplayName;
+
+    /**
+     * 属性唯一标识
+     */
+    private String propertyUniqIdentifier;
+
+    /**
+     * 属性值
+     */
+    private String propertyValue;
+
+    /**
+     * 属性分类编号
+     */
+    private Long categoryId;
+
+    /**
+     * 属性元数据，JSON 文本
+     */
+    private String metadata;
+
+    /**
+     * 是否修改：1 已修改
+     */
+    private Integer modified;
+
+    /**
+     * 开始位置
+     */
+    @TableField("start_position")
+    private Integer start;
+
+    /**
+     * 结束位置
+     */
+    @TableField("end_position")
+    private Integer end;
 
     /**
      * 是否更新成功：0失败，1成功

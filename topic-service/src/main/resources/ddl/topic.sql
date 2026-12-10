@@ -508,6 +508,33 @@ COMMENT ON COLUMN topic.entity_property_history.props IS '属性列表，如[{"p
 COMMENT ON COLUMN topic.entity_property_history.success IS '是否更新成功：0失败，1成功';
 COMMENT ON COLUMN topic.entity_property_history.create_time IS '创建时间';
 
+ALTER TABLE topic.entity_property_history ADD COLUMN IF NOT EXISTS file_id bigint;
+ALTER TABLE topic.entity_property_history ADD COLUMN IF NOT EXISTS batch_id varchar(64);
+ALTER TABLE topic.entity_property_history ADD COLUMN IF NOT EXISTS property_api_name varchar(128);
+ALTER TABLE topic.entity_property_history ADD COLUMN IF NOT EXISTS property_display_name varchar(256);
+ALTER TABLE topic.entity_property_history ADD COLUMN IF NOT EXISTS property_uniq_identifier varchar(255);
+ALTER TABLE topic.entity_property_history ADD COLUMN IF NOT EXISTS property_value text;
+ALTER TABLE topic.entity_property_history ADD COLUMN IF NOT EXISTS category_id bigint;
+ALTER TABLE topic.entity_property_history ADD COLUMN IF NOT EXISTS metadata text;
+ALTER TABLE topic.entity_property_history ADD COLUMN IF NOT EXISTS modified integer;
+ALTER TABLE topic.entity_property_history ADD COLUMN IF NOT EXISTS start_position integer;
+ALTER TABLE topic.entity_property_history ADD COLUMN IF NOT EXISTS end_position integer;
+ALTER TABLE topic.entity_property_history ALTER COLUMN props DROP NOT NULL;
+COMMENT ON COLUMN topic.entity_property_history.file_id IS '文件编号';
+COMMENT ON COLUMN topic.entity_property_history.batch_id IS '同一次确认保存的批次编号';
+COMMENT ON COLUMN topic.entity_property_history.property_api_name IS '属性接口名称';
+COMMENT ON COLUMN topic.entity_property_history.property_display_name IS '属性显示名称';
+COMMENT ON COLUMN topic.entity_property_history.property_uniq_identifier IS '属性唯一标识';
+COMMENT ON COLUMN topic.entity_property_history.property_value IS '属性值';
+COMMENT ON COLUMN topic.entity_property_history.category_id IS '属性分类编号';
+COMMENT ON COLUMN topic.entity_property_history.metadata IS '属性元数据，JSON文本';
+COMMENT ON COLUMN topic.entity_property_history.modified IS '是否修改：1已修改';
+COMMENT ON COLUMN topic.entity_property_history.start_position IS '开始位置';
+COMMENT ON COLUMN topic.entity_property_history.end_position IS '结束位置';
+
+CREATE INDEX IF NOT EXISTS idx_entity_property_history_file
+    ON topic.entity_property_history (file_id, batch_id);
+
 CREATE INDEX IF NOT EXISTS idx_entity_property_history_entity
     ON topic.entity_property_history (ontology_identifier, entity_primary_key);
 

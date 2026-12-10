@@ -7,7 +7,7 @@ import com.baomidou.mybatisplus.spring.service.IService;
 public interface EntityUpdatePropertyService extends IService<EntityUpdateProperty> {
 
     /**
-     * 先记录本次确认，记录写入成功后再调用本体更新实体属性。
+     * 按文件一次保存全部属性，再按数据主键和存储分组调用本体更新。
      */
     void updateProperty(EntityUpdatePropertyParam param);
 }
