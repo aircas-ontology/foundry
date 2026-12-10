@@ -11,6 +11,7 @@ import com.aircas.ptr.foundry.ontology.model.param.OntologyMetaCreateParam;
 import com.aircas.ptr.foundry.ontology.model.param.OntologyUpdateParam;
 import com.aircas.ptr.foundry.ontology.model.po.OntologyMeta;
 import com.aircas.ptr.foundry.ontology.model.po.OntologySpace;
+import com.aircas.ptr.foundry.ontology.model.po.TableFieldMapping;
 import com.aircas.ptr.foundry.ontology.model.vo.OntologyGroupMetaVO;
 import com.aircas.ptr.foundry.ontology.model.vo.OntologyImportResultVO;
 import com.aircas.ptr.foundry.ontology.model.vo.OntologyMetaBriefVO;
@@ -114,6 +115,8 @@ public interface OntologyMetaService extends IService<OntologyMeta> {
      * @return 含 id、对象名称、空间名称、uniqueIdentifier 的简要信息，对象不存在则返回 null
      */
     OntologyMetaBriefVO getMetaById(Long id);
+
+    List<TableFieldMapping> getTableFieldMappings(String ontologyUniqueIdentifier);
 
     List<OntologyMetaInfoVO> getByCategoryId(Integer categoryId);
 

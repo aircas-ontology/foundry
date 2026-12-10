@@ -34,6 +34,7 @@ import com.aircas.ptr.foundry.ontology.repository.mainMapper.OntologyActionMappe
 import com.aircas.ptr.foundry.ontology.repository.mainMapper.OntologyLinkGroupMapper;
 import com.aircas.ptr.foundry.ontology.repository.mainMapper.OntologyMetaMapper;
 import com.aircas.ptr.foundry.ontology.repository.mainMapper.OntologyPropertyMapper;
+import com.aircas.ptr.foundry.ontology.repository.datalakeMapper.TableFieldMappingMapper;
 import com.aircas.ptr.foundry.ontology.service.*;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
@@ -124,6 +125,9 @@ public class OntologyMetaServiceImpl extends ServiceImpl<OntologyMetaMapper, Ont
 
     @Resource
     private OntologyPropertyMapper propertyMapper;
+
+    @Resource
+    private TableFieldMappingMapper tableFieldMappingMapper;
 
     @Resource
     private OntologyActionMapper actionMapper;
@@ -746,6 +750,24 @@ public class OntologyMetaServiceImpl extends ServiceImpl<OntologyMetaMapper, Ont
         }
         buildMetaInfoStatistic(metaInfoVO);
         return metaInfoVO;
+    }
+
+    @Override
+    public List<TableFieldMapping> getTableFieldMappings(String ontologyUniqueIdentifier) {
+        var meta = getOne(new LambdaQueryWrapper<OntologyMeta>()
+                .eq(OntologyMeta::getUniqueIdentifier, ontologyUniqueIdentifier)
+                .eq(OntologyMeta::getStatus, Status.ENABLE.getValue()));
+        PreconditionUtils.checkNotNull(meta, "对象不存在:" + ontologyUniqueIdentifier, HttpStatus.BAD_REQUEST);
+
+        var primaryKey = propertyMapper.selectOne(new LambdaQueryWrapper<OntologyProperty>()
+                .eq(OntologyProperty::getOntologyUniqueIdentifier, meta.getUniqueIdentifier())
+                .eq(OntologyProperty::getIsPrimaryKey, 1));
+        PreconditionUtils.checkArgument(primaryKey != null
+                        && StringUtils.isNotBlank(primaryKey.getDatasourceSchema())
+                        && StringUtils.isNotBlank(primaryKey.getDatasourceId()),
+                "对象主键属性不存在或未关联数据湖表", HttpStatus.BAD_REQUEST);
+
+        return tableFieldMappingMapper.selectBySourceTable(primaryKey.getDatasourceSchema(), primaryKey.getDatasourceId());
     }
 
     @Override

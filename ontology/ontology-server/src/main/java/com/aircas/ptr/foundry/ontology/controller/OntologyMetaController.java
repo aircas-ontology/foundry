@@ -1,5 +1,7 @@
 package com.aircas.ptr.foundry.ontology.controller;
 
+import com.aircas.ptr.foundry.ontology.model.po.TableFieldMapping;
+
 import com.aircas.ptr.foundry.common.base.RestResult;
 import com.aircas.ptr.foundry.common.base.ResultCode;
 import com.aircas.ptr.foundry.common.util.DownloadUtil;
@@ -143,6 +145,14 @@ public class OntologyMetaController {
     @Operation(summary = "根据对象id查询对象简要信息（id、对象名称、空间名称、uniqueIdentifier）")
     public RestResult<OntologyMetaBriefVO> getMetaById(@PathVariable(name = "id", required = true) @Parameter(description = "本地对象id（ontology_meta 主键）") Long id) {
         return RestResult.ofData(ontologyMetaService.getMetaById(id));
+    }
+
+
+    @GetMapping("/table_field_mapping")
+    @Operation(summary = "查询对象主表在数据湖中的主子表字段映射")
+    public RestResult<List<TableFieldMapping>> getTableFieldMappings(
+            @RequestParam("ontologyUniqueIdentifier") @Parameter(description = "对象unique identifer") @OntologyIdVerify String ontologyUniqueIdentifier) {
+        return RestResult.ofData(ontologyMetaService.getTableFieldMappings(ontologyUniqueIdentifier));
     }
 
 

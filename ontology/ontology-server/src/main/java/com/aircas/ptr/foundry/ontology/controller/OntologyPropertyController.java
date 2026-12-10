@@ -62,9 +62,12 @@ public class OntologyPropertyController {
     }
 
     @PutMapping("/batch")
-    @Operation(summary = "批量更新对象属性")
-    public RestResult batchUpdateProperties(@RequestBody @Valid OntologyPropertyBatchUpdateParam param) {
-        ontologyPropertyService.batchUpdateProperties(param);
+    @Operation(summary = "批量更新对象属性；properties 为空时只保存子存储分组关联，须在 query 传 ontologyUniqueIdentifier")
+    public RestResult batchUpdateProperties(@RequestParam(required = false, name = "ontologyUniqueIdentifier")
+                                            @Parameter(description = "对象uniqueIdentifier，properties 为空时必填")
+                                            @OntologyIdVerify String ontologyUniqueIdentifier,
+                                            @RequestBody @Valid OntologyPropertyBatchUpdateParam param) {
+        ontologyPropertyService.batchUpdateProperties(param, ontologyUniqueIdentifier);
         return RestResult.success();
     }
 
