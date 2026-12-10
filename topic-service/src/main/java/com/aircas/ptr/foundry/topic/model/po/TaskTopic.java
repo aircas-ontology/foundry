@@ -84,17 +84,17 @@ public class TaskTopic {
     private Date createTime;
 
     /**
-     * 目标数量。创建不传，编辑时更新。
+     * 目标数量。创建和编辑都不接收，列表在本体统计不可用时回退该值。
      */
     private Integer targetCount;
 
     /**
-     * 任务类型统计，如[{"name":"海上","count":1}]。创建不传，编辑时更新。
+     * 任务类型统计，如[{"name":"海上","count":1}]。创建和编辑都不接收，列表在本体统计不可用时回退该值。
      */
     private String taskTypeStat;
 
     /**
-     * 事件数量。创建不传，编辑时更新。
+     * 事件数量。创建和编辑都不接收，列表按聚合事件实时统计。
      */
     private Integer eventCount;
 

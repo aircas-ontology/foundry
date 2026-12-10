@@ -467,4 +467,32 @@ COMMENT ON COLUMN topic.entity_property_record.modified IS '是否修改：1已�
 CREATE INDEX IF NOT EXISTS idx_entity_property_record_file_id
     ON topic.entity_property_record (file_id);
 
+ALTER TABLE IF EXISTS topic.update_property RENAME TO entity_property_history;
+ALTER INDEX IF EXISTS topic.idx_update_property_entity RENAME TO idx_entity_property_history_entity;
+
+CREATE TABLE IF NOT EXISTS topic.entity_property_history
+(
+    id                  bigserial PRIMARY KEY,
+    data_primary_key    varchar(128) NOT NULL,
+    entity_primary_key  varchar(128) NOT NULL,
+    storage_group       varchar(128) NOT NULL,
+    ontology_identifier varchar(255) NOT NULL,
+    props               text         NOT NULL,
+    success             smallint     DEFAULT 0 NOT NULL,
+    create_time         timestamp(6)
+);
+
+COMMENT ON TABLE topic.entity_property_history IS '实体属性历史';
+COMMENT ON COLUMN topic.entity_property_history.id IS '编号，自增';
+COMMENT ON COLUMN topic.entity_property_history.data_primary_key IS '数据主键';
+COMMENT ON COLUMN topic.entity_property_history.entity_primary_key IS '实体主键';
+COMMENT ON COLUMN topic.entity_property_history.storage_group IS '属性存储分组，如main';
+COMMENT ON COLUMN topic.entity_property_history.ontology_identifier IS '对象编号';
+COMMENT ON COLUMN topic.entity_property_history.props IS '属性列表，如[{"propertyApiName":"name","propertyValues":1}]';
+COMMENT ON COLUMN topic.entity_property_history.success IS '是否更新成功：0失败，1成功';
+COMMENT ON COLUMN topic.entity_property_history.create_time IS '创建时间';
+
+CREATE INDEX IF NOT EXISTS idx_entity_property_history_entity
+    ON topic.entity_property_history (ontology_identifier, entity_primary_key);
+
 
