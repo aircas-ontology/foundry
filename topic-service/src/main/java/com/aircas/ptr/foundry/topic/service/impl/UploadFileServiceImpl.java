@@ -281,7 +281,7 @@ public class UploadFileServiceImpl extends ServiceImpl<UploadFileMapper, UploadF
 
     private EntityPropertyRecordVO historyToVO(EntityUpdateProperty history) {
         return EntityPropertyRecordVO.builder()
-                .id(history.getId())
+                .id(history.getRecordId() != null ? history.getRecordId() : history.getId())
                 .fileId(history.getFileId())
                 .entityPrimaryKey(history.getEntityPrimaryKey())
                 .ontologyUniqueIdentifier(history.getOntologyIdentifier())

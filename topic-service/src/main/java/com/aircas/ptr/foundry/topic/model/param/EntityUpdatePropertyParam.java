@@ -28,6 +28,12 @@ public class EntityUpdatePropertyParam {
     @Schema(description = "实例属性")
     public static class Property {
 
+        @Schema(description = "实体属性记录编号。与上传文件详情里的记录编号一致；详情若返回的是历史编号，则按文件和属性自动匹配记录")
+        private Long recordId;
+
+        @Schema(description = "编号。未单独传记录编号时，会先按这个编号查找实体属性记录")
+        private Long id;
+
         @Schema(description = "数据主键", example = "3")
         @NotBlank(message = "数据主键不能为空")
         private String dataPrimaryKey;

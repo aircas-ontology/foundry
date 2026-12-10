@@ -519,6 +519,7 @@ ALTER TABLE topic.entity_property_history ADD COLUMN IF NOT EXISTS metadata text
 ALTER TABLE topic.entity_property_history ADD COLUMN IF NOT EXISTS modified integer;
 ALTER TABLE topic.entity_property_history ADD COLUMN IF NOT EXISTS start_position integer;
 ALTER TABLE topic.entity_property_history ADD COLUMN IF NOT EXISTS end_position integer;
+ALTER TABLE topic.entity_property_history ADD COLUMN IF NOT EXISTS record_id bigint;
 ALTER TABLE topic.entity_property_history ALTER COLUMN props DROP NOT NULL;
 COMMENT ON COLUMN topic.entity_property_history.file_id IS '文件编号';
 COMMENT ON COLUMN topic.entity_property_history.batch_id IS '同一次确认保存的批次编号';
@@ -531,9 +532,13 @@ COMMENT ON COLUMN topic.entity_property_history.metadata IS '属性元数据，J
 COMMENT ON COLUMN topic.entity_property_history.modified IS '是否修改：1已修改';
 COMMENT ON COLUMN topic.entity_property_history.start_position IS '开始位置';
 COMMENT ON COLUMN topic.entity_property_history.end_position IS '结束位置';
+COMMENT ON COLUMN topic.entity_property_history.record_id IS '实体属性记录编号';
 
 CREATE INDEX IF NOT EXISTS idx_entity_property_history_file
     ON topic.entity_property_history (file_id, batch_id);
+
+CREATE INDEX IF NOT EXISTS idx_entity_property_history_record
+    ON topic.entity_property_history (record_id);
 
 CREATE INDEX IF NOT EXISTS idx_entity_property_history_entity
     ON topic.entity_property_history (ontology_identifier, entity_primary_key);
