@@ -29,6 +29,9 @@ public class UploadFileDetailVO {
     @Schema(description = "是否删除：0未删除，1已删除")
     private Integer deleted;
 
+    @Schema(description = "是否修改：属性列表中有一条为1则为1，否则为0")
+    private Integer modified;
+
     @Schema(description = "实例属性列表")
     private List<EntityPropertyRecordVO> instancePropertyList;
 }

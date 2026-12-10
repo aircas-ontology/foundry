@@ -84,7 +84,7 @@ public class TextExtractService {
                         .propertyValue(propertyValue(property.getPropertyValue()))
                         .categoryId(property.getCategoryId())
                         .metadata(StringUtils.trimToNull(property.getMetadata()))
-                        .modified(property.getModified())
+                        .modified(0)
                         .start(property.getStart())
                         .end(property.getEnd())
                         .build());

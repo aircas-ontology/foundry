@@ -220,6 +220,7 @@ public class UploadFileServiceImpl extends ServiceImpl<UploadFileMapper, UploadF
     }
 
     private UploadFileDetailVO toDetailVO(UploadFile file) {
+        List<EntityPropertyRecordVO> properties = listInstanceProperties(file.getId());
         return UploadFileDetailVO.builder()
                 .id(file.getId())
                 .fileName(file.getFileName())
@@ -227,8 +228,18 @@ public class UploadFileServiceImpl extends ServiceImpl<UploadFileMapper, UploadF
                 .entityPrimaryKey(file.getEntityPrimaryKey())
                 .ontologyUniqueIdentifier(file.getOntologyUniqueIdentifier())
                 .deleted(file.getDeleted())
-                .instancePropertyList(listInstanceProperties(file.getId()))
+                .modified(fileModified(properties))
+                .instancePropertyList(properties)
                 .build();
+    }
+
+    private Integer fileModified(List<EntityPropertyRecordVO> properties) {
+        for (EntityPropertyRecordVO property : properties) {
+            if (Integer.valueOf(1).equals(property.getModified())) {
+                return 1;
+            }
+        }
+        return 0;
     }
 
     private List<EntityPropertyRecordVO> listInstanceProperties(Long fileId) {
@@ -254,7 +265,7 @@ public class UploadFileServiceImpl extends ServiceImpl<UploadFileMapper, UploadF
                         .propertyValue(record.getPropertyValue())
                         .categoryId(record.getCategoryId())
                         .metadata(record.getMetadata())
-                        .modified(record.getModified())
+                        .modified(modifiedFlag(record.getModified()))
                         .start(record.getStart())
                         .end(record.getEnd())
                         .build())
@@ -280,6 +291,10 @@ public class UploadFileServiceImpl extends ServiceImpl<UploadFileMapper, UploadF
                 .toList();
     }
 
+    private Integer modifiedFlag(Integer modified) {
+        return Integer.valueOf(1).equals(modified) ? 1 : 0;
+    }
+
     private EntityPropertyRecordVO historyToVO(EntityUpdateProperty history) {
         return EntityPropertyRecordVO.builder()
                 .id(history.getId())
@@ -295,7 +310,7 @@ public class UploadFileServiceImpl extends ServiceImpl<UploadFileMapper, UploadF
                 .propertyValue(history.getPropertyValue())
                 .categoryId(history.getCategoryId())
                 .metadata(history.getMetadata())
-                .modified(history.getModified())
+                .modified(modifiedFlag(history.getModified()))
                 .start(history.getStart())
                 .end(history.getEnd())
                 .build();

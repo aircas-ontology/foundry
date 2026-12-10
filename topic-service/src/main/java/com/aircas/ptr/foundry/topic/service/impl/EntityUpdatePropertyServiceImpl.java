@@ -46,6 +46,7 @@ public class EntityUpdatePropertyServiceImpl extends ServiceImpl<EntityUpdatePro
     private ObjectMapper objectMapper;
 
     private static final int MODIFIED = 1;
+    private static final int UNMODIFIED = 0;
 
     @Override
     public void updateProperty(EntityUpdatePropertyParam param) {
@@ -60,9 +61,11 @@ public class EntityUpdatePropertyServiceImpl extends ServiceImpl<EntityUpdatePro
         String batchId = UUID.randomUUID().toString().replace("-", "");
         Map<Property, Long> rowIds = new IdentityHashMap<>();
         Map<Property, Long> recordIds = new IdentityHashMap<>();
+        Map<Long, Integer> recordModified = new LinkedHashMap<>();
         for (Property property : properties) {
             EntityPropertyRecord record = resolveRecord(property, recordsById, records);
             Long recordId = record == null ? null : record.getId();
+            int modified = modifiedFlag(record, property);
             EntityUpdateProperty row = EntityUpdateProperty.builder()
                     .fileId(param.getFileId())
                     .batchId(batchId)
@@ -77,7 +80,7 @@ public class EntityUpdatePropertyServiceImpl extends ServiceImpl<EntityUpdatePro
                     .propertyValue(propertyText(property.getPropertyValue()))
                     .categoryId(property.getCategoryId())
                     .metadata(StringUtils.trimToNull(property.getMetadata()))
-                    .modified(MODIFIED)
+                    .modified(modified)
                     .start(property.getStart())
                     .end(property.getEnd())
                     .success(0)
@@ -86,6 +89,7 @@ public class EntityUpdatePropertyServiceImpl extends ServiceImpl<EntityUpdatePro
             rowIds.put(property, row.getId());
             if (recordId != null) {
                 recordIds.put(property, recordId);
+                recordModified.put(recordId, modified);
             }
         }
         for (List<Property> group : groups.values()) {
@@ -96,14 +100,47 @@ public class EntityUpdatePropertyServiceImpl extends ServiceImpl<EntityUpdatePro
                     first.getStorageGroup(), first.getOntologyIdentifier(), group);
             update(new LambdaUpdateWrapper<EntityUpdateProperty>()
                     .in(EntityUpdateProperty::getId, ids)
-                    .set(EntityUpdateProperty::getSuccess, 1)
-                    .set(EntityUpdateProperty::getModified, MODIFIED));
-            if (!linkedRecordIds.isEmpty()) {
-                entityPropertyRecordMapper.update(null, new LambdaUpdateWrapper<EntityPropertyRecord>()
-                        .in(EntityPropertyRecord::getId, linkedRecordIds)
-                        .set(EntityPropertyRecord::getModified, MODIFIED));
+                    .set(EntityUpdateProperty::getSuccess, 1));
+            markRecords(linkedRecordIds, recordModified);
+        }
+    }
+
+    private int modifiedFlag(EntityPropertyRecord record, Property property) {
+        if (record == null) {
+            return UNMODIFIED;
+        }
+        String current = comparable(propertyText(property.getPropertyValue()));
+        String original = comparable(record.getPropertyValue());
+        return current.equals(original) ? UNMODIFIED : MODIFIED;
+    }
+
+    private String comparable(String text) {
+        String value = StringUtils.trimToEmpty(text);
+        if (value.length() >= 2 && value.startsWith("\"") && value.endsWith("\"")) {
+            try {
+                String plain = objectMapper.readValue(value, String.class);
+                return StringUtils.trimToEmpty(plain);
+            } catch (Exception ignored) {
+                return value;
             }
         }
+        return value;
+    }
+
+    private void markRecords(List<Long> recordIds, Map<Long, Integer> recordModified) {
+        List<Long> changed = recordIds.stream().filter(id -> Integer.valueOf(MODIFIED).equals(recordModified.get(id))).toList();
+        List<Long> unchanged = recordIds.stream().filter(id -> !changed.contains(id)).toList();
+        updateRecordModified(changed, MODIFIED);
+        updateRecordModified(unchanged, UNMODIFIED);
+    }
+
+    private void updateRecordModified(List<Long> recordIds, int modified) {
+        if (recordIds.isEmpty()) {
+            return;
+        }
+        entityPropertyRecordMapper.update(null, new LambdaUpdateWrapper<EntityPropertyRecord>()
+                .in(EntityPropertyRecord::getId, recordIds)
+                .set(EntityPropertyRecord::getModified, modified));
     }
 
     @Override

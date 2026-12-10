@@ -1,6 +1,7 @@
 package com.aircas.ptr.foundry.topic.model.po;
 
 import com.baomidou.mybatisplus.annotation.FieldFill;
+import com.baomidou.mybatisplus.annotation.FieldStrategy;
 import com.baomidou.mybatisplus.annotation.IdType;
 import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
@@ -81,8 +82,9 @@ public class EntityPropertyRecord {
     private String metadata;
 
     /**
-     * 是否修改：1 已修改
+     * 是否修改：1 已修改，0 未修改。只由确认保存接口写入。
      */
+    @TableField(updateStrategy = FieldStrategy.NEVER)
     private Integer modified;
 
     /**

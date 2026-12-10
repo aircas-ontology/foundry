@@ -48,7 +48,7 @@ public class EntityPropertyRecordServiceImpl extends ServiceImpl<EntityPropertyR
                 .propertyValue(propertyValue)
                 .categoryId(param.getCategoryId())
                 .metadata(StringUtils.trimToNull(param.getMetadata()))
-                .modified(param.getModified())
+                .modified(0)
                 .start(param.getStart())
                 .end(param.getEnd())
                 .build();
@@ -77,7 +77,6 @@ public class EntityPropertyRecordServiceImpl extends ServiceImpl<EntityPropertyR
         record.setPropertyValue(propertyValue);
         record.setCategoryId(param.getCategoryId());
         record.setMetadata(StringUtils.trimToNull(param.getMetadata()));
-        record.setModified(param.getModified());
         record.setStart(param.getStart());
         record.setEnd(param.getEnd());
         updateById(record);
