@@ -19,7 +19,8 @@ import java.util.Map;
 @NoArgsConstructor
 @Schema(description = "行为测试请求。inputMode 决定多组取值怎么展开，只属于本次测试、不落库："
         + "CARTESIAN 各取值轴自由组合 / GROUP 各轴按下标配对 / OBJECT 不选实例和行、遍历行为涉及对象下的全部实例；"
-        + "逐组执行并各自落库，失败组合在 cases 里记原因")
+        + "逐组执行并各自落库，失败组合在 cases 里记原因；"
+        + "outputParams 写成对象数组时写回位置也一组一份，GROUP 模式按下标与各组配对")
 public class ActionTestParam {
 
     @Schema(name = "ontologySpaceId", description = "对象空间id", example = "156", required = true)
@@ -90,9 +91,13 @@ public class ActionTestParam {
             + "字段名命中多条绑定且分属不同对象时会报错，改用属性唯一标识；"
             + "命中时优先于 entityPrimaryKeys，只影响该行写回，不影响属性入参读取和关系落库；"
             + "写回目标是关系对端对象时同样按这里点名的实例落库，不被 from/to 遍历覆盖；不绑算子的行为不支持；"
-            + "这里不支持数组，传了直接报错",
-            example = "{\"name\":{\"entityPrimaryKey\":2},\"status\":{\"entityPrimaryKey\":3,\"dataPrimaryKeys\":{\"duty_log\":12}}}")
-    private Map<String, ActionInstanceTargetParam> outputParams;
+            + "写法分两种：JSON 对象是所有组共用的一份写回位置；JSON 数组是一组一份（每个元素是一份完整的 key -> 位置对象），"
+            + "GROUP 模式批量测试时按下标与展开后的各组配对，组数必须与展开后的组数一致，只给一组等同对象写法；"
+            + "每组内部的数据位置不支持数组，写了直接报错",
+            example = "{\"name\":{\"entityPrimaryKey\":2},\"status\":{\"entityPrimaryKey\":3,\"dataPrimaryKeys\":{\"duty_log\":12}}}"
+                    + " 或 [{\"result.order_amount\":{\"entityPrimaryKey\":1},\"result.order_no\":{\"entityPrimaryKey\":1}},"
+                    + "{\"result.order_amount\":{\"entityPrimaryKey\":2},\"result.order_no\":{\"entityPrimaryKey\":2}}]")
+    private ActionOutputTargetsParam outputParams;
 
     @Schema(name = "dataPrimaryKey", description = "分组表行的主键：属性值-修改/删除必填；不支持数组", example = "1")
     private Object dataPrimaryKey;

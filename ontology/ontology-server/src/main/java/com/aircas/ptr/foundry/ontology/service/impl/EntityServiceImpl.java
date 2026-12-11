@@ -53,6 +53,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.util.*;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Predicate;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -2585,6 +2586,8 @@ public class EntityServiceImpl implements EntityService {
             var objectIds = paramDataObjectIds(context.getMappings(), context.getFunctionInputParams(),
                     paramName, this::isInstanceInputRow, legacyObjectId);
             var limits = rowLimits.get(paramName);
+            // 「一个元素一行」只该管这个入参真正绑定的列：出参分组没点行时默认读多行，不能让入参校验替它报错
+            var boundProps = boundInputProps(context, paramName);
             var elementValues = new ArrayList<Map<String, Object>>(elements.size());
             for (int index = 0; index < elements.size(); index++) {
                 var element = elements.get(index);
@@ -2611,8 +2614,10 @@ public class EntityServiceImpl implements EntityService {
                 Map<String, Object> values = new LinkedHashMap<>();
                 for (var detail : details) {
                     var propertyValues = detail.getPropertyValues();
-                    PreconditionUtils.checkArgument(CollectionUtils.size(propertyValues) <= 1,
-                            label + "的属性[" + detail.getPropertyUniqIdentifier() + "]读到了 "
+                    var checked = boundProps == null || boundProps.contains(detail.getPropertyUniqIdentifier());
+                    PreconditionUtils.checkArgument(!checked || CollectionUtils.size(propertyValues) <= 1,
+                            label + "的属性[" + StringUtils.defaultIfBlank(detail.getPropertyDisplayName(),
+                                    detail.getPropertyUniqIdentifier()) + "]读到了 "
                                     + CollectionUtils.size(propertyValues) + " 行：一个元素就是列表的一项，"
                                     + "请在该元素里指定分组行主键", HttpStatus.BAD_REQUEST);
                     values.put(detail.getPropertyUniqIdentifier(),
@@ -2623,6 +2628,26 @@ public class EntityServiceImpl implements EntityService {
             res.put(paramName, elementValues);
         }
         return res.isEmpty() ? null : res;
+    }
+
+    /**
+     * 该入参绑定行点名的属性唯一标识：按元素读取的「一个元素一行」校验只管这些列。
+     * <p>返回 null 表示收不齐——入参没有实例绑定行，或有整对象/List 来源的绑定行没记属性 id
+     * （老数据），这时退回校验对象全部属性，与改造前一致。</p>
+     */
+    private Set<String> boundInputProps(ActionContextInfoDTO context, String paramName) {
+        var rows = instanceRowsOfParam(context, paramName);
+        if (rows.isEmpty()) {
+            return null;
+        }
+        var props = new LinkedHashSet<String>();
+        for (var row : rows) {
+            if (StringUtils.isEmpty(row.getPropertyUniqueIdentifier())) {
+                return null;
+            }
+            props.add(row.getPropertyUniqueIdentifier());
+        }
+        return props;
     }
 
     /**
@@ -3948,6 +3973,7 @@ public class EntityServiceImpl implements EntityService {
                             "分组表未配置关联列，无法插新行：" + tableName, HttpStatus.BAD_REQUEST);
                     columns.put(mapping.getTargetColumnName(), primaryKey);
                     fillUnwrittenColumns(primaryProp.getDatasourceSchema(), target.objectId(), tableName, columns, propMap);
+                    fillMissingRowKey(primaryProp.getDatasourceSchema(), tableName, null, columns);
                     objectMapper.insertObject(primaryProp.getDatasourceSchema(), tableName, columns);
                 });
             });
@@ -4123,6 +4149,7 @@ public class EntityServiceImpl implements EntityService {
             // 该分组表里没绑定的列先补 null，再逐元素覆盖已绑定列，保证插出来的行列齐全
             var template = new LinkedHashMap<String, Object>();
             fillUnwrittenColumns(schema, key.target().objectId(), tableName, template, propMap);
+            var rowKeyGenerator = resolveRowKeyGenerator(schema, tableName, null);
             // 一批拼一条 INSERT，占位符数 = 行数 × 每行列数（外键列可能不在模板里，按 +1 取上限）
             var batchSize = wildcardInsertBatchSize(template.size() + 1);
             var batch = new ArrayList<Map<String, Object>>(batchSize);
@@ -4132,6 +4159,9 @@ public class EntityServiceImpl implements EntityService {
                     row.put(column.columnName(), column.values().get(i));
                 }
                 row.put(mapping.getTargetColumnName(), key.target().entityPrimaryKey());
+                if (rowKeyGenerator != null) {
+                    rowKeyGenerator.fill(row);
+                }
                 batch.add(row);
                 if (batch.size() == batchSize) {
                     objectMapper.batchInsertObject(schema, tableName, batch);
@@ -4140,6 +4170,10 @@ public class EntityServiceImpl implements EntityService {
             }
             if (!batch.isEmpty()) {
                 objectMapper.batchInsertObject(schema, tableName, batch);
+            }
+            if (rowKeyGenerator != null) {
+                log.info("行为写回：通配出参向表[{}]插 {} 行，主键列[{}]无默认值/序列，已按 {} 类型逐行兜底生成",
+                        tableName, rows, rowKeyGenerator.columnName, rowKeyGenerator.kind);
             }
         });
     }
@@ -4188,6 +4222,116 @@ public class EntityServiceImpl implements EntityService {
     }
 
     /**
+     * 行为写回插新行时的主键兜底：主键列没人给值、表上的主键又没有序列/默认值也不是 identity 列时，
+     * 按主键列类型现生成一个（整型给时间戳、字符/uuid 给随机 UUID），避免第三方同步进来的非自增表插不进去。
+     * <p>主键能自动生成、复合主键/无主键、或主键类型不在兜底范围时返回 null，维持原行为交给数据库约束。
+     * {@code expectedColumn} 非空时要求物理主键与它同名才兜底：主表写回按配置的主键列 RETURNING 回取主键，
+     * 物理主键对不上时兜底值拿不回来，不如不兜。</p>
+     */
+    private RowKeyGenerator resolveRowKeyGenerator(String schema, String table, String expectedColumn) {
+        var pk = tableMetadataMapper.queryTablePrimaryKey(schema, table);
+        if (pk == null || pk.autoGenerated()) {
+            return null;
+        }
+        var type = StringUtils.lowerCase(StringUtils.trim(pk.getType()), Locale.ROOT);
+        var kind = rowKeyKind(StringUtils.substringBefore(type, "("));
+        if (kind == null) {
+            return null;
+        }
+        // 字符主键统一给 32 位的去连字符 UUID：声明长度比这还短的列放不下，不兜
+        var declaredLength = declaredLength(type);
+        if (kind == RowKeyKind.STRING && declaredLength > 0 && declaredLength < 32) {
+            return null;
+        }
+        if (StringUtils.isNotEmpty(expectedColumn)
+                && !StringUtils.equalsIgnoreCase(pk.getColumnName(), expectedColumn)) {
+            return null;
+        }
+        return new RowKeyGenerator(pk.getColumnName(), kind);
+    }
+
+    /** 主键列类型对应的兜底生成方式，{@code format_type} 去掉长度修饰后对不上号的范围外类型返回 null */
+    private RowKeyKind rowKeyKind(String baseType) {
+        if (StringUtils.isEmpty(baseType)) {
+            return null;
+        }
+        return switch (baseType) {
+            case "bigint", "int8" -> RowKeyKind.LONG;
+            case "integer", "int", "int4", "serial", "serial4" -> RowKeyKind.INT;
+            case "uuid" -> RowKeyKind.UUID;
+            case "character varying", "varchar", "character", "char", "bpchar", "text", "name" -> RowKeyKind.STRING;
+            default -> null;
+        };
+    }
+
+    /** {@code character varying(32)} 里声明的长度，取不到（无括号或非法数字）返回 0 */
+    private int declaredLength(String type) {
+        var open = type.indexOf('(');
+        var close = type.indexOf(')', open + 1);
+        if (open < 0 || close <= open + 1) {
+            return 0;
+        }
+        try {
+            return Integer.parseInt(StringUtils.substringBefore(type.substring(open + 1, close), ",").trim());
+        } catch (NumberFormatException e) {
+            return 0;
+        }
+    }
+
+    /** 单行插入场景：现探测表主键，没给值就补一个兜底值 */
+    private void fillMissingRowKey(String schema, String table, String expectedColumn, Map<String, Object> columns) {
+        var generator = resolveRowKeyGenerator(schema, table, expectedColumn);
+        if (generator != null && generator.fill(columns)) {
+            log.info("行为写回：表[{}].主键列[{}]无默认值/序列，已按类型兜底生成主键 {}",
+                    table, generator.columnName, columns.get(generator.columnName));
+        }
+    }
+
+    /** 主键兜底的生成方式：整型给时间戳、字符/uuid 给随机 UUID */
+    private enum RowKeyKind { LONG, INT, UUID, STRING }
+
+    /**
+     * 主键兜底生成器：整型从当前时间起逐行递增，保证同批多行不互撞；
+     * int4 用秒级时间戳（毫秒级已超 int4 取值范围），2038 年前够用，撞了会被主键唯一约束拦下报错。
+     */
+    private static final class RowKeyGenerator {
+        private final String columnName;
+        private final RowKeyKind kind;
+        private final AtomicLong seq;
+
+        private RowKeyGenerator(String columnName, RowKeyKind kind) {
+            this.columnName = columnName;
+            this.kind = kind;
+            this.seq = new AtomicLong(kind == RowKeyKind.LONG
+                    ? System.currentTimeMillis()
+                    : System.currentTimeMillis() / 1000L);
+        }
+
+        /** 该行主键没值（列缺失或为 null）才补，出参显式绑了值的行以绑定值为准 */
+        private boolean fill(Map<String, Object> row) {
+            if (row.get(columnName) != null) {
+                return false;
+            }
+            row.put(columnName, next());
+            return true;
+        }
+
+        private Object next() {
+            return switch (kind) {
+                case LONG -> seq.incrementAndGet();
+                case INT -> (int) seq.incrementAndGet();
+                case UUID -> UUID.randomUUID();
+                case STRING -> randomUuidText();
+            };
+        }
+
+        /** 统一给去连字符的 32 位 UUID：带连字符 36 位，放不下 varchar(32) 这种常见主键长度 */
+        private String randomUuidText() {
+            return UUID.randomUUID().toString().replace("-", "");
+        }
+    }
+
+    /**
      * 未选实例的主表写回：为每个「对象 + 空实例」目标新建一个实例。
      * <p>主键优先用出参绑定的主键值，没绑就由表上的序列/默认值生成；插入后补实例节点，
      * 否则实例列表和关系页看不到这一行。生成的主键记回本次上下文，后面的关系边要按它定位本端实例。</p>
@@ -4203,6 +4347,8 @@ public class EntityServiceImpl implements EntityService {
             var schema = primaryProp.getDatasourceSchema();
             var table = primaryProp.getDatasourceId();
             var primaryColumn = primaryProp.getDatasourceColumnName();
+            // 出参没绑主键且表主键不会自动生成时先补兜底值，RETURNING 回取的就是它，配置对不上或能自增时维持原报错
+            fillMissingRowKey(schema, table, primaryColumn, columns);
             checkGeneratedInstanceColumns(target.objectId(), schema, table, primaryColumn, columns, propMap);
             var inserted = objectMapper.batchInsertObjectReturnKey(schema, table,
                     Lists.newArrayList(columns), primaryColumn);
@@ -4250,6 +4396,7 @@ public class EntityServiceImpl implements EntityService {
             var schema = primaryProp.getDatasourceSchema();
             var table = primaryProp.getDatasourceId();
             var primaryColumn = primaryProp.getDatasourceColumnName();
+            var rowKeyGenerator = resolveRowKeyGenerator(schema, table, primaryColumn);
             var rows = new ArrayList<Map<String, Object>>(rowCount);
             for (int i = 0; i < rowCount; i++) {
                 var row = new LinkedHashMap<String, Object>();
@@ -4259,7 +4406,14 @@ public class EntityServiceImpl implements EntityService {
                 for (var column : batchColumns) {
                     row.put(column.columnName(), column.values().get(i));
                 }
+                if (rowKeyGenerator != null) {
+                    rowKeyGenerator.fill(row);
+                }
                 rows.add(row);
+            }
+            if (rowKeyGenerator != null) {
+                log.info("行为写回：批量新建对象[{}]实例 {} 个，主键列[{}]无默认值/序列，已按 {} 类型逐行兜底生成",
+                        objectDisplayName(target.objectId()), rowCount, rowKeyGenerator.columnName, rowKeyGenerator.kind);
             }
             checkGeneratedInstanceColumns(target.objectId(), schema, table, primaryColumn, rows.get(0), propMap);
             var inserted = objectMapper.batchInsertObjectReturnKey(schema, table, rows, primaryColumn);

@@ -4,6 +4,7 @@ import com.aircas.ptr.foundry.ontology.model.po.DatasourceTable;
 import com.aircas.ptr.foundry.ontology.model.po.ForeignKeyDesc;
 import com.aircas.ptr.foundry.ontology.model.po.TableColumnDesc;
 import com.aircas.ptr.foundry.ontology.model.po.TableDesc;
+import com.aircas.ptr.foundry.ontology.model.po.TablePrimaryKeyDesc;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 
@@ -43,6 +44,12 @@ public interface TableMetadataMapper {
 
 
     String queryPrimaryKeyColumnName(@Param("schemaName") String schemaName, @Param("tableName") String tableName);
+
+    /**
+     * 单列主键的生成能力（列名/类型/默认值表达式/identity 标记）。
+     * 复合主键、无主键或表不存在返回 null，调用方不做主键兜底。
+     */
+    TablePrimaryKeyDesc queryTablePrimaryKey(@Param("schemaName") String schemaName, @Param("tableName") String tableName);
 
 
     /**

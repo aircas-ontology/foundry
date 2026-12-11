@@ -299,7 +299,8 @@ public class OntologyActionMcpTools implements McpTools {
               二维候选里只有一个位置且没给 dataPrimaryKeys 时，这一组按该实例默认口径读整份列表（最近 10 行，配了 listReadRules 按规则）；
               命中时优先于 entityPrimaryKeys。
             - outputParams：出参 key -> 写回位置 {"entityPrimaryKey":..,"dataPrimaryKeys":{..}}，
-              key 优先级：属性唯一标识 > 出参名.字段名（如 result.deviceId）> 出参字段名 > 顶层算子出参名；不支持数组。
+              key 优先级：属性唯一标识 > 出参名.字段名（如 result.deviceId）> 出参字段名 > 顶层算子出参名。
+              可写成对象（所有组共用一份），也可写成对象数组（一组一份写回位置，inputMode=GROUP 按下标与各组配对，组数必须一致；只给一组等同对象写法）；每组内部不支持数组。
             - dataPrimaryKey：分组表行主键，属性值-修改/删除必填；linkEntityPrimaryKey：关系对端实体主键（兼容写法，建议用 from/to）。
             - params：来源为外部输入的参数取值（参数名 -> 值），固定值不传。可写成对象，也可写成一维对象数组（一组一份参数取值，
               多组按 inputMode 展开；只给一份等同于对象写法）；数组值本身是 LIST 参数的内容，不参与展开。

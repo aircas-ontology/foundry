@@ -2920,7 +2920,7 @@ public class OntologyActionServiceImpl extends ServiceImpl<OntologyActionMapper,
                 .inputEntities(toInstanceTargets(runtime.nodeInputDataPrimaryKeys(nodeId)))
                 .outputEntities(toInstanceTargets(runtime.nodeOutputDataPrimaryKeys(nodeId)))
                 .inputParams(toTestInputPositions(runtime.nodeInputParams(nodeId)))
-                .outputParams(runtime.nodeOutputParams(nodeId))
+                .outputParams(ActionOutputTargetsParam.ofValues(runtime.nodeOutputParams(nodeId)))
                 .linkEntityPrimaryKey(treeLinkEntityPrimaryKey(nodeId, bound, runtime))
                 .params(ActionExternalParamsParam.ofValues(treeExternalParams(nodeId, bound, runtime)))
                 .paramValueOverrides(overrides.isEmpty() ? null : overrides)
@@ -4415,9 +4415,10 @@ public class OntologyActionServiceImpl extends ServiceImpl<OntologyActionMapper,
             PreconditionUtils.checkArgument(!required, "该行为必须绑定一条对象关系", HttpStatus.BAD_REQUEST);
             return;
         }
-        var link = linkGroupMapper.selectOne(new LambdaQueryWrapper<OntologyLinkGroup>()
-                .eq(OntologyLinkGroup::getUniqueIdentifier, linkId));
-        PreconditionUtils.checkArgument(link != null, "无效的对象关系：" + linkId, HttpStatus.BAD_REQUEST);
+        var linkIds = Arrays.stream(linkId.split(",")).map(String::trim).filter(StringUtils::isNotBlank).distinct().toList();
+        PreconditionUtils.checkArgument(!linkIds.isEmpty(), "无效的对象关系：" + linkId, HttpStatus.BAD_REQUEST);
+        var link = linkGroupMapper.selectOne(new LambdaQueryWrapper<OntologyLinkGroup>().eq(OntologyLinkGroup::getUniqueIdentifier, linkIds.get(0)));
+        PreconditionUtils.checkArgument(link != null, "无效的对象关系：" + linkIds.get(0), HttpStatus.BAD_REQUEST);
         // 应用行为可不传 ontologyIdentifier（前端不选对象），此时跳过端点归属校验
         var ontologyId = param.getOntologyIdentifier();
         if (StringUtils.isNotEmpty(ontologyId)) {
@@ -4425,15 +4426,20 @@ public class OntologyActionServiceImpl extends ServiceImpl<OntologyActionMapper,
                             || ontologyId.equals(link.getOntologyUniqueIdentifierTo()),
                     "无效的对象关系：" + linkId, HttpStatus.BAD_REQUEST);
         }
-        definition.actionLink = OntologyActionLink.builder()
-                .ontologyLinkUniqueIdentifier(linkId)
+        definition.actionLinks.clear();
+        for (String id : linkIds) {
+            var group = linkGroupMapper.selectOne(new LambdaQueryWrapper<OntologyLinkGroup>().eq(OntologyLinkGroup::getUniqueIdentifier, id));
+            PreconditionUtils.checkArgument(group != null, "无效的对象关系：" + id, HttpStatus.BAD_REQUEST);
+            definition.actionLinks.add(OntologyActionLink.builder().ontologyLinkUniqueIdentifier(id)
                 .ontologyLinkParamExpression(linkMapping.getOntologyLinkFunctionParamExpression())
                 .targetStatus(linkMapping.getTargetStatus())
                 .timeWindows(writeTimeWindows(linkMapping.getVisibilityWindows()))
-                .build();
+                .build());
+            definition.objectIdentifiers.add(group.getOntologyUniqueIdentifierFrom());
+            definition.objectIdentifiers.add(group.getOntologyUniqueIdentifierTo());
+        }
+        definition.actionLink = definition.actionLinks.get(0);
         // 关系行为执行时动的是两端实例（建边/改边/删边），两端对象都是这个行为的挂载对象
-        definition.objectIdentifiers.add(link.getOntologyUniqueIdentifierFrom());
-        definition.objectIdentifiers.add(link.getOntologyUniqueIdentifierTo());
     }
 
     /** 持续时段按 JSON 存在 ontology_action_link.time_windows，空列表与不填等价 */
@@ -4593,10 +4599,7 @@ public class OntologyActionServiceImpl extends ServiceImpl<OntologyActionMapper,
     }
 
     private void saveActionChildren(Long actionId, ActionDefinition definition) {
-        if (definition.actionLink != null) {
-            definition.actionLink.setOntologyActionId(actionId);
-            actionLinkMapper.insert(definition.actionLink);
-        }
+        if (CollectionUtils.isNotEmpty(definition.actionLinks)) { definition.actionLinks.forEach(v -> v.setOntologyActionId(actionId)); actionLinkMapper.insert(definition.actionLinks.get(0)); for (int i=1;i<definition.actionLinks.size();i++) actionLinkMapper.insert(definition.actionLinks.get(i)); }
         if (CollectionUtils.isNotEmpty(definition.mappings)) {
             definition.mappings.forEach(mapping -> mapping.setOntologyActionId(actionId));
             ontologyActionMappingInService.saveBatch(definition.mappings);
@@ -4610,6 +4613,7 @@ public class OntologyActionServiceImpl extends ServiceImpl<OntologyActionMapper,
         private Function func;
         private List<FunctionParamPO> funcParams = new ArrayList<>();
         private OntologyActionLink actionLink;
+        private final List<OntologyActionLink> actionLinks = new ArrayList<>();
         /** 基础函数行为的查询配置 JSON，只有 subjectType=BASIC_FUNCTION 那一支会填 */
         private String basicFunctionConfig;
         private final List<OntologyActionMappingIn> mappings = new ArrayList<>();
@@ -4934,7 +4938,10 @@ public class OntologyActionServiceImpl extends ServiceImpl<OntologyActionMapper,
             detailVO.setExecuteInputs(buildTreeExecuteInputs(tree, action.getOntologySpaceId()));
             return detailVO;
         }
-        var link = actionLinkMapper.selectOne(new LambdaQueryWrapper<OntologyActionLink>().eq(OntologyActionLink::getOntologyActionId, action.getId()));
+        var link = actionLinkMapper.selectList(new LambdaQueryWrapper<OntologyActionLink>()
+                        .eq(OntologyActionLink::getOntologyActionId, action.getId())
+                        .orderByAsc(OntologyActionLink::getId))
+                .stream().findFirst().orElse(null);
         if (link != null) {
             // 关系名称和两端对象紧贴关系id一并回显，详情页不传 id 也能直接展示绑定的是哪条关系
             var linkGroup = linkGroupMapper.selectOne(new LambdaQueryWrapper<OntologyLinkGroup>()
@@ -5232,11 +5239,23 @@ public class OntologyActionServiceImpl extends ServiceImpl<OntologyActionMapper,
         checkExternalParamFormsProvided(testActionPo, invokeParam);
         // 入参方向把某个字段写成数组就是批量测试：按 inputMode 展开成组合后逐组跑一遍
         var testAxes = collectTestAxes(invokeParam, listParams);
+        // 出参按组给多份写回位置时只走 GROUP 配对：CARTESIAN 的组合数由后端相乘得出，按下分配组对不上
+        var outputGroups = outputTargetGroups(invokeParam);
         if (testAxes.isEmpty()) {
+            if (outputGroups != null) {
+                throw new BusinessException("outputParams 按组给了 " + outputGroups.size()
+                        + " 份写回位置，但入参方向没有多组取值、这次只执行一组：要么只给一份，"
+                        + "要么入参方向给出同样组数的候选值", HttpStatus.BAD_REQUEST);
+            }
             return runTestAction(invokeParam, listParams);
         }
         PreconditionUtils.checkArgument(param.getInputMode() != null,
                 "这次测试要按多个候选值展开，请在 inputMode 里指定展开方式：" + describeInputModes(),
+                HttpStatus.BAD_REQUEST);
+        PreconditionUtils.checkArgument(outputGroups == null
+                        || param.getInputMode() == ActionTestInputModeEnum.GROUP,
+                "outputParams 按组给多份写回位置只支持 inputMode=GROUP：各组写回位置按下标与展开后的各组配对，"
+                        + "CARTESIAN 自由组合出的各组对不上组号",
                 HttpStatus.BAD_REQUEST);
         return testActionCombos(invokeParam, testAxes, expandByMode(param.getInputMode(), testAxes, true),
                 listParams, null);
@@ -5295,7 +5314,8 @@ public class OntologyActionServiceImpl extends ServiceImpl<OntologyActionMapper,
                 HttpStatus.BAD_REQUEST);
         PreconditionUtils.checkArgument(param.getEntityPrimaryKey() == null
                         && MapUtils.isEmpty(param.getEntityPrimaryKeys())
-                        && MapUtils.isEmpty(param.getInputParams()) && MapUtils.isEmpty(param.getOutputParams())
+                        && MapUtils.isEmpty(param.getInputParams())
+                        && (param.getOutputParams() == null || param.getOutputParams().isEmpty())
                         && param.getDataPrimaryKey() == null && param.getLinkEntityPrimaryKey() == null
                         && param.getWriteBackEntityPrimaryKey() == null
                         && param.getParamGroups() == null,
@@ -5822,7 +5842,7 @@ public class OntologyActionServiceImpl extends ServiceImpl<OntologyActionMapper,
                 .entityPrimaryKeys(normalizeEmptySelections(param.getEntityPrimaryKeys()))
                 .writeBackEntityPrimaryKey(param.getWriteBackEntityPrimaryKey())
                 .inputParams(normalizeEmptyPositions(param.getInputParams()))
-                .outputParams(param.getOutputParams())
+                .outputParams(normalizeOutputTargets(param.getOutputParams()))
                 .dataPrimaryKey(param.getDataPrimaryKey())
                 .linkEntityPrimaryKey(param.getLinkEntityPrimaryKey())
                 .params(groups != null && groups.size() == 1
@@ -5867,6 +5887,23 @@ public class OntologyActionServiceImpl extends ServiceImpl<OntologyActionMapper,
         return normalized.size() == inputParams.size() ? inputParams : normalized;
     }
 
+    /** outputParams 按组给写回位置时：只给一组等同对象写法，空数组按「没配」处理，多组留给批量展开逐组配对 */
+    private ActionOutputTargetsParam normalizeOutputTargets(ActionOutputTargetsParam targets) {
+        if (targets == null || !targets.isGroups()) {
+            return targets;
+        }
+        if (targets.getGroups().size() == 1) {
+            return ActionOutputTargetsParam.ofValues(targets.getGroups().get(0));
+        }
+        return targets.getGroups().isEmpty() ? null : targets;
+    }
+
+    /** 按组给值的多组写回位置；对象写法或只给一组（已归成单份）返回 null */
+    private static List<Map<String, ActionInstanceTargetParam>> outputTargetGroups(ActionInvokeParam param) {
+        var targets = param.getOutputParams();
+        return targets != null && targets.isGroups() ? targets.getGroups() : null;
+    }
+
     /**
      * 行为测试：用一条真实数据把行为定义跑一遍并落库。
      * <p>
@@ -5888,6 +5925,11 @@ public class OntologyActionServiceImpl extends ServiceImpl<OntologyActionMapper,
                 .eq(OntologyAction::getApi, param.getActionApi())
                 .eq(OntologyAction::getOntologySpaceId, param.getOntologySpaceId()));
         PreconditionUtils.checkArgument(action != null, "无效的action api", HttpStatus.BAD_REQUEST);
+        // 单组执行没有组号可配：按组给的多份写回位置只应在批量展开时逐组落成单份再走到这里
+        PreconditionUtils.checkArgument(param.getOutputParams() == null || !param.getOutputParams().isGroups(),
+                "outputParams 按组给了多份写回位置，但这次只执行一组：要么只给一份，"
+                        + "要么入参方向给出同样组数的候选值并按 inputMode 展开",
+                HttpStatus.BAD_REQUEST);
         // 草稿可以试跑（发布前正是要拿它验证定义）
         // 行为树编排的是已有行为，没有单条行为的入参绑定，走行为测试只会得到"算子不存在"这类误导提示
         PreconditionUtils.checkArgument(action.getActionKind() != ActionKindEnum.TREE,
@@ -5913,7 +5955,8 @@ public class OntologyActionServiceImpl extends ServiceImpl<OntologyActionMapper,
         }
         if (action.getActionKind() == ActionKindEnum.BASE) {
             // 不绑算子的基础行为没有算子入参可指向
-            if (MapUtils.isNotEmpty(param.getInputParams()) || MapUtils.isNotEmpty(param.getOutputParams())) {
+            if (MapUtils.isNotEmpty(param.getInputParams())
+                    || (param.getOutputParams() != null && !param.getOutputParams().isEmpty())) {
                 throw new BusinessException("属性值/实例关系/基础函数行为不绑算子，不支持用 inputParams、outputParams 按参数指定数据位置",
                         HttpStatus.BAD_REQUEST);
             }
@@ -6220,7 +6263,7 @@ public class OntologyActionServiceImpl extends ServiceImpl<OntologyActionMapper,
                 .eq(OntologyLinkGroup::getUniqueIdentifier, linkMapping.getOntologyLinkUniqIdentifier()));
         PreconditionUtils.checkArgument(linkGroup != null, "无效的对象关系：" + linkMapping.getOntologyLinkUniqIdentifier(), HttpStatus.BAD_REQUEST);
         var endpoints = resolveTestLinkEndpoints(param, action, linkGroup);
-        return testResult(action, runLinkAction(action, linkMapping, endpoints.fromPrimaryKey, endpoints.toPrimaryKey));
+        return testResult(action, runSingleLinkAction(action, linkMapping, endpoints.fromPrimaryKey, endpoints.toPrimaryKey));
     }
 
     /**
@@ -6396,18 +6439,23 @@ public class OntologyActionServiceImpl extends ServiceImpl<OntologyActionMapper,
     private String runLinkAction(OntologyAction action, ActionLinkMappingParam linkMapping, EntityActionExecuteParam param) {
         PreconditionUtils.checkArgument(linkMapping != null, "行为没有绑定关系，无法执行", HttpStatus.BAD_REQUEST);
         PreconditionUtils.checkArgument(param.getLinkedEntityPrimaryKey() != null, "实例关系行为必须提供对端实体主键", HttpStatus.BAD_REQUEST);
-        var linkGroup = linkGroupMapper.selectOne(new LambdaQueryWrapper<OntologyLinkGroup>()
-                .eq(OntologyLinkGroup::getUniqueIdentifier, linkMapping.getOntologyLinkUniqIdentifier()));
-        PreconditionUtils.checkArgument(linkGroup != null, "无效的对象关系：" + linkMapping.getOntologyLinkUniqIdentifier(), HttpStatus.BAD_REQUEST);
-        // 请求对象就是本端；没传或指向 To 之外的对象时按 From 侧处理（自关系与旧请求都落在默认方向）
-        var selfIsFrom = !StringUtils.equals(param.getOntologyUniqueIdentifier(), linkGroup.getOntologyUniqueIdentifierTo());
-        var primaryKeyFrom = selfIsFrom ? param.getEntityPrimaryKey() : param.getLinkedEntityPrimaryKey();
-        var primaryKeyTo = selfIsFrom ? param.getLinkedEntityPrimaryKey() : param.getEntityPrimaryKey();
-        return runLinkAction(action, linkMapping, primaryKeyFrom, primaryKeyTo);
+        var linkIds = Arrays.stream(linkMapping.getOntologyLinkUniqIdentifier().split(",")).map(String::trim).filter(StringUtils::isNotBlank).distinct().toList();
+        var messages = new ArrayList<String>();
+        for (String linkId : linkIds) {
+            var single = ActionLinkMappingParam.builder().ontologyLinkUniqIdentifier(linkId)
+                    .targetStatus(linkMapping.getTargetStatus()).visibilityWindows(linkMapping.getVisibilityWindows()).build();
+            var group = linkGroupMapper.selectOne(new LambdaQueryWrapper<OntologyLinkGroup>().eq(OntologyLinkGroup::getUniqueIdentifier, linkId));
+            PreconditionUtils.checkArgument(group != null, "无效的对象关系：" + linkId, HttpStatus.BAD_REQUEST);
+            var selfIsFrom = !StringUtils.equals(param.getOntologyUniqueIdentifier(), group.getOntologyUniqueIdentifierTo());
+            var from = selfIsFrom ? param.getEntityPrimaryKey() : param.getLinkedEntityPrimaryKey();
+            var to = selfIsFrom ? param.getLinkedEntityPrimaryKey() : param.getEntityPrimaryKey();
+            messages.add(runSingleLinkAction(action, single, from, to));
+        }
+        return String.join(";", messages);
     }
 
     /** 关系执行体：两端实例显式给出，方向由调用方决定 */
-    private String runLinkAction(OntologyAction action, ActionLinkMappingParam linkMapping,
+    private String runSingleLinkAction(OntologyAction action, ActionLinkMappingParam linkMapping,
                                  Object primaryKeyFrom, Object primaryKeyTo) {
         var linkId = linkMapping.getOntologyLinkUniqIdentifier();
         var operation = action.getActionOperation();
@@ -6461,7 +6509,7 @@ public class OntologyActionServiceImpl extends ServiceImpl<OntologyActionMapper,
                 .inputElementParams(elementInputTargets.isEmpty() ? null : elementInputTargets)
                 // 按子级字段给的数据位置：各子级按自己的实例读，未给行按默认行数
                 .inputFieldParams(param.getInputFieldParams())
-                .outputParams(param.getOutputParams());
+                .outputParams(param.getOutputParams() == null ? null : param.getOutputParams().effective());
         // 缺的对端由本次写回新建：对端还没有实例，不能按「对端全部实例」枚举执行
         var skipLinkedEnumeration = false;
         // 涉及关系时两端实例都由调用方给：测试只跑这一对，不遍历关系下的全部实体
@@ -7151,7 +7199,8 @@ public class OntologyActionServiceImpl extends ServiceImpl<OntologyActionMapper,
      * <p>inputParams 一维数组里，非 LIST 入参的每个元素是一个批量候选（多个才成轴），
      * LIST 入参的元素是这一次执行的那份列表（各元素可以各自指定对象和实例，一次执行，不展开）；
      * 二维数组只在 LIST 入参上用，外层每个元素是一份完整的列表候选，多个候选才成轴。
-     * 出参方向出现数组直接拦下，一次执行只能有一个写回位置。</p>
+     * 出参方向外层可以按组给多份写回位置（GROUP 模式按下标与各组配对），每组内部仍是单值，
+     * 数据位置里出现数组直接拦下：一次执行每个出参只能有一个写回位置。</p>
      */
     private List<TestAxis> collectTestAxes(ActionInvokeParam param, Set<String> listParams) {
         var axes = new ArrayList<TestAxis>();
@@ -7281,7 +7330,19 @@ public class OntologyActionServiceImpl extends ServiceImpl<OntologyActionMapper,
                         + rowCounts + " 行", HttpStatus.BAD_REQUEST);
     }
 
-    private void checkOutputSideHasNoArray(String field, Map<String, ActionInstanceTargetParam> targets) {
+    /** 出参方向外层可以按组给多份写回位置，每组内部仍是单值：数据位置里出现数组直接拦下 */
+    private void checkOutputSideHasNoArray(String field, ActionOutputTargetsParam targets) {
+        if (targets == null) {
+            return;
+        }
+        if (targets.isGroups()) {
+            targets.getGroups().forEach(group -> checkOutputTargetsHaveNoArray(field, group));
+            return;
+        }
+        checkOutputTargetsHaveNoArray(field, targets.getValues());
+    }
+
+    private void checkOutputTargetsHaveNoArray(String field, Map<String, ActionInstanceTargetParam> targets) {
         if (targets == null) {
             return;
         }
@@ -7429,12 +7490,22 @@ public class OntologyActionServiceImpl extends ServiceImpl<OntologyActionMapper,
                 "属性值/实例关系行为只操作单个实例，不支持批量测试", HttpStatus.BAD_REQUEST);
         var cases = new ArrayList<ActionTestCaseResultVO>(combos.size());
         var results = new ArrayList<Object>(combos.size());
+        // 出参按组给值：组数必须与展开后的组数一致，逐组把该组的写回位置落成单份再执行
+        var outputGroups = outputTargetGroups(param);
+        if (outputGroups != null) {
+            PreconditionUtils.checkArgument(outputGroups.size() == combos.size(),
+                    "outputParams 按组给了 " + outputGroups.size() + " 份写回位置，展开后是 " + combos.size()
+                            + " 组执行，组数必须一致", HttpStatus.BAD_REQUEST);
+        }
         var failed = 0;
         for (int index = 0; index < combos.size(); index++) {
             var comboValues = combos.get(index);
             var single = copyTestParam(param);
             for (int axisIndex = 0; axisIndex < axes.size(); axisIndex++) {
                 applyTestAxis(single, axes.get(axisIndex), comboValues.get(axisIndex));
+            }
+            if (outputGroups != null) {
+                single.setOutputParams(ActionOutputTargetsParam.ofValues(outputGroups.get(index)));
             }
             Object result = null;
             String error = null;

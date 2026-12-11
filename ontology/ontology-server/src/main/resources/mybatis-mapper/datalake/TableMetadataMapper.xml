@@ -19,6 +19,13 @@
         <result column="parent_column" jdbcType="VARCHAR" property="parentColumn"/>
     </resultMap>
 
+    <resultMap id="PrimaryKeyResultMap" type="com.aircas.ptr.foundry.ontology.model.po.TablePrimaryKeyDesc">
+        <result column="column_name" jdbcType="VARCHAR" property="columnName"/>
+        <result column="type" jdbcType="VARCHAR" property="type"/>
+        <result column="column_default" jdbcType="VARCHAR" property="columnDefault"/>
+        <result column="identity_flag" jdbcType="VARCHAR" property="identityFlag"/>
+    </resultMap>
+
     <select id="queryColumnMetadata" resultMap="BaseResultMap">
         SELECT a.attname                                AS column_name,
                col_description(a.attrelid, a.attnum)    AS description,
@@ -101,6 +108,25 @@
         from pg_index i
                  join pg_attribute a on a.attrelid = i.indrelid and a.attnum = any (i.indkey)
         where i.indrelid = '"${schemaName}"."${tableName}"'::regclass and i.indisprimary
+    </select>
+
+
+    <!-- 单列主键的生成能力探测：默认表达式（serial 的 nextval、gen_random_uuid 等）或 identity 列都由数据库补值；
+         indnatts = 1 把复合主键过滤掉（返回 null）；按名字连 pg_class/pg_namespace，表不存在时返回空、不像 ::regclass 直接报错 -->
+    <select id="queryTablePrimaryKey" resultMap="PrimaryKeyResultMap">
+        SELECT a.attname                                  AS column_name,
+               pg_catalog.format_type(a.atttypid, a.atttypmod) AS type,
+               pg_get_expr(d.adbin, d.adrelid)          AS column_default,
+               a.attidentity                            AS identity_flag
+        FROM pg_index i
+                 JOIN pg_class c ON c.oid = i.indrelid
+                 JOIN pg_namespace n ON n.oid = c.relnamespace
+                 JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = i.indkey[0]
+                 LEFT JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum
+        WHERE i.indisprimary
+          AND i.indnatts = 1
+          AND n.nspname = #{schemaName}
+          AND c.relname = #{tableName}
     </select>
 
 
