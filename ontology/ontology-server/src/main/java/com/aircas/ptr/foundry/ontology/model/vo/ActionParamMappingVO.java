@@ -75,4 +75,7 @@ public class ActionParamMappingVO {
     @Schema(description = "出参行输出方式：RESULT_ONLY 仅返回 / WRITE_PROPERTY 写入对象属性；入参行为空")
     private ActionOutputModeEnum outputMode;
 
+    @Schema(description = "参数行的分组号（0 起，编辑页第 N+1 组）：入参、出参行都可带；保存时没传为空，按单组展示", example = "0")
+    private Integer groupIndex;
+
 }

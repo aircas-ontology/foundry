@@ -52,4 +52,8 @@ public class ActionParamMappingCreateParam {
             "应用行为出参写属性与绑定关系可以并存。WRITE_PROPERTY 指向主表是改该实例已有的行，指向子表是新增一行，" +
             "此时必须把该存储分组下的属性全部绑定（主键除外）", example = "WRITE_PROPERTY")
     private ActionOutputModeEnum outputMode;
+
+    @Schema(description = "参数行的分组号（0 起，编辑页第 N+1 组）：出参按组各配一套写回目标，" +
+            "入参多组候选同样按它分组；不传按单组处理", example = "0")
+    private Integer groupIndex;
 }

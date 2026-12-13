@@ -79,6 +79,15 @@ public class EntityActionExecuteParam extends EntityQueryParam {
             + "不被 from/to 遍历覆盖；不绑算子的行为不支持")
     private Map<String, ActionInstanceTargetParam> outputParams;
 
+    /**
+     * 按行为定义的出参分组给的写回位置：数组下标 = 出参绑定行的 groupIndex（第 N+1 组），每个元素是一份 key -&gt; 位置。
+     * <p>非空时 {@link #outputParams} 不再参与出参定位：每条写属性出参绑定行只在自己那组的 map 里按 key 定位，
+     * 组数不超过定义里的出参组数，某条行所在组没给 map 时该行退回对象级实例选择。
+     * 由行为测试的 outputParams 数组写法填，对外执行请求仍只认对象写法。</p>
+     */
+    @Schema(hidden = true)
+    private List<Map<String, ActionInstanceTargetParam>> outputParamGroups;
+
     @Schema(name = "linkedOntologyUniqueIdentifier", description = "关联对象id", example = "123")
     private String linkedOntologyUniqueIdentifier;
 

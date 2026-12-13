@@ -1590,6 +1590,8 @@ public class EntityServiceImpl implements EntityService {
         param.setOutputEntities(null);
         // LIST 入参按元素给位置同样只来自行为测试的请求体，对外执行请求走 inputParams 整包写法
         param.setInputElementParams(null);
+        // outputParams 的按组数组写法同样只来自行为测试；对外执行请求只认对象写法
+        param.setOutputParamGroups(null);
         // 对外的单实体执行属于手动触发，一次请求记一条手动执行日志
         return manualExecuteLogService.runAndLog(param.getOntologySpaceId(), param.getActionApi(), param,
                 () -> runEntityAction(param), msg -> msg);
@@ -1697,7 +1699,8 @@ public class EntityServiceImpl implements EntityService {
         var functionDetailVO = StringUtils.isEmpty(actionDetailVO.getFunctionApi()) ? null
                 : functionService.getFunctionDetailByApi(actionDetailVO.getOntologySpaceId(),
                 actionDetailVO.getFunctionApi(), null);
-        var link = actionDetailVO.getLinkMapping();
+        // 执行链路的关系回写仍按单条口径取第一条，与改造前详情只回显首条的行为一致
+        var link = CollectionUtils.isEmpty(actionDetailVO.getLinkMapping()) ? null : actionDetailVO.getLinkMapping().get(0);
         var mappings = actionDetailVO.getMappingIns();
         //src对象属性
         var ontologyProperties = propertyMapper.selectList(new LambdaQueryWrapper<OntologyProperty>()
@@ -1864,8 +1867,10 @@ public class EntityServiceImpl implements EntityService {
         var elementTargets = param == null ? null : param.getInputElementParams();
         var fieldTargets = param == null ? null : param.getInputFieldParams();
         var outputTargets = param == null ? null : param.getOutputParams();
+        var outputTargetGroups = param == null ? null : param.getOutputParamGroups();
         if (MapUtils.isEmpty(inputTargets) && MapUtils.isEmpty(elementTargets)
-                && MapUtils.isEmpty(fieldTargets) && MapUtils.isEmpty(outputTargets)) {
+                && MapUtils.isEmpty(fieldTargets) && MapUtils.isEmpty(outputTargets)
+                && CollectionUtils.isEmpty(outputTargetGroups)) {
             return;
         }
         PreconditionUtils.checkArgument(functionDetailVO != null,
@@ -1896,7 +1901,7 @@ public class EntityServiceImpl implements EntityService {
                                 HttpStatus.BAD_REQUEST);
                     });
         }
-        checkOutputTargets(detail, params, outputTargets);
+        checkOutputTargets(detail, params, outputTargets, outputTargetGroups);
     }
 
     /**
@@ -2034,31 +2039,73 @@ public class EntityServiceImpl implements EntityService {
      * <p>出参写回的单位是「一条绑定行 = 一个属性」，不是「一个算子出参」，所以同一份返回体的几个字段
      * 可以各写一个实例。key 的匹配优先级：属性唯一标识 &gt; 出参名.字段名 &gt; 绑定行的出参字段名 &gt;
      * 该行所属的顶层算子出参名；字段名命中多条绑定又分属不同对象时不猜实例，要求改用属性唯一标识。</p>
+     * <p>按组给多份时数组下标对应行为定义的出参分组（绑定行 groupIndex，即编辑页出参「第 N 组」），
+     * 键只在所属组的写属性绑定行里解析，份数不能超过定义里的出参组数；执行组数只由入参方向决定，
+     * 每次执行把各出参组按各自的位置都写回一遍。对象写法是所有组共用一份，键命中任意组的写属性绑定行。</p>
      * <p>写回目标是关系对端对象时照样按 key 指定的实例落库，不受 from/to 遍历影响：
      * 关系两端选哪颗实例只决定关系边和入参读取，出参写到哪里由这条 key 决定。</p>
      */
     private void checkOutputTargets(OntologyActionDetailVO detail, List<FunctionParameterVO> allParams,
-                                    Map<String, ActionInstanceTargetParam> targets) {
-        if (MapUtils.isEmpty(targets)) {
-            return;
-        }
+                                    Map<String, ActionInstanceTargetParam> targets,
+                                    List<Map<String, ActionInstanceTargetParam>> targetGroups) {
         var outputParams = allParams.stream()
                 .filter(v -> v.getCategory() == FunctionParamCategoryEnum.OUTPUT)
                 .collect(Collectors.toList());
         var writeRows = CollectionUtils.isEmpty(detail.getMappingIns()) ? List.<ActionParamMappingVO>of()
                 : detail.getMappingIns().stream().filter(this::isPropertyWriteOutputRow).collect(Collectors.toList());
         var legacyObjectId = legacyActionObject(detail.getOntologyUniqIdentifier());
+        if (CollectionUtils.isNotEmpty(targetGroups)) {
+            var defGroups = definitionOutputGroupCount(detail);
+            PreconditionUtils.checkArgument(targetGroups.size() <= defGroups,
+                    "outputParams 按组给了 " + targetGroups.size() + " 份写回位置，该行为的出参绑定只有 " + defGroups
+                            + " 组：数组下标对应编辑页出参的「第 N 组」，执行组数只由入参方向决定",
+                    HttpStatus.BAD_REQUEST);
+            for (int groupIndex = 0; groupIndex < targetGroups.size(); groupIndex++) {
+                checkOutputTargetMap("outputParams 第 " + (groupIndex + 1) + " 份", targetGroups.get(groupIndex),
+                        writeRowsOfGroup(writeRows, groupIndex), outputParams, legacyObjectId);
+            }
+            return;
+        }
+        checkOutputTargetMap("outputParams", targets, writeRows, outputParams, legacyObjectId);
+    }
+
+    /** 行为定义里的出参组数：出参绑定行最大的 groupIndex + 1，没配组号按单组 */
+    private int definitionOutputGroupCount(OntologyActionDetailVO detail) {
+        if (CollectionUtils.isEmpty(detail.getMappingIns())) {
+            return 1;
+        }
+        var maxIndex = detail.getMappingIns().stream()
+                .filter(v -> v.getCategory() == FunctionParamCategoryEnum.OUTPUT)
+                .map(v -> v.getGroupIndex() == null ? 0 : v.getGroupIndex())
+                .max(Integer::compare).orElse(0);
+        return maxIndex + 1;
+    }
+
+    /** 属于某个出参分组的写属性绑定行：没配组号的行按第 0 组 */
+    private List<ActionParamMappingVO> writeRowsOfGroup(List<ActionParamMappingVO> writeRows, int groupIndex) {
+        return writeRows.stream()
+                .filter(row -> (row.getGroupIndex() == null ? 0 : row.getGroupIndex()) == groupIndex)
+                .collect(Collectors.toList());
+    }
+
+    /** 校验一份 outputParams（对象写法的一份或按组写法里的一组）：key 必须命中给定的那些写属性绑定行 */
+    private void checkOutputTargetMap(String field, Map<String, ActionInstanceTargetParam> targets,
+                                      List<ActionParamMappingVO> writeRows, List<FunctionParameterVO> outputParams,
+                                      String legacyObjectId) {
+        if (MapUtils.isEmpty(targets)) {
+            return;
+        }
         targets.forEach((key, target) -> {
             PreconditionUtils.checkArgument(StringUtils.isNotBlank(key),
-                    "outputParams 的 key 不能为空", HttpStatus.BAD_REQUEST);
+                    field + " 的 key 不能为空", HttpStatus.BAD_REQUEST);
             PreconditionUtils.checkArgument(target != null
                             && (target.getEntityPrimaryKey() != null || MapUtils.isNotEmpty(target.getDataPrimaryKeys())),
-                    "outputParams 里的出参[" + key + "]没给实例主键，也没给分组行主键", HttpStatus.BAD_REQUEST);
+                    field + " 里的出参[" + key + "]没给实例主键，也没给分组行主键", HttpStatus.BAD_REQUEST);
             var rows = writeRows.stream()
                     .filter(row -> key.equals(outputTargetKeyOf(row, outputParams, targets)))
                     .collect(Collectors.toList());
             PreconditionUtils.checkArgument(!rows.isEmpty(),
-                    "outputParams 里的[" + key + "]没有命中任何写入对象属性的出参绑定"
+                    field + " 里的[" + key + "]没有命中任何写入对象属性的出参绑定"
                             + "（或命中的绑定已被更精确的 key 点名）。可指定的写属性出参："
                             + describeOutputWriteRows(writeRows, outputParams, legacyObjectId),
                     HttpStatus.BAD_REQUEST);
@@ -2152,9 +2199,9 @@ public class EntityServiceImpl implements EntityService {
         return rows.size() > limit ? shown + " 等 " + rows.size() + " 条" : shown;
     }
 
-    /** 行为绑定的关系定义；没绑关系或关系不存在返回 null */
+    /** 行为绑定的关系定义；没绑关系或关系不存在返回 null，多条关系时取第一条 */
     private OntologyLinkGroup actionLinkGroup(OntologyActionDetailVO detail) {
-        var link = detail.getLinkMapping();
+        var link = CollectionUtils.isEmpty(detail.getLinkMapping()) ? null : detail.getLinkMapping().get(0);
         if (link == null || StringUtils.isEmpty(link.getOntologyLinkUniqIdentifier())) {
             return null;
         }
@@ -2687,7 +2734,8 @@ public class EntityServiceImpl implements EntityService {
         var fieldTargets = param == null ? null : param.getInputFieldParams();
         var outputTargets = param == null ? null : param.getOutputParams();
         if (MapUtils.isEmpty(inputTargets) && MapUtils.isEmpty(elementTargets)
-                && MapUtils.isEmpty(fieldTargets) && MapUtils.isEmpty(outputTargets)) {
+                && MapUtils.isEmpty(fieldTargets) && MapUtils.isEmpty(outputTargets)
+                && CollectionUtils.isEmpty(param == null ? null : param.getOutputParamGroups())) {
             return Set.of();
         }
         if (CollectionUtils.isEmpty(context.getMappings())) {
@@ -2710,10 +2758,9 @@ public class EntityServiceImpl implements EntityService {
                 continue;
             }
             needTargetObjects.add(objectId);
-            var targets = isInputRow ? inputTargets : outputTargets;
             var target = isInputRow
-                    ? paramTargetOf(targets, paramNameOf(context.getFunctionInputParams(), mapping.getFunctionParamId()))
-                    : outputTargetFor(context, targets, mapping);
+                    ? paramTargetOf(inputTargets, paramNameOf(context.getFunctionInputParams(), mapping.getFunctionParamId()))
+                    : outputTargetFor(context, mapping);
             if ((target == null || target.getEntityPrimaryKey() == null)
                     && !(isInputRow && elementCoveredObjects.contains(objectId))
                     && !(isInputRow && fieldCoveredObjects.contains(objectId))) {
@@ -2889,10 +2936,22 @@ public class EntityServiceImpl implements EntityService {
                 : mergeRowKeys(paramTarget.getDataPrimaryKeys(), objectLevel), storageGroup);
     }
 
-    /** 调用方按算子出参指定的数据位置；没指定返回 null，写回回退到按对象的方向选择 */
-    private Map<String, ActionInstanceTargetParam> outputParamTargetsFor(ActionContextInfoDTO context) {
+    /**
+     * 调用方按算子出参指定的数据位置里，某条绑定行该看的那一份：按组给值时取该行 groupIndex 对应的那份，
+     * 组号越界或对象写法时分别是 null 与共用的一份。没指定返回 null，写回回退到按对象的方向选择。
+     */
+    private Map<String, ActionInstanceTargetParam> outputParamTargetsFor(ActionContextInfoDTO context,
+                                                                         ActionParamMappingVO row) {
         var param = context.getEntityActionExecuteParam();
-        return param == null ? null : param.getOutputParams();
+        if (param == null) {
+            return null;
+        }
+        var groups = param.getOutputParamGroups();
+        if (groups == null) {
+            return param.getOutputParams();
+        }
+        var groupIndex = row.getGroupIndex() == null ? 0 : row.getGroupIndex();
+        return groupIndex < groups.size() ? groups.get(groupIndex) : null;
     }
 
     /** 按算子参数指定的数据位置里该参数的条目；参数名为空或没指定该参数返回 null */
@@ -2902,7 +2961,7 @@ public class EntityServiceImpl implements EntityService {
 
     /** 写回时按执行请求里的 outputParams 定位该条绑定，见 {@link #outputTargetFor(ActionContextInfoDTO, Map, ActionParamMappingVO)} */
     private ActionInstanceTargetParam outputTargetFor(ActionContextInfoDTO context, ActionParamMappingVO row) {
-        return outputTargetFor(context, outputParamTargetsFor(context), row);
+        return outputTargetFor(context, outputParamTargetsFor(context, row), row);
     }
 
     /**

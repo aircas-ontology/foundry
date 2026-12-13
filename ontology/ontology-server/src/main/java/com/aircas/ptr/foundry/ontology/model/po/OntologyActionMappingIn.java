@@ -83,6 +83,11 @@ public class OntologyActionMappingIn {
     private ActionOutputModeEnum outputMode;
 
     /**
+     * 参数行的分组号（0 起，编辑页第 N+1 组）；入参、出参行都可带，为空按单组处理
+     */
+    private Integer groupIndex;
+
+    /**
      * 该行参数关联的对象唯一标识；出参 WRITE_PROPERTY 时必填，入参行可省略
      */
     private String ontologyUniqueIdentifier;

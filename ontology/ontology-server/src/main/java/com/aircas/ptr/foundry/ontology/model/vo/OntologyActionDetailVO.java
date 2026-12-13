@@ -20,8 +20,8 @@ import java.util.List;
 @Schema(description = "对象行为详情")
 public class OntologyActionDetailVO extends OntologyActionInfoVO {
 
-    @Schema(description = "行为关系映射")
-    private ActionLinkMappingParam linkMapping;
+    @Schema(description = "行为关系映射；绑定多条对象关系时按保存顺序逐条回显")
+    private List<ActionLinkMappingParam> linkMapping;
 
     @Schema(name = "ontologySpaceId", description = "行为所属对象空间id，算子按 空间+api 定位", example = "1")
     private Integer ontologySpaceId;

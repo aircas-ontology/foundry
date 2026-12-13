@@ -26,15 +26,15 @@ import java.util.Map;
 /**
  * 按出参绑定指定的写回位置，按维度分两种写法：
  * <ul>
- *   <li>JSON 对象：所有组共用的一份写回位置（出参 key -> 数据位置）；</li>
- *   <li>JSON 数组：一组一份写回位置，GROUP 模式批量测试时按下标与展开后的各组配对，
- *       组数必须与展开后的组数一致；只给一组时等同于一维写法。</li>
+ *   <li>JSON 对象：所有出参组共用的一份写回位置（出参 key -> 数据位置）；</li>
+ *   <li>JSON 数组：行为定义里一个出参分组一份写回位置（数组下标 = 绑定行的 groupIndex，即编辑页出参「第 N 组」），
+ *       键只在该组的出参绑定行里解析；只给一组时等同于一维写法。</li>
  * </ul>
- * <p>每组写回位置内部仍是出参 key -> 单个数据位置，一次执行每个出参只有一个写回位置，
- * 数据位置里不能再写数组。</p>
+ * <p>执行组数只由入参方向的多组取值决定，与这里的份数无关：每次执行把所有出参组按各自的位置都写回一遍。
+ * 每组写回位置内部仍是出参 key -> 单个数据位置，数据位置里不能再写数组。</p>
  */
-@Schema(description = "按出参绑定指定的写回位置：JSON 对象是所有组共用的一份；"
-        + "JSON 数组是一组一份，GROUP 模式按下标与展开后的各组配对，只给一组等同对象写法")
+@Schema(description = "按出参绑定指定的写回位置：JSON 对象是所有出参组共用的一份；"
+        + "JSON 数组是行为定义里一个出参分组一份（下标=绑定行 groupIndex），键只在该组的绑定行里解析，只给一组等同对象写法")
 @Data
 @AllArgsConstructor
 @NoArgsConstructor
@@ -45,10 +45,10 @@ import java.util.Map;
 @tools.jackson.databind.annotation.JsonDeserialize(using = ActionOutputTargetsParam.Jackson3Deserializer.class)
 public class ActionOutputTargetsParam {
 
-    @Schema(name = "values", description = "一份写回位置：出参 key -> {实例主键, 存储分组->行主键}")
+    @Schema(name = "values", description = "所有出参组共用的一份写回位置：出参 key -> {实例主键, 存储分组->行主键}")
     private Map<String, ActionInstanceTargetParam> values;
 
-    @Schema(name = "groups", description = "一组一份写回位置，GROUP 模式按下标与展开后的各组配对")
+    @Schema(name = "groups", description = "行为定义里一个出参分组一份写回位置，数组下标 = 绑定行的 groupIndex（编辑页出参「第 N 组」）")
     private List<Map<String, ActionInstanceTargetParam>> groups;
 
     public static ActionOutputTargetsParam ofValues(Map<String, ActionInstanceTargetParam> values) {
@@ -59,7 +59,7 @@ public class ActionOutputTargetsParam {
         return new ActionOutputTargetsParam(null, groups);
     }
 
-    /** 一组一份写法的多组形态；只给一组时入口会改写成单份，不再按组配对 */
+    /** 按出参分组给一份的多组形态；只给一组时入口会改写成所有组共用的一份 */
     @JsonIgnore
     public boolean isGroups() {
         return groups != null;
@@ -68,15 +68,6 @@ public class ActionOutputTargetsParam {
     @JsonIgnore
     public boolean isEmpty() {
         return groups != null ? groups.isEmpty() : values == null || values.isEmpty();
-    }
-
-    /** 本次执行用的一份写回位置：对象写法取 values，数组写法取第一组（多组已在批量配对时逐组落成单份） */
-    @JsonIgnore
-    public Map<String, ActionInstanceTargetParam> effective() {
-        if (groups != null) {
-            return groups.isEmpty() ? null : groups.get(0);
-        }
-        return values;
     }
 
     /** 对外仍按请求里的形状写回：单份直接是对象，按组给值是一维对象数组 */
@@ -106,7 +97,7 @@ public class ActionOutputTargetsParam {
             }
             if (!node.isArray()) {
                 throw JsonMappingException.from(p,
-                        "outputParams 要写成对象（出参 key -> 写回位置），或对象数组（一组一份写回位置）");
+                        "outputParams 要写成对象（出参 key -> 写回位置），或对象数组（按定义的出参分组一组一份写回位置）");
             }
             var groups = new ArrayList<Map<String, ActionInstanceTargetParam>>(node.size());
             for (var item : node) {
@@ -136,7 +127,7 @@ public class ActionOutputTargetsParam {
             }
             if (!node.isArray()) {
                 throw tools.jackson.databind.DatabindException.from(p,
-                        "outputParams 要写成对象（出参 key -> 写回位置），或对象数组（一组一份写回位置）");
+                        "outputParams 要写成对象（出参 key -> 写回位置），或对象数组（按定义的出参分组一组一份写回位置）");
             }
             var groups = new ArrayList<Map<String, ActionInstanceTargetParam>>(node.size());
             for (var item : node) {

@@ -534,8 +534,11 @@ public class OntologyMetaServiceImpl extends ServiceImpl<OntologyMetaMapper, Ont
             actionService.save(ontologyAction);
             var ontologyActionId = ontologyAction.getId();
 
-            var actionLink = actionLinkService.getOne(new LambdaQueryWrapper<OntologyActionLink>().eq(OntologyActionLink::getOntologyActionId, action.getId()));
-            if (actionLink != null) {
+            // 行为可绑多条关系，逐条继承；关系拆多行前保存的老行为只有一行，同样走这个循环
+            var actionLinksOfAction = actionLinkService.list(new LambdaQueryWrapper<OntologyActionLink>()
+                    .eq(OntologyActionLink::getOntologyActionId, action.getId())
+                    .orderByAsc(OntologyActionLink::getId));
+            for (var actionLink : actionLinksOfAction) {
                 actionLinks.add(OntologyActionLink.builder()
                         .ontologyActionId(ontologyActionId)
                         .ontologyLinkUniqueIdentifier(parentChildLinkMap.get(actionLink.getOntologyLinkUniqueIdentifier()))
@@ -561,6 +564,7 @@ public class OntologyMetaServiceImpl extends ServiceImpl<OntologyMetaMapper, Ont
                         .paramPath(v.getParamPath())
                         .rowLimit(v.getRowLimit())
                         .outputMode(v.getOutputMode())
+                        .groupIndex(v.getGroupIndex())
                         .build();
             }).collect(Collectors.toList()));
         });

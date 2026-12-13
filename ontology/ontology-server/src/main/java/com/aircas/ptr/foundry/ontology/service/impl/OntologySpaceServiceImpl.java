@@ -2286,8 +2286,11 @@ public class OntologySpaceServiceImpl extends ServiceImpl<OntologySpaceMapper, O
                 .build();
         dto.setMappingIns(exportActionMappings(action, uidToDisplayName, propertyPathByUid, propertyRefByUid));
 
-        var link = actionLinkMapper.selectOne(new LambdaQueryWrapper<OntologyActionLink>()
-                .eq(OntologyActionLink::getOntologyActionId, action.getId()));
+        // 导出件的关系映射仍是单份口径：行为绑多条关系时只随第一条导出，避免 selectOne 多行直接报错
+        var link = actionLinkMapper.selectList(new LambdaQueryWrapper<OntologyActionLink>()
+                        .eq(OntologyActionLink::getOntologyActionId, action.getId())
+                        .orderByAsc(OntologyActionLink::getId))
+                .stream().findFirst().orElse(null);
         if (link != null) {
             dto.setLinkMapping(exportLinkMapping(link, linkApiByUid, linkNameByUid));
         }
@@ -3674,9 +3677,10 @@ public class OntologySpaceServiceImpl extends ServiceImpl<OntologySpaceMapper, O
             actionMappingInMapper.insert(mappingCopy);
         }
 
-        var link = actionLinkMapper.selectOne(new LambdaQueryWrapper<OntologyActionLink>()
-                .eq(OntologyActionLink::getOntologyActionId, source.getId()));
-        if (link != null) {
+        // 行为可绑多条关系，逐条映射并复制；关系拆多行前保存的老行为只有一行，同样走这个循环
+        for (var link : actionLinkMapper.selectList(new LambdaQueryWrapper<OntologyActionLink>()
+                .eq(OntologyActionLink::getOntologyActionId, source.getId())
+                .orderByAsc(OntologyActionLink::getId))) {
             var linkCopy = new OntologyActionLink();
             BeanUtils.copyProperties(link, linkCopy);
             linkCopy.setId(null);
