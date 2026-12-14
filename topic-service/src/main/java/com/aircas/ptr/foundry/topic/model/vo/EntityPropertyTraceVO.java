@@ -67,4 +67,7 @@ public class EntityPropertyTraceVO {
 
     @Schema(description = "更新时间，来自实体属性历史的创建时间")
     private Date updateTime;
+
+    @Schema(description = "来源文本，来自文件内容")
+    private String sourceText;
 }

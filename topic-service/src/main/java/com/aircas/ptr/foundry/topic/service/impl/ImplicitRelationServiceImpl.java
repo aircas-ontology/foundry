@@ -1,6 +1,7 @@
 package com.aircas.ptr.foundry.topic.service.impl;
 
 import com.aircas.ptr.foundry.common.util.PreconditionUtils;
+import com.aircas.ptr.foundry.topic.model.enums.DeletedFlagEnum;
 import com.aircas.ptr.foundry.topic.model.enums.ImplicitRelationCheckStatusEnum;
 import com.aircas.ptr.foundry.topic.model.enums.ImplicitRelationStatusEnum;
 import com.aircas.ptr.foundry.topic.model.param.ImplicitRelationCreateParam;
@@ -239,8 +240,25 @@ public class ImplicitRelationServiceImpl extends ServiceImpl<ImplicitRelationMap
                 .orderByAsc(ImplicitRelation::getId);
         Page<ImplicitRelation> page = page(new Page<>(pageNum, pageSize), wrapper);
         Page<ImplicitRelationVO> result = new Page<>(page.getCurrent(), page.getSize(), page.getTotal());
-        result.setRecords(page.getRecords().stream().map(this::toVO).toList());
+        result.setRecords(toRelationVOs(page.getRecords()));
         return result;
+    }
+
+    private List<ImplicitRelationVO> toRelationVOs(List<ImplicitRelation> relations) {
+        if (relations.isEmpty()) {
+            return List.of();
+        }
+        List<Long> ids = relations.stream().map(ImplicitRelation::getId).toList();
+        Map<Long, List<Integer>> statuses = new LinkedHashMap<>();
+        implicitRelationCheckService.list(new LambdaQueryWrapper<ImplicitRelationCheck>()
+                        .select(ImplicitRelationCheck::getImplicitRelationId, ImplicitRelationCheck::getStatus)
+                        .in(ImplicitRelationCheck::getImplicitRelationId, ids)
+                        .eq(ImplicitRelationCheck::getDeleted, DeletedFlagEnum.NOT_DELETED.getCode()))
+                .forEach(check -> statuses.computeIfAbsent(check.getImplicitRelationId(), key -> new ArrayList<>())
+                        .add(check.getStatus()));
+        return relations.stream()
+                .map(relation -> toVO(relation, statuses.getOrDefault(relation.getId(), List.of())))
+                .toList();
     }
 
     @Transactional
@@ -268,7 +286,17 @@ public class ImplicitRelationServiceImpl extends ServiceImpl<ImplicitRelationMap
         return StringUtils.isBlank(value) ? "admin" : value.trim();
     }
 
-    private ImplicitRelationVO toVO(ImplicitRelation relation) {
+    private ImplicitRelationVO toVO(ImplicitRelation relation, List<Integer> checkStatuses) {
+        int implicitCount = checkStatuses.size();
+        int progressStatus;
+        if (implicitCount == 0) {
+            progressStatus = ImplicitRelationStatusEnum.NOT_FOUND.getCode();
+        } else if (checkStatuses.stream().noneMatch(status ->
+                Integer.valueOf(ImplicitRelationCheckStatusEnum.PENDING.getCode()).equals(status))) {
+            progressStatus = ImplicitRelationStatusEnum.FINISHED.getCode();
+        } else {
+            progressStatus = ImplicitRelationStatusEnum.PENDING.getCode();
+        }
         return ImplicitRelationVO.builder()
                 .id(relation.getId())
                 .ontologyFrom(relation.getOntologyFrom())
@@ -277,8 +305,8 @@ public class ImplicitRelationServiceImpl extends ServiceImpl<ImplicitRelationMap
                 .belongSpace(relation.getBelongSpace())
                 .relationType(relation.getRelationType())
                 .hopCount(relation.getHopCount())
-                .implicitCount(relation.getImplicitCount())
-                .progressStatus(relation.getProgressStatus())
+                .implicitCount(implicitCount)
+                .progressStatus(progressStatus)
                 .updateTime(relation.getUpdateTime())
                 .build();
     }

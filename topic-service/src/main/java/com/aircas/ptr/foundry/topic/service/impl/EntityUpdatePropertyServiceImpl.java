@@ -145,7 +145,7 @@ public class EntityUpdatePropertyServiceImpl extends ServiceImpl<EntityUpdatePro
 
     @Override
     public List<EntityPropertyTraceVO> listTrace(Long fileId) {
-        requireFile(fileId);
+        UploadFile file = requireFile(fileId);
         List<EntityPropertyRecord> records = listRecords(fileId);
         if (records.isEmpty()) {
             return List.of();
@@ -175,7 +175,7 @@ public class EntityUpdatePropertyServiceImpl extends ServiceImpl<EntityUpdatePro
             if (history == null) {
                 continue;
             }
-            result.add(toTrace(record, history));
+            result.add(toTrace(record, history, file.getContext()));
         }
         return result;
     }
@@ -229,7 +229,7 @@ public class EntityUpdatePropertyServiceImpl extends ServiceImpl<EntityUpdatePro
         return stored.equals(StringUtils.trimToEmpty(requestValue));
     }
 
-    private EntityPropertyTraceVO toTrace(EntityPropertyRecord record, EntityUpdateProperty history) {
+    private EntityPropertyTraceVO toTrace(EntityPropertyRecord record, EntityUpdateProperty history, String sourceText) {
         return EntityPropertyTraceVO.builder()
                 .id(record.getId())
                 .historyId(history.getId())
@@ -250,14 +250,16 @@ public class EntityUpdatePropertyServiceImpl extends ServiceImpl<EntityUpdatePro
                 .end(record.getEnd())
                 .createTime(record.getCreateTime())
                 .updateTime(history.getCreateTime())
+                .sourceText(sourceText)
                 .build();
     }
 
-    private void requireFile(Long fileId) {
+    private UploadFile requireFile(Long fileId) {
         UploadFile file = uploadFileMapper.selectOne(new LambdaQueryWrapper<UploadFile>()
                 .eq(UploadFile::getId, fileId)
                 .eq(UploadFile::getDeleted, DeletedFlagEnum.NOT_DELETED.getCode()));
         PreconditionUtils.checkNotNull(file, "文件不存在", HttpStatus.BAD_REQUEST);
+        return file;
     }
 
     private List<Property> normalize(List<Property> properties) {
