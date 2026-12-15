@@ -287,9 +287,12 @@ public class ImplicitRelationServiceImpl extends ServiceImpl<ImplicitRelationMap
     }
 
     private ImplicitRelationVO toVO(ImplicitRelation relation, List<Integer> checkStatuses) {
-        int implicitCount = checkStatuses.size();
+        int implicitCount = (int) checkStatuses.stream()
+                .filter(status -> Integer.valueOf(ImplicitRelationCheckStatusEnum.PENDING.getCode()).equals(status)
+                        || Integer.valueOf(ImplicitRelationCheckStatusEnum.SAVED.getCode()).equals(status))
+                .count();
         int progressStatus;
-        if (implicitCount == 0) {
+        if (checkStatuses.isEmpty()) {
             progressStatus = ImplicitRelationStatusEnum.NOT_FOUND.getCode();
         } else if (checkStatuses.stream().noneMatch(status ->
                 Integer.valueOf(ImplicitRelationCheckStatusEnum.PENDING.getCode()).equals(status))) {
