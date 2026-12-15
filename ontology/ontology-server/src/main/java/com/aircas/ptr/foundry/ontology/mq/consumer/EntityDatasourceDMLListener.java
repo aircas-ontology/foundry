@@ -3,6 +3,7 @@ package com.aircas.ptr.foundry.ontology.mq.consumer;
 import com.aircas.ptr.foundry.common.util.JsonUtil;
 import com.aircas.ptr.foundry.ontology.model.dto.cdc.DebeziumEnvelopeDTO;
 import com.aircas.ptr.foundry.ontology.service.EntityInstanceCdcJobService;
+import com.aircas.ptr.foundry.ontology.service.EntityChangePushService;
 import com.alibaba.fastjson2.TypeReference;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -30,6 +31,9 @@ public class EntityDatasourceDMLListener {
     @Autowired
     EntityInstanceCdcJobService entityInstanceCdcJobService;
 
+    @Autowired
+    EntityChangePushService entityChangePushService;
+
     @KafkaListener(id = EntityDatasourceCdcTopics.LISTENER_ID,
             topicPattern = EntityDatasourceCdcTopics.TOPIC_PATTERN,
             groupId = "${cdc.consumer-group:cdc-monitor-group}")
@@ -56,6 +60,8 @@ public class EntityDatasourceDMLListener {
         }
         String op = envelope.getOp();
         log.debug("数据湖 CDC, op={}, table=[{}.{}]", op, schema, table);
+        // 对外数据订阅只依赖已经提交的数据库 CDC，不应被后续 ES、向量或图同步失败阻断。
+        publishChange(schema, table, envelope, op);
         try {
             if (Objects.equals(op, "c") || Objects.equals(op, "r")) {
                 // r = 连接器快照阶段读到的存量行，按创建处理
@@ -68,6 +74,24 @@ public class EntityDatasourceDMLListener {
             }
         } catch (Exception e) {
             log.error("数据湖CDC同步失败, op={}, table=[{}.{}], value={}", op, schema, table, record.value(), e);
+        }
+    }
+
+    private void publishChange(String schema, String table,
+                               DebeziumEnvelopeDTO<Map<String, Object>> envelope, String op) {
+        try {
+            if (Objects.equals(op, "c")) {
+                entityChangePushService.publishProperties(
+                        schema, table, null, envelope.getAfter(), op, envelope.getTsMs());
+            } else if (Objects.equals(op, "u")) {
+                entityChangePushService.publishProperties(
+                        schema, table, envelope.getBefore(), envelope.getAfter(), op, envelope.getTsMs());
+            } else if (Objects.equals(op, "d")) {
+                entityChangePushService.publishProperties(
+                        schema, table, envelope.getBefore(), null, op, envelope.getTsMs());
+            }
+        } catch (Exception e) {
+            log.error("数据订阅属性推送处理失败, op={}, table=[{}.{}]", op, schema, table, e);
         }
     }
 }

@@ -29,6 +29,7 @@ import com.aircas.ptr.foundry.ontology.repository.mainMapper.OntologyLinkGroupMa
 import com.aircas.ptr.foundry.ontology.repository.mainMapper.OntologyMetaMapper;
 import com.aircas.ptr.foundry.ontology.repository.mainMapper.OntologyPropertyMapper;
 import com.aircas.ptr.foundry.ontology.service.EntityService;
+import com.aircas.ptr.foundry.ontology.service.EntityChangePushService;
 import com.aircas.ptr.foundry.ontology.service.FunctionService;
 import com.aircas.ptr.foundry.ontology.service.ManualExecuteLogService;
 import com.aircas.ptr.foundry.ontology.service.OntologyActionService;
@@ -109,6 +110,9 @@ public class EntityServiceImpl implements EntityService {
 
     @Resource
     private OntologyLinkGroupMapper linkGroupMapper;
+
+    @Resource
+    private EntityChangePushService entityChangePushService;
 
     @Resource
     private FunctionService functionService;
@@ -269,12 +273,18 @@ public class EntityServiceImpl implements EntityService {
             if (exist != null) {
                 relationRepository.updateRelation(edge.getStartTime(), edge.getEndTime(), edge.getTimeWindows(),
                         edge.getStatus(), exist.getId());
+                exist.setStartTime(edge.getStartTime());
+                exist.setEndTime(edge.getEndTime());
+                exist.setTimeWindows(edge.getTimeWindows());
+                exist.setStatus(edge.getStatus());
+                entityChangePushService.publishRelation(link, exist, "u");
             } else {
                 newEdges.add(edge);
             }
         }
         if (CollectionUtils.isNotEmpty(newEdges)) {
             relationRepository.batchSave(newEdges);
+            newEdges.forEach(edge -> entityChangePushService.publishRelation(link, edge, "c"));
         }
         log.info("关系 {} 实例关系边落位完成：导出 {} 条，写入 {} 条，新建 {} 条，跳过 {} 条", linkUniqueIdentifier,
                 relations.size(), pending.size(), newEdges.size(), skipped);
@@ -356,7 +366,13 @@ public class EntityServiceImpl implements EntityService {
 
     @Override
     public void deleteRelationsByLinkId(String linkId) {
+        var link = linkGroupMapper.selectOne(new LambdaQueryWrapper<OntologyLinkGroup>()
+                .eq(OntologyLinkGroup::getUniqueIdentifier, linkId));
+        var relations = relationRepository.queryNonDeletedRelationsByLinkIdWithLimit(linkId, Integer.MAX_VALUE);
         relationRepository.deleteByOntologyLinkId(linkId);
+        if (link != null) {
+            relations.forEach(relation -> entityChangePushService.publishRelation(link, relation, "d"));
+        }
     }
 
     @Override
@@ -372,6 +388,7 @@ public class EntityServiceImpl implements EntityService {
             return;
         }
         relationRepository.deleteByIds(relations.stream().map(v -> v.getArangoId()).collect(Collectors.toList()));
+        publishRelationDeletes(relations);
     }
 
 
@@ -1360,6 +1377,7 @@ public class EntityServiceImpl implements EntityService {
                 linkId);
 
         //更新实体关系（已存在）
+        boolean created = relation == null;
         if (relation != null) {
             var visibilityWindows = param.getVisibilityWindows();
             var status = param.getStatus();
@@ -1386,6 +1404,10 @@ public class EntityServiceImpl implements EntityService {
                 endTime = nearest == null ? null : nearest.getEndTime();
             }
             relationRepository.updateRelation(startTime, endTime, visibilityWindows, status, relation.getId());
+            relation.setStartTime(startTime);
+            relation.setEndTime(endTime);
+            relation.setTimeWindows(visibilityWindows);
+            relation.setStatus(status);
         }
         //插入新的实体关系：图库缺端点节点时先补节点，建边不再依赖调用方预先同步
         else {
@@ -1408,6 +1430,7 @@ public class EntityServiceImpl implements EntityService {
                     .build();
             relationRepository.save(relation);
         }
+        entityChangePushService.publishRelation(link, relation, created ? "c" : "u");
     }
 
     /**
@@ -1474,6 +1497,7 @@ public class EntityServiceImpl implements EntityService {
         }
         // deleteByIds 过滤的是 _id，取 getId()（映射 _key）会一条都删不掉
         relationRepository.deleteByIds(Lists.newArrayList(relation.getArangoId()));
+        entityChangePushService.publishRelation(link, relation, "d");
     }
 
 
@@ -4748,7 +4772,7 @@ public class EntityServiceImpl implements EntityService {
                 log.warn("行为函数实例关系边落位跳过：端点主键为空，link={}, fromPk={}, toPk={}",
                         link.getUniqueIdentifier(), primaryKeyFrom, primaryKeyTo);
             } else {
-                relationRepository.save(EntityRelation.builder()
+                relation = EntityRelation.builder()
                         .ontologyLinkId(link.getUniqueIdentifier())
                         .from(fromNode)
                         .to(toNode)
@@ -4760,10 +4784,17 @@ public class EntityServiceImpl implements EntityService {
                         .updateTime(new Date())
                         .type(link.getType())
                         .name(link.getName())
-                        .build());
+                        .build();
+                relationRepository.save(relation);
+                entityChangePushService.publishRelation(link, relation, "c");
             }
         } else {
             relationRepository.updateRelation(startTime, endTime, timeWindows, Status.ENABLE, relation.getId());
+            relation.setStartTime(startTime);
+            relation.setEndTime(endTime);
+            relation.setTimeWindows(timeWindows);
+            relation.setStatus(Status.ENABLE);
+            entityChangePushService.publishRelation(link, relation, "u");
         }
     }
 
@@ -4823,6 +4854,7 @@ public class EntityServiceImpl implements EntityService {
         if (CollectionUtils.isNotEmpty(relations)) {
             // deleteByIds 过滤的是 _id，取 getId()（映射 _key）会一条都删不掉
             relationRepository.deleteByIds(relations.stream().map(EntityRelation::getArangoId).collect(Collectors.toList()));
+            publishRelationDeletes(relations);
         }
 
         var node = nodeRepository.findByOntologyUniqIdentifierAndPrimaryKey(ontologyUniqueIdentifier, normalizedPk);
@@ -4964,9 +4996,28 @@ public class EntityServiceImpl implements EntityService {
         relations.addAll(relationRepository.findByTo(nodes));
         if (CollectionUtils.isNotEmpty(relations)) {
             relationRepository.deleteByIds(relations.stream().map(EntityRelation::getArangoId).collect(Collectors.toList()));
+            publishRelationDeletes(relations);
         }
         nodeRepository.deleteByIds(nodes.stream().map(EntityNode::getArangoId).collect(Collectors.toList()));
         return nodes.size();
+    }
+
+    private void publishRelationDeletes(Collection<EntityRelation> relations) {
+        if (CollectionUtils.isEmpty(relations)) {
+            return;
+        }
+        Map<String, OntologyLinkGroup> links = new HashMap<>();
+        for (EntityRelation relation : relations) {
+            if (relation == null || StringUtils.isBlank(relation.getOntologyLinkId())) {
+                continue;
+            }
+            OntologyLinkGroup link = links.computeIfAbsent(relation.getOntologyLinkId(), id ->
+                    linkGroupMapper.selectOne(new LambdaQueryWrapper<OntologyLinkGroup>()
+                            .eq(OntologyLinkGroup::getUniqueIdentifier, id)));
+            if (link != null) {
+                entityChangePushService.publishRelation(link, relation, "d");
+            }
+        }
     }
 
     /**
