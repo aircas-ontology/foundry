@@ -268,7 +268,7 @@
 
 
     <update id="createIndex">
-        CREATE INDEX IF NOT EXISTS ${tableName}_${columnName}_idx
+        CREATE INDEX IF NOT EXISTS "${indexName}"
             ON "${schemaName}"."${tableName}" ("${columnName}")
     </update>
 

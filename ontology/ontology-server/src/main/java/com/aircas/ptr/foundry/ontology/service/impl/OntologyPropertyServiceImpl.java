@@ -1124,6 +1124,7 @@ public class OntologyPropertyServiceImpl extends ServiceImpl<OntologyPropertyMap
             throw new BusinessException("对象" + ontologyIdentifier + "没有主键属性或主键不属于主存储分组");
         }
         String pkColumnName = pk.get().getApiName();
+        ensureTitleKey(ontologyIdentifier, props, pk.get());
         // 检查属性数据源
         var notBindProps = props.stream()
                 .filter(p -> StringUtils.isEmpty(p.getDatasourceId()) && StringUtils.isEmpty(p.getDatasourceColumnName()))
@@ -1132,13 +1133,6 @@ public class OntologyPropertyServiceImpl extends ServiceImpl<OntologyPropertyMap
             var totalBoundCount = autoBindBoundTotal(props);
             log.warn("对象{}所有属性已关联数据源", ontologyIdentifier);
             return autoBindResult(0, totalBoundCount, Lists.newArrayList(), autoBindMessage(0, totalBoundCount, Lists.newArrayList()));
-        }
-        // 关联数据源前必须有名称键（可以是主键id）：实体展示与CDC侧都依赖它，缺失时不允许绑定
-        var hasTitleKey = props.stream().anyMatch(p -> p.getIsTitleKey() != null && p.getIsTitleKey() == 1);
-        if (!hasTitleKey) {
-            throw new BusinessException("对象" + StringUtils.defaultIfEmpty(ontology.getDisplayName(), ontology.getApiName())
-                    + "未指定名称键属性，请先指定名称键（可以为主键"
-                    + pkColumnName + "）后再关联数据源", HttpStatus.BAD_REQUEST);
         }
         // 处理未绑定数据源的属性
         var notBindPropsMap = notBindProps.stream().collect(Collectors.groupingBy(v -> v.getStorageGroup()));
@@ -1290,8 +1284,8 @@ public class OntologyPropertyServiceImpl extends ServiceImpl<OntologyPropertyMap
                             .build();
                     tableMetadataMapper.createTable(schemaName, table, columns);
                     //创建关联舰的索引
-                    PrimaryKeyDdl.checkIdentifierLength(tableName + "_" + relatedColumn + "_idx", "关联列索引名");
-                    tableMetadataMapper.createIndex(schemaName, table.getTableName(), relatedColumn);
+                    var indexName = PrimaryKeyDdl.shortenIdentifier(tableName + "_" + relatedColumn + "_idx");
+                    tableMetadataMapper.createIndex(schemaName, table.getTableName(), relatedColumn, indexName);
                     //插入属性表关联关系
                     tableFieldMappingMapper.insertMapping(schemaName, TableFieldMapping.builder()
                             .sourceTableName(mainDS)
@@ -1315,8 +1309,8 @@ public class OntologyPropertyServiceImpl extends ServiceImpl<OntologyPropertyMap
                                 .description(ontology.getDisplayName() + "主键")
                                 .isPrimaryKey(false)
                                 .build()));
-                        PrimaryKeyDdl.checkIdentifierLength(tableName + "_" + relatedColumn + "_idx", "关联列索引名");
-                        tableMetadataMapper.createIndex(schemaName, tableName, relatedColumn);
+                        var indexName = PrimaryKeyDdl.shortenIdentifier(tableName + "_" + relatedColumn + "_idx");
+                        tableMetadataMapper.createIndex(schemaName, tableName, relatedColumn, indexName);
                         log.info("对象{}关联表{}已存在但关联列{}缺失，已补充创建", ontologyIdentifier, tableName, relatedColumn);
                     }
                     //发送mq消息给数据组织层构建管道
@@ -1349,6 +1343,20 @@ public class OntologyPropertyServiceImpl extends ServiceImpl<OntologyPropertyMap
                     item.getPropertyApiName(), item.getStorageGroup(), item.getReason()));
         }
         return autoBindResult(bindDsProps.size(), totalBoundCount, blockedItems, message);
+    }
+
+    /** 未显式指定名称键时，让主键同时承担实例展示名称。 */
+    void ensureTitleKey(String ontologyIdentifier, List<OntologyProperty> props, OntologyProperty primaryProperty) {
+        var hasTitleKey = props.stream().anyMatch(p -> p.getIsTitleKey() != null && p.getIsTitleKey() == 1);
+        if (hasTitleKey) {
+            return;
+        }
+        primaryProperty.setIsTitleKey(1);
+        if (!updateById(primaryProperty)) {
+            throw new BusinessException("对象" + ontologyIdentifier + "自动将主键" + primaryProperty.getApiName()
+                    + "设为名称键失败", HttpStatus.INTERNAL_SERVER_ERROR);
+        }
+        log.info("对象{}未指定名称键，已自动将主键属性{}设为名称键", ontologyIdentifier, primaryProperty.getApiName());
     }
 
 
@@ -1686,7 +1694,8 @@ public class OntologyPropertyServiceImpl extends ServiceImpl<OntologyPropertyMap
 
     /** 存储分组对应的实体表名：主分组即主表，其余分组以主表名为前缀，避免不同对象的同名分组建到同一张表上。 */
     private String groupTableName(String mainTableName, String storageGroup) {
-        return MAIN_STORAGE_GROUP.equals(storageGroup) ? mainTableName : mainTableName + "_" + storageGroup;
+        return MAIN_STORAGE_GROUP.equals(storageGroup) ? mainTableName
+                : PrimaryKeyDdl.shortenIdentifier(mainTableName + "_" + storageGroup);
     }
 
     private AutoBindDatasourceResultVO.BlockedItem autoBindBlockedItem(OntologyProperty prop, String storageGroup, String tableName,

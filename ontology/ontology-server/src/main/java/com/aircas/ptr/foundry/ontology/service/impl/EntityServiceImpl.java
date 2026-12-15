@@ -101,6 +101,9 @@ public class EntityServiceImpl implements EntityService {
      */
     private static final int MAX_BIND_PARAMS_PER_STATEMENT = 65535;
 
+    /** 空间/对象实例导入批大小，限制单批转换对象、主键映射和图库节点占用的内存。 */
+    private static final int INSTANCE_IMPORT_BATCH = 500;
+
     @Resource
     private OntologyMetaMapper metaMapper;
 
@@ -1177,7 +1180,7 @@ public class EntityServiceImpl implements EntityService {
                     columnsMap.put(tableFieldMapping.getTargetColumnName(), entityPK);
                     otherPropertyColumnValues.add(columnsMap);
                 });
-                objectMapper.batchInsertObject(pk.getDatasourceSchema(), ds, otherPropertyColumnValues);
+                batchInsertObject(pk.getDatasourceSchema(), ds, otherPropertyColumnValues);
             });
         });
         //todo 创建实体节点和关系
@@ -1228,7 +1231,7 @@ public class EntityServiceImpl implements EntityService {
                 columnsMap.put(tableFieldMapping.getTargetColumnName(), entityPrimaryKeyValue);
                 otherPropertyColumnValues.add(columnsMap);
             });
-            objectMapper.batchInsertObject(pk.getDatasourceSchema(), ds, otherPropertyColumnValues);
+            batchInsertObject(pk.getDatasourceSchema(), ds, otherPropertyColumnValues);
         });
 
     }
@@ -6107,34 +6110,49 @@ public class EntityServiceImpl implements EntityService {
                 .filter(p -> StringUtils.isNotEmpty(p.getDatasourceColumnName()))
                 .collect(Collectors.toMap(OntologyProperty::getApiName, v -> v, (a, b) -> a));
 
-        //保留导出节点与实体的配对：createEntities 返回的主键与入参同序，据此回传导出主键到新主键的映射
-        var entities = Lists.<EntityCreateParam.Entity>newArrayList();
-        var sourceNodes = Lists.<EntityNodeExportDTO>newArrayList();
-        instances.getNodes().forEach(node -> {
-            var entity = buildEntityFromNode(node, propertyMap, pkApiName);
-            if (entity == null) {
-                return;
+        var importedCount = 0;
+        // 分批转换、落湖并补图库节点，避免大空间导入时将所有中间对象和 SQL 参数同时堆在内存中。
+        for (var nodeBatch : Lists.partition(instances.getNodes(), INSTANCE_IMPORT_BATCH)) {
+            var entities = Lists.<EntityCreateParam.Entity>newArrayListWithCapacity(nodeBatch.size());
+            var sourceNodes = Lists.<EntityNodeExportDTO>newArrayListWithCapacity(nodeBatch.size());
+            for (var node : nodeBatch) {
+                var entity = buildEntityFromNode(node, propertyMap, pkApiName);
+                if (entity != null) {
+                    entities.add(entity);
+                    sourceNodes.add(node);
+                }
             }
-            entities.add(entity);
-            sourceNodes.add(node);
-        });
-        if (CollectionUtils.isEmpty(entities)) {
+            if (CollectionUtils.isEmpty(entities)) {
+                continue;
+            }
+            // createEntities 返回的主键与入参同序，据此回传导出主键到新主键的映射。
+            var newPrimaryKeys = createEntities(EntityCreateParam.builder()
+                    .ontologyIdentifier(ontologyUniqueIdentifier)
+                    .entityList(entities)
+                    .build());
+            for (var i = 0; i < entities.size() && i < newPrimaryKeys.size(); i++) {
+                var sourceKey = pkKey(sourceNodes.get(i).getPrimaryKey());
+                if (sourceKey != null) {
+                    pkMapping.put(sourceKey, newPrimaryKeys.get(i));
+                }
+            }
+            saveImportedEntityNodes(ontologyUniqueIdentifier, sourceNodes, newPrimaryKeys);
+            importedCount += entities.size();
+        }
+        if (importedCount == 0) {
             log.warn("导入对象 {} 实例数据跳过：无有效节点（属性未绑定数据源或缺少主存储分组属性）", ontologyUniqueIdentifier);
-            return pkMapping;
         }
-        //复用实体创建逻辑：写数据湖主表 + 关联表（id 由 SERIAL 生成）
-        var newPrimaryKeys = createEntities(EntityCreateParam.builder()
-                .ontologyIdentifier(ontologyUniqueIdentifier)
-                .entityList(entities)
-                .build());
-        for (var i = 0; i < entities.size() && i < newPrimaryKeys.size(); i++) {
-            var sourceKey = pkKey(sourceNodes.get(i).getPrimaryKey());
-            if (sourceKey != null) {
-                pkMapping.put(sourceKey, newPrimaryKeys.get(i));
-            }
-        }
-        saveImportedEntityNodes(ontologyUniqueIdentifier, sourceNodes, newPrimaryKeys);
         return pkMapping;
+    }
+
+    /** 按 PostgreSQL 单条语句参数上限切分批量插入，列越多，每批允许的行数越少。 */
+    private void batchInsertObject(String schemaName, String tableName, List<Map<String, Object>> rows) {
+        if (CollectionUtils.isEmpty(rows)) {
+            return;
+        }
+        var batchSize = wildcardInsertBatchSize(rows.get(0).size());
+        Lists.partition(rows, batchSize)
+                .forEach(batch -> objectMapper.batchInsertObject(schemaName, tableName, batch));
     }
 
     /**

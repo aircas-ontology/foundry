@@ -7,6 +7,9 @@ import org.apache.commons.lang3.StringUtils;
 import org.springframework.http.HttpStatus;
 
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.HexFormat;
 
 /**
  * 对象主键落数据湖的口径：主键名称与类型放开后，建表语义、类型白名单与类型可比性都在一处判定，
@@ -22,6 +25,8 @@ public final class PrimaryKeyDdl {
 
     /** PostgreSQL 标识符超长的部分会被静默截断，截断后建出来的列名与代码里查的列名不是同一个。 */
     public static final int IDENTIFIER_MAX_BYTES = 63;
+
+    private static final int IDENTIFIER_HASH_HEX_LENGTH = 12;
 
     private PrimaryKeyDdl() {
     }
@@ -106,6 +111,43 @@ public final class PrimaryKeyDdl {
             throw new BusinessException(what + "[" + identifier + "]超过 PostgreSQL 标识符长度上限 "
                     + IDENTIFIER_MAX_BYTES + " 字节（当前 " + bytes + " 字节），数据库会静默截断列名，请改用更短的名称",
                     HttpStatus.BAD_REQUEST);
+        }
+    }
+
+    /**
+     * 将平台自动拼接的表名、索引名收敛到 PostgreSQL 的 63 字节限制内。
+     * 超长时保留 UTF-8 安全的可读前缀，并追加原始完整名称的 SHA-256 短摘要，避免仅截断导致重名。
+     */
+    public static String shortenIdentifier(String identifier) {
+        if (StringUtils.isEmpty(identifier)
+                || identifier.getBytes(StandardCharsets.UTF_8).length <= IDENTIFIER_MAX_BYTES) {
+            return identifier;
+        }
+        var hash = sha256Hex(identifier).substring(0, IDENTIFIER_HASH_HEX_LENGTH);
+        var suffix = "_" + hash;
+        var prefixByteLimit = IDENTIFIER_MAX_BYTES - suffix.getBytes(StandardCharsets.UTF_8).length;
+        var prefix = new StringBuilder();
+        var usedBytes = 0;
+        for (var offset = 0; offset < identifier.length();) {
+            var codePoint = identifier.codePointAt(offset);
+            var text = new String(Character.toChars(codePoint));
+            var codePointBytes = text.getBytes(StandardCharsets.UTF_8).length;
+            if (usedBytes + codePointBytes > prefixByteLimit) {
+                break;
+            }
+            prefix.append(text);
+            usedBytes += codePointBytes;
+            offset += Character.charCount(codePoint);
+        }
+        return prefix + suffix;
+    }
+
+    private static String sha256Hex(String value) {
+        try {
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
+                    .digest(value.getBytes(StandardCharsets.UTF_8)));
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256 unavailable", e);
         }
     }
 }

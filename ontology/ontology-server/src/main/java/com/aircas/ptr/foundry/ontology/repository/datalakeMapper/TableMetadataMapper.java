@@ -61,7 +61,8 @@ public interface TableMetadataMapper {
 
     void createTable(@Param("schemaName") String schemaName,@Param("table") TableDesc table, @Param("columns") List<TableColumnDesc> columns);
 
-    void createIndex(@Param("schemaName") String schemaName, @Param("tableName") String tableName, @Param("columnName") String columnName);
+    void createIndex(@Param("schemaName") String schemaName, @Param("tableName") String tableName,
+                     @Param("columnName") String columnName, @Param("indexName") String indexName);
 
     void addColumns(@Param("schemaName") String schemaName, @Param("tableName") String tableName, @Param("columns") List<TableColumnDesc> columns);
 

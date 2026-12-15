@@ -722,9 +722,9 @@ public class OntologyBuildFromDatasourceServiceImpl implements OntologyBuildFrom
         int mappingCount = 0;
         for (var foreignKey : foreignKeys) {
             // 索引名是 {表名}_{列名}_idx 拼出来的，表名列名各自合法拼起来也可能被数据库静默截断
-            PrimaryKeyDdl.checkIdentifierLength(foreignKey.getChildTable() + "_" + foreignKey.getChildColumn() + "_idx",
-                    "关联列索引名");
-            tableMetadataMapper.createIndex(schema, foreignKey.getChildTable(), foreignKey.getChildColumn());
+            var indexName = PrimaryKeyDdl.shortenIdentifier(
+                    foreignKey.getChildTable() + "_" + foreignKey.getChildColumn() + "_idx");
+            tableMetadataMapper.createIndex(schema, foreignKey.getChildTable(), foreignKey.getChildColumn(), indexName);
             TableFieldMapping existing = tableFieldMappingMapper.selectBySourceAndTarget(
                     schema, objectApiName, foreignKey.getChildTable());
             if (existing != null) {
