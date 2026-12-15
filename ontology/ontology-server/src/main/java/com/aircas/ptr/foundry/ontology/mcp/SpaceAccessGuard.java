@@ -14,7 +14,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 
-/** MCP 与 Service 共用的空间归属校验器。 */
+/** MCP 工具入口使用的空间归属校验器。 */
 @Component
 @RequiredArgsConstructor
 public class SpaceAccessGuard {

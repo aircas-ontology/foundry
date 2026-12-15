@@ -3,6 +3,7 @@ package com.aircas.ptr.foundry.ontology.mcp;
 import com.aircas.ptr.foundry.common.base.ResultCode;
 import com.aircas.ptr.foundry.common.exception.BusinessException;
 import com.aircas.ptr.foundry.ontology.context.UserContextHolder;
+import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.aspectj.lang.ProceedingJoinPoint;
@@ -11,6 +12,7 @@ import org.aspectj.lang.annotation.Aspect;
 import org.aspectj.lang.reflect.MethodSignature;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
+import org.springframework.web.multipart.MultipartFile;
 
 import java.lang.reflect.Parameter;
 import java.util.Iterator;
@@ -47,19 +49,6 @@ public class McpToolSpaceAuthorizationAspect {
         return joinPoint.proceed();
     }
 
-    /**
-     * Service 层兜底：REST、MCP 或其他带用户上下文的入口调用核心业务 Service 时，
-     * 对显式携带的空间字段再次校验。没有用户上下文的内部任务不受影响。
-     */
-    @Around("execution(public * com.aircas.ptr.foundry.ontology.service.impl..*(..))")
-    public Object authorizeService(ProceedingJoinPoint joinPoint) throws Throwable {
-        var userContext = UserContextHolder.get();
-        if (userContext != null) {
-            authorizeArguments(joinPoint, userContext.getSpaceId());
-        }
-        return joinPoint.proceed();
-    }
-
     private void authorizeArguments(ProceedingJoinPoint joinPoint, Integer boundSpaceId) {
         // null 保留历史语义：未绑定用户可以访问全部空间。
         if (boundSpaceId == null) {
@@ -75,6 +64,10 @@ public class McpToolSpaceAuthorizationAspect {
 
     private void checkArgument(String parameterName, Object argument, Integer boundSpaceId) {
         if (argument == null) {
+            return;
+        }
+        if (argument instanceof CharSequence text
+                && inspectJsonString(parameterName, text.toString(), boundSpaceId)) {
             return;
         }
         if (isSpaceIdName(parameterName) && argument instanceof Number number) {
@@ -93,10 +86,31 @@ public class McpToolSpaceAuthorizationAspect {
             spaceAccessGuard.requireLink(text.toString());
             return;
         }
-        if (isSimpleValue(argument)) {
+        if (isSimpleValue(argument) || argument instanceof MultipartFile) {
             return;
         }
         inspectNode(objectMapper.valueToTree(argument), boundSpaceId);
+    }
+
+    private boolean inspectJsonString(String parameterName, String text, Integer boundSpaceId) {
+        String value = text.trim();
+        if (!(value.startsWith("{") || value.startsWith("["))) {
+            return false;
+        }
+        try {
+            JsonNode node = objectMapper.readTree(value);
+            inspectNode(node, boundSpaceId);
+            String semanticName = stripJsonSuffix(parameterName);
+            if (isOntologyIdentifierName(semanticName)) {
+                inspectTextValues(node, spaceAccessGuard::requireOntology);
+            } else if (isLinkIdentifierName(semanticName)) {
+                inspectTextValues(node, spaceAccessGuard::requireLink);
+            }
+            return true;
+        } catch (JsonProcessingException ignored) {
+            // 具体 MCP 工具负责报告格式错误；权限切面只检查能够解析的 JSON。
+            return false;
+        }
     }
 
     private void inspectNode(JsonNode node, Integer boundSpaceId) {
@@ -114,10 +128,10 @@ public class McpToolSpaceAuthorizationAspect {
         while (fields.hasNext()) {
             Map.Entry<String, JsonNode> field = fields.next();
             JsonNode value = field.getValue();
-            if (isSpaceIdName(field.getKey()) && value.isIntegralNumber()) {
-                spaceAccessGuard.requireSpace(value.intValue());
-            } else if (isDatasourceIdName(field.getKey()) && value.isIntegralNumber()) {
-                spaceAccessGuard.requireDatasource(value.intValue());
+            if (isSpaceIdName(field.getKey()) && isIntegerValue(value)) {
+                spaceAccessGuard.requireSpace(integerValue(value));
+            } else if (isDatasourceIdName(field.getKey()) && isIntegerValue(value)) {
+                spaceAccessGuard.requireDatasource(integerValue(value));
             } else if (isOntologyIdentifierName(field.getKey())) {
                 inspectTextValues(value, spaceAccessGuard::requireOntology);
             } else if (isLinkIdentifierName(field.getKey())) {
@@ -155,6 +169,32 @@ public class McpToolSpaceAuthorizationAspect {
 
     private String normalize(String name) {
         return name == null ? "" : name.replace("_", "").toLowerCase(Locale.ROOT);
+    }
+
+    private String stripJsonSuffix(String name) {
+        String normalized = normalize(name);
+        return normalized.endsWith("json")
+                ? normalized.substring(0, normalized.length() - "json".length())
+                : normalized;
+    }
+
+    private boolean isIntegerValue(JsonNode value) {
+        if (value.isIntegralNumber()) {
+            return value.canConvertToInt();
+        }
+        if (!value.isTextual()) {
+            return false;
+        }
+        try {
+            Integer.parseInt(value.textValue().trim());
+            return true;
+        } catch (NumberFormatException ignored) {
+            return false;
+        }
+    }
+
+    private int integerValue(JsonNode value) {
+        return value.isIntegralNumber() ? value.intValue() : Integer.parseInt(value.textValue().trim());
     }
 
     private void inspectTextValues(JsonNode value, java.util.function.Consumer<String> checker) {
