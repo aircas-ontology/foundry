@@ -722,26 +722,27 @@ public class OntologyBuildFromDatasourceServiceImpl implements OntologyBuildFrom
         int mappingCount = 0;
         for (var foreignKey : foreignKeys) {
             // 索引名是 {表名}_{列名}_idx 拼出来的，表名列名各自合法拼起来也可能被数据库静默截断
+            var childTable = entityTableName(foreignKey.getChildTable(), objectApiName);
             var indexName = PrimaryKeyDdl.shortenIdentifier(
-                    foreignKey.getChildTable() + "_" + foreignKey.getChildColumn() + "_idx");
-            tableMetadataMapper.createIndex(schema, foreignKey.getChildTable(), foreignKey.getChildColumn(), indexName);
+                    childTable + "_" + foreignKey.getChildColumn() + "_idx");
+            tableMetadataMapper.createIndex(schema, childTable, foreignKey.getChildColumn(), indexName);
             TableFieldMapping existing = tableFieldMappingMapper.selectBySourceAndTarget(
-                    schema, objectApiName, foreignKey.getChildTable());
+                    schema, objectApiName, childTable);
             if (existing != null) {
                 boolean same = foreignKey.getMasterColumn().equals(existing.getSourceColumnName())
                         && foreignKey.getChildColumn().equals(existing.getTargetColumnName());
                 PreconditionUtils.checkArgument(same,
                         String.format("数据湖里主表%s与子表%s已有列映射（%s → %s），与本次配置不同；"
-                                        + "请清理该映射或改用其他对象apiName", objectApiName, foreignKey.getChildTable(),
+                                        + "请清理该映射或改用其他对象apiName", objectApiName, childTable,
                                 existing.getSourceColumnName(), existing.getTargetColumnName()),
                         HttpStatus.BAD_REQUEST);
-                log.info("主表{}与子表{}的列映射已存在且一致，跳过插入", objectApiName, foreignKey.getChildTable());
+                log.info("主表{}与子表{}的列映射已存在且一致，跳过插入", objectApiName, childTable);
                 continue;
             }
             tableFieldMappingMapper.insertMapping(schema, TableFieldMapping.builder()
                     .sourceTableName(objectApiName)
                     .sourceColumnName(foreignKey.getMasterColumn())
-                    .targetTableName(foreignKey.getChildTable())
+                    .targetTableName(childTable)
                     .targetColumnName(foreignKey.getChildColumn())
                     .build());
             mappingCount++;
@@ -770,7 +771,7 @@ public class OntologyBuildFromDatasourceServiceImpl implements OntologyBuildFrom
     }
 
     private String entityTableName(String storageGroup, String objectApiName) {
-        return MAIN_STORAGE_GROUP.equals(storageGroup) ? objectApiName : storageGroup;
+        return PrimaryKeyDdl.entityTableName(objectApiName, storageGroup);
     }
 
     private Set<String> selectedColumns(OntologyBuildFromDatasourceParam.SelectedTable table) {

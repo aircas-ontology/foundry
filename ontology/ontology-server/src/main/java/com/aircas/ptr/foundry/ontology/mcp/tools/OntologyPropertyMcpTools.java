@@ -428,7 +428,7 @@ public class OntologyPropertyMcpTools implements McpTools {
     @Tool(description = """
             查询对象的属性存储分组列表（对应 REST 端点 GET /property/storage_group）。
             当需要知道对象下属性分布在哪些存储分组（对应实体表）时使用，例如新增属性时选择 storageGroup。
-            返回去重后的存储分组名称字符串列表；对象没有属性时返回空列表。
+            返回去重后的逻辑存储分组名称字符串列表（不是数据湖物理表名）；对象没有属性时返回空列表。
             """)
     public List<String> getStorageGroup(
             @ToolParam(description = "对象唯一标识（ontologyUniqueIdentifier）") String ontologyUniqueIdentifier) {

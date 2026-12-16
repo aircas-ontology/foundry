@@ -200,7 +200,7 @@
         <tr><td><code>propertyType</code></td><td>属性类型，取值：<code>Bool</code> / <code>Int</code> / <code>Long</code> / <code>Float</code> / <code>Double</code> / <code>Decimal</code> / <code>String</code> / <code>Date</code> / <code>Timestamp</code> / <code>Array</code> / <code>Map</code> / <code>Vector</code> / <code>Geohash</code> / <code>Geoshape</code> / <code>TimeSeries</code> / <code>Attachment</code> / <code>MediaReference</code> / <code>Cipher</code> / <code>Ontology</code></td></tr>
         <tr><td><code>isPrimaryKey</code></td><td>是否主键属性（实例的唯一标识字段）</td></tr>
         <tr><td><code>isTitleKey</code></td><td>是否名称键属性（实例展示名所用字段）</td></tr>
-        <tr><td><code>storageGroup</code></td><td>属性存储分组，主属性组固定为 <code>main</code></td></tr>
+        <tr><td><code>storageGroup</code></td><td>逻辑属性存储分组名，主属性组固定为 <code>main</code>；不是数据湖物理表名，实际物理表名以属性绑定的 <code>datasourceId</code> 为准</td></tr>
       </table>
       <div class="blk-title">调用示例（curl）</div>
       <pre>curl -X GET "{{baseUrl}}/property/info?ontologyUniqueIdentifier={对象唯一标识}" \

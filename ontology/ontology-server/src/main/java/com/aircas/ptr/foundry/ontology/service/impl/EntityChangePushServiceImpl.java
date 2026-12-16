@@ -89,29 +89,28 @@ public class EntityChangePushServiceImpl implements EntityChangePushService {
                 log.warn("属性变更无法定位实体主键，跳过推送: table={}.{}, ontology={}", schema, table, entry.getKey());
                 continue;
             }
-            for (OntologyProperty property : entry.getValue()) {
-                String column = property.getDatasourceColumnName();
-                if (StringUtils.isBlank(column) || !isChanged(before, after, column, op)) {
-                    continue;
-                }
-                Map<String, Object> body = new LinkedHashMap<>();
+            List<Map<String, Object>> beforeProperties = propertyValues(entry.getValue(), before, op);
+            List<Map<String, Object>> afterProperties = propertyValues(entry.getValue(), after, op);
+            if (beforeProperties.isEmpty() && afterProperties.isEmpty()) {
+                continue;
+            }
+            Map<String, Object> body = new LinkedHashMap<>();
                 body.put("spaceId", space.getId());
                 body.put("spaceApi", space.getApiName());
+                body.put("spaceDisplayName", space.getDisplayName());
                 body.put("ontologyUniqueIdentifier", meta.getUniqueIdentifier());
                 body.put("objectApi", meta.getApiName());
+                body.put("objectDisplayName", meta.getDisplayName());
                 body.put("changeType", "PROPERTY");
-                body.put("propertyApiName", property.getApiName());
                 body.put("entityPrimaryKey", entityPrimaryKey);
-                body.put("op", op);
-                body.put("before", valueMap(property.getApiName(), before, column));
-                body.put("after", valueMap(property.getApiName(), after, column));
-                body.put("changedFields", List.of(property.getApiName()));
+                body.put("dataPrimaryKey", entityPrimaryKey);
+                body.put("op", externalOp(op));
+                body.put("before", beforeProperties.isEmpty() ? null : beforeProperties);
+                body.put("after", afterProperties.isEmpty() ? null : afterProperties);
                 body.put("ts", timestamp == null ? System.currentTimeMillis() : timestamp);
 
-                Map<String, String> headers = commonHeaders(space, meta, "PROPERTY", op);
-                headers.put("propertyApiName", property.getApiName());
-                send(space.getApiName(), meta.getApiName() + "|" + entityPrimaryKey, headers, body);
-            }
+            Map<String, String> headers = commonHeaders(space, meta, "PROPERTY", externalOp(op));
+            send(space.getApiName(), meta.getApiName() + "|" + entityPrimaryKey, headers, body);
         }
     }
 
@@ -130,21 +129,59 @@ public class EntityChangePushServiceImpl implements EntityChangePushService {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("spaceId", space.getId());
         body.put("spaceApi", space.getApiName());
+        body.put("spaceDisplayName", space.getDisplayName());
         body.put("changeType", "RELATION");
         body.put("linkUniqueIdentifier", link.getUniqueIdentifier());
         body.put("linkName", link.getName());
-        body.put("op", op);
+        body.put("op", externalOp(op));
         body.put("ontologyFrom", link.getOntologyUniqueIdentifierFrom());
+        body.put("ontologyFromDisplayName", fromMeta.getDisplayName());
         body.put("entityPrimaryKeyFrom", fromPk);
+        body.put("entityPrimaryKeyFromDisplayName", relation.getFrom().getDisplayName());
         body.put("ontologyTo", link.getOntologyUniqueIdentifierTo());
+        OntologyMeta toMeta = metaMapper.selectOne(new LambdaQueryWrapper<OntologyMeta>()
+                .eq(OntologyMeta::getUniqueIdentifier, link.getOntologyUniqueIdentifierTo()));
+        body.put("ontologyToDisplayName", toMeta == null ? null : toMeta.getDisplayName());
         body.put("entityPrimaryKeyTo", relation.getTo().getPrimaryKey());
-        body.put("status", relation.getStatus());
-        body.put("visibilityWindows", relation.getTimeWindows());
+        body.put("entityPrimaryKeyToDisplayName", relation.getTo().getDisplayName());
+        if (!"delete".equals(externalOp(op))) {
+            body.put("status", relation.getStatus());
+            body.put("visibilityWindows", relation.getTimeWindows());
+        }
         body.put("ts", System.currentTimeMillis());
 
-        Map<String, String> headers = commonHeaders(space, fromMeta, "RELATION", op);
+        Map<String, String> headers = commonHeaders(space, fromMeta, "RELATION", externalOp(op));
         headers.put("linkUniqueIdentifier", link.getUniqueIdentifier());
         send(space.getApiName(), fromMeta.getApiName() + "|" + fromPk, headers, body);
+    }
+
+    private List<Map<String, Object>> propertyValues(List<OntologyProperty> properties,
+                                                      Map<String, Object> row, String op) {
+        if (row == null) {
+            return List.of();
+        }
+        List<Map<String, Object>> values = new ArrayList<>();
+        for (OntologyProperty property : properties) {
+            String column = property.getDatasourceColumnName();
+            if (StringUtils.isBlank(column) || !row.containsKey(column)) {
+                continue;
+            }
+            Map<String, Object> value = new LinkedHashMap<>();
+            value.put("propertyApiName", property.getApiName());
+            value.put("propertyDisplayName", property.getDisplayName());
+            value.put("propertyValue", row.get(column));
+            values.add(value);
+        }
+        return values;
+    }
+
+    private String externalOp(String op) {
+        return switch (op) {
+            case "c" -> "create";
+            case "u" -> "update";
+            case "d" -> "delete";
+            default -> op;
+        };
     }
 
     private Object resolveEntityPrimaryKey(String schema, String table, Map<String, Object> row, String ontologyUid) {

@@ -1694,8 +1694,7 @@ public class OntologyPropertyServiceImpl extends ServiceImpl<OntologyPropertyMap
 
     /** 存储分组对应的实体表名：主分组即主表，其余分组以主表名为前缀，避免不同对象的同名分组建到同一张表上。 */
     private String groupTableName(String mainTableName, String storageGroup) {
-        return MAIN_STORAGE_GROUP.equals(storageGroup) ? mainTableName
-                : PrimaryKeyDdl.shortenIdentifier(mainTableName + "_" + storageGroup);
+        return PrimaryKeyDdl.entityTableName(mainTableName, storageGroup);
     }
 
     private AutoBindDatasourceResultVO.BlockedItem autoBindBlockedItem(OntologyProperty prop, String storageGroup, String tableName,

@@ -373,8 +373,10 @@ public class DatasourceMcpTools implements McpTools {
     @Tool(description = """
             用外部数据源勾选的表与列一次性创建一个对象（写操作：建对象元数据 + 属性 + 数据湖实体表 + 主子表列映射）。
             「数据源构建对象」向导第④步（落库）；前三步用 listSchemasBySpace / listTablesBySpace / listTablesColumnsBySpace。
-            一次调用只建一个对象；多张表即「一主多子」：主表属性 storageGroup=main、实体表名取对象 apiName，
-            子表属性用子表名作存储分组与实体表名。只建结构不搬数据：实体表建出来是空的，外部库实例数据不会自动灌入；
+            一次调用只建一个对象；多张表即「一主多子」：主表属性 storageGroup=main，数据湖物理表名取对象 apiName；
+            子表属性以外部子表名作为逻辑 storageGroup，数据湖物理表名按 objectApi + "_" + storageGroup 规则生成，
+            超长时按 PostgreSQL 标识符规则截断并加哈希；属性 datasourceId 保存实际物理表名。只建结构不搬数据：
+            实体表建出来是空的，外部库实例数据不会自动灌入；
             数据管道事件也不在这里发（REST 侧由前端另调 POST /property/notify_build_pipeline）。
             paramJson 为 JSON 对象字符串，字段：
             - spaceId：对象空间 id，必填；

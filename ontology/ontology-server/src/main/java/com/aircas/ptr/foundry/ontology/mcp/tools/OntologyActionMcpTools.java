@@ -127,7 +127,8 @@ public class OntologyActionMcpTools implements McpTools {
             - ontologySpaceId：所属空间 id；行为树没有对象 id 反查空间，必须传。
             - subjectType：actionKind=BASE 时必填，可选 PROPERTY_VALUE 属性值 / LINK 实例关系 / BASIC_FUNCTION 基础函数（BASIC_OPERATOR 已停止新建）。
             - operation：属性值/实例关系行为必填（只建空壳草稿可不传），可选 CREATE 新增 / UPDATE 修改 / DELETE 删除；基础函数不可传。
-            - storageGroup：目标存储分组（物理表名，main 主表不允许），仅属性值行为必填（只建空壳草稿可不传）。
+            - storageGroup：目标逻辑存储分组名（不是物理表名，main 主表不允许），仅属性值行为必填（只建空壳草稿可不传）。
+              系统根据该分组属性绑定的 datasourceId 找到实际数据湖物理表。
             - functionApi：绑定的函数 api，应用行为使用（发布前函数须已发布）；可不传，不绑算子只能保存为草稿且不能发布；属性值/实例关系/基础函数行为不可传。
             - mappingIns：入参映射数组（应用行为用，每行含 outputMode 等）；linkMapping：出参写属性/绑关系的映射，实例关系行为必填。
             - basicFunction：subjectType=BASIC_FUNCTION 时必填的基础函数配置（查询对象、聚合/查询、字段与条件；可选 writeBack 结果回写，

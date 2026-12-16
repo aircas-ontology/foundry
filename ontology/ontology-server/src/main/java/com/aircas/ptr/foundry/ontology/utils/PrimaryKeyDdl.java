@@ -142,6 +142,16 @@ public final class PrimaryKeyDdl {
         return prefix + suffix;
     }
 
+    /**
+     * 根据对象 API 和逻辑存储分组生成数据湖实体表名。
+     * main 分组使用对象 API，其余分组使用「对象 API_存储分组」并统一执行标识符缩短。
+     */
+    public static String entityTableName(String objectApiName, String storageGroup) {
+        return "main".equals(storageGroup)
+                ? objectApiName
+                : shortenIdentifier(objectApiName + "_" + storageGroup);
+    }
+
     private static String sha256Hex(String value) {
         try {
             return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")

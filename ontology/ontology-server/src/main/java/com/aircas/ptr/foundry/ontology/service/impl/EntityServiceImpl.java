@@ -1335,6 +1335,7 @@ public class EntityServiceImpl implements EntityService {
                             tableFieldMapping.getTargetColumnName(),
                             dataPrimaryKeyValue)
             );
+             deleteEntityNodeAndRelations(ontologyIdentifier, param.getEntityPrimaryKey());
             //todo 删除实体节点和关系
 
         } else {

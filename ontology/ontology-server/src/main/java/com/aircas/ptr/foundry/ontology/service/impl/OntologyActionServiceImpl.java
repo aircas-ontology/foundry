@@ -6152,7 +6152,9 @@ public class OntologyActionServiceImpl extends ServiceImpl<OntologyActionMapper,
         List<EntityCreateParam.PropertyInfo> props = values.entrySet().stream()
                 .map(entry -> EntityCreateParam.PropertyInfo.builder()
                         .propertyApiName(propMap.get(entry.getKey()).getApiName())
-                        .propertyValue(entry.getValue())
+                        // 基础属性行为的外部输入来自 JSON，时间、数值和布尔值常以 String/Number 形态到达。
+                        // 与应用行为出参写回保持同一转换口径，避免 varchar 直接写入 timestamp 等类型列。
+                        .propertyValue(entityService.convertWriteValue(entry.getValue(), propMap.get(entry.getKey())))
                         .build())
                 .collect(Collectors.toList());
         PreconditionUtils.checkArgument(!props.isEmpty(), "该行为没有绑定任何属性，无法执行", HttpStatus.BAD_REQUEST);
