@@ -1,33 +1,47 @@
 # ============================================================
-# topic-service
-# 参照 ontology/ontology-server/docker-compose.yml
-# 应用端口：37004，context-path：/topic
-# 启动前把打包产物和配置放到本文件同级：
-#   topic.jar
-#   application.yml
-#   application-local.yml
+# topic-service 部署配置（现场版，端口写死）
+# 格式参照 ontology-server 现场版 docker-compose.yml（2026-12-07 对齐）：
+# 镜像 eclipse-temurin:21-jdk；JAVA_OPTS 由 environment 折叠标量传入，command 用 sh -c 展开。
+# 端口：应用 37004，context-path /topic。
+# topic-service 未引入 xxl-job 依赖，没有执行器端口，因此只有一个 37004（比 ontology-server 少 39002）。
+#
+# 部署前把打包产物和配置放到本文件同级：
+#   topic.jar        —— topic-service 打包产物（pom finalName=topic）
+#   application.yml  —— 本目录那份，现场写死值
+#   logs/            —— 日志目录（logback 写 ./logs/topic，容器工作目录为 /）
+#   upload/          —— 上传的原始文件（jar 同级 upload 目录，需持久化，否则容器重建即丢失）
+#
+# 注意 JAVA_OPTS 里的 -Dserver.port、ports 映射、application.yml 的 server.port 三处共用 37004，
+#       换机改端口时三者必须同步。
+# 注意 command 里的双美元符是 docker compose 转义，运行时展开为单美元符交给 sh，不可改成占位符。
+# 本现场版不走 install.sh 占位符替换；如需模板化（大写键名占位符 + install.sh + .env），
+#       参照 install/ontology-server-2.0/ 的做法另建模板。
 # ============================================================
-
 services:
   topic-service:
     image: eclipse-temurin:21-jdk
     container_name: topic-service
-    restart: unless-stopped
-
+    restart: always
     ports:
       - "37004:37004"
-
-    volumes:
-      - ./topic.jar:/app/app.jar:ro
-      - ./application.yml:/config/application.yml:ro
-      - ./application-local.yml:/config/application-local.yml:ro
-      - ./logs:/logs
-
+    pids_limit: -1
     environment:
       TZ: Asia/Shanghai
-
+      JAVA_OPTS: >-
+        -Xms2g
+        -Xmx4g
+        -XX:+UseG1GC
+        -Dspring.config.location=file:/app/application.yml
+        -Dserver.port=37004
+    volumes:
+      - ./topic.jar:/app/topic.jar
+      - ./application.yml:/app/application.yml
+      - ./logs:/logs
+      - ./upload:/app/upload
     command:
-      - "java"
-      - "-jar"
-      - "/app/app.jar"
-      - "--spring.config.location=optional:file:/config/application.yml"
+      sh -c "java $${JAVA_OPTS} -jar /app/topic.jar"
+    logging:
+      driver: json-file
+      options:
+        max-size: "50m"
+        max-file: "3"

@@ -1,0 +1,74 @@
+# ============================================================
+# topic-service 现场部署配置（写死值版，单文件）
+# 由源码 topic-service/src/main/resources/application.yml + application-local.yml 合并而来，
+# 值来源：172.16.18.181 现场环境（与 site-config/ontology-server/application.yml 同一台机器）。
+#
+# 配套 docker-compose.yml 通过 -Dspring.config.location=file:/app/application.yml 指定本文件；
+# JVM 的 -Dserver.port 与本文件 server.port、compose 的 ports 映射均为 37004，改端口要三处同步。
+#
+# 说明：
+# 1. 已去掉源码里的 spring.profiles.active=local：部署包只有本文件，无 application-local.yml 可加载。
+# 2. ontology.host 指向本体服务；本服务只调用本体 4 个只读接口，不依赖其数据源。
+# 3. 上传的原始文件落在 jar 同级的 upload 目录（容器内 /app/upload），已由 compose 挂载 ./upload 持久化。
+# 4. 父 POM 把 elasticsearch starter 传给了所有模块，本服务不用 ES，已在启动类排除自动配置，
+#    并关闭 ES 健康检查，避免启动时探测失败。
+# ============================================================
+server:
+  port: 37004
+  servlet:
+    context-path: /topic
+
+spring:
+  application:
+    name: topic
+  jackson:
+    default-property-inclusion: non_null
+  servlet:
+    multipart:
+      max-file-size: 50MB
+      max-request-size: 50MB
+  datasource:
+    main:
+      driver-class-name: org.postgresql.Driver
+      url: jdbc:postgresql://172.16.18.181:35432/postgres?currentSchema=topic&rewriteBatchedStatements=true&TimeZone=UTC
+      username: iecas
+      password: iecas123
+      validation-query: SELECT 1
+      test-on-borrow: true
+
+# 父 POM 把 elasticsearch starter 传给了所有模块。本服务不用 ES，健康检查关闭，
+# 客户端自动配置在启动类里排除。
+management:
+  health:
+    elasticsearch:
+      enabled: false
+
+ontology:
+  # 本体服务地址（协议 + IP + 端口），各接口地址共用该前缀
+  host: http://172.16.18.181:37002
+  entity-link-url: ${ontology.host}/ontology/entity/link
+  entity-link-between-url: ${ontology.host}/ontology/entity/link_between
+  link-by-ontology-url: ${ontology.host}/ontology/link/by_ontology
+  entity-update-relation-url: ${ontology.host}/ontology/entity/update_relation
+  entity-update-property-url: ${ontology.host}/ontology/entity/update_property
+  category-tree-url: ${ontology.host}/ontology/category/tree
+  meta-statistic-url: ${ontology.host}/ontology/meta/statistic
+  login-url: ${ontology.host}/ontology/user/login
+  username: admin
+  password: a123456
+
+event-aggregate:
+  analyze-url: http://172.16.18.181:9100/v1/event-aggregate/analyze
+
+text-extract:
+  extract-url: http://172.16.18.181:9100/v1/text-extract/extract
+
+knife4j:
+  enable: true
+  setting:
+    language: zh_cn
+springdoc:
+  api-docs:
+    enabled: true
+  swagger-ui:
+    path: /swagger-ui.html
