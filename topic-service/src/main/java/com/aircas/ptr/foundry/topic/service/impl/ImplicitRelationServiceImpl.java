@@ -1,6 +1,7 @@
 package com.aircas.ptr.foundry.topic.service.impl;
 
 import com.aircas.ptr.foundry.common.util.PreconditionUtils;
+import com.aircas.ptr.foundry.topic.model.enums.DeletedFlagEnum;
 import com.aircas.ptr.foundry.topic.model.enums.ImplicitRelationCheckStatusEnum;
 import com.aircas.ptr.foundry.topic.model.enums.ImplicitRelationStatusEnum;
 import com.aircas.ptr.foundry.topic.model.param.ImplicitRelationCreateParam;
@@ -18,7 +19,10 @@ import com.aircas.ptr.foundry.topic.service.ImplicitRelationService;
 import com.aircas.ptr.foundry.topic.service.support.ImplicitRelationPathCollector;
 import com.aircas.ptr.foundry.topic.service.support.ImplicitRelationPathCollector.RelationHop;
 import com.aircas.ptr.foundry.topic.service.support.ImplicitRelationPathCollector.RelationPath;
+import com.aircas.ptr.foundry.topic.service.support.OntologyEntityLinkClient;
+import com.aircas.ptr.foundry.topic.service.support.OntologyEntityLinkClient.OntologyLink;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import lombok.extern.slf4j.Slf4j;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
@@ -36,12 +40,16 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
+@Slf4j
 @Service
 public class ImplicitRelationServiceImpl extends ServiceImpl<ImplicitRelationMapper, ImplicitRelation>
         implements ImplicitRelationService {
 
     @Resource
     private ImplicitRelationPathCollector implicitRelationPathCollector;
+
+    @Resource
+    private OntologyEntityLinkClient ontologyEntityLinkClient;
 
     @Resource
     private ImplicitRelationCheckService implicitRelationCheckService;
@@ -62,6 +70,9 @@ public class ImplicitRelationServiceImpl extends ServiceImpl<ImplicitRelationMap
         String displayNameFrom = param.getDisplayNameFrom().trim();
         List<RelationPath> paths = implicitRelationPathCollector.collect(
                 linkEntityKey(entityPrimaryKeyFrom), ontologyFrom, displayNameFrom, param.getHopCount());
+        List<OntologyLink> ontologyLinks = paths.isEmpty()
+                ? List.of() : ontologyEntityLinkClient.linksByOntology(ontologyFrom);
+        List<KeptPath> keptPaths = keepMatchedPaths(paths, ontologyFrom, param.getRelationType().trim(), ontologyLinks);
         Long id = new TransactionTemplate(transactionManager).execute(status -> {
             ImplicitRelation relation = ImplicitRelation.builder()
                     .ontologyFrom(ontologyFrom)
@@ -76,7 +87,7 @@ public class ImplicitRelationServiceImpl extends ServiceImpl<ImplicitRelationMap
                     .updater("admin")
                     .build();
             save(relation);
-            saveChecks(relation.getId(), relation.getCreator(), ontologyFrom, entityPrimaryKeyFrom, displayNameFrom, paths);
+            saveChecks(relation.getId(), relation.getCreator(), ontologyFrom, entityPrimaryKeyFrom, displayNameFrom, keptPaths);
             return relation.getId();
         });
         return id;
@@ -93,12 +104,56 @@ public class ImplicitRelationServiceImpl extends ServiceImpl<ImplicitRelationMap
         return entityPrimaryKey;
     }
 
+    /**
+     * 实体路径的开始、结束对象编号必须与对象关系的开始、结束对象编号一致，才写入校验表。
+     */
+    private List<KeptPath> keepMatchedPaths(List<RelationPath> paths, String ontologyFrom, String relationType,
+                                            List<OntologyLink> ontologyLinks) {
+        List<KeptPath> kept = new ArrayList<>();
+        for (RelationPath path : paths) {
+            RelationHop first = path.hops().get(0);
+            RelationHop last = path.hops().get(path.hops().size() - 1);
+            String pathOntologyFrom = StringUtils.defaultIfBlank(first.ontologyFrom(), ontologyFrom);
+            String pathOntologyTo = StringUtils.trimToEmpty(last.ontologyTo());
+            if (StringUtils.isAnyBlank(pathOntologyFrom, pathOntologyTo, last.entityPrimaryKeyTo())) {
+                log.info("路径端点不完整，丢弃，ontologyFrom={}，ontologyTo={}", pathOntologyFrom, pathOntologyTo);
+                continue;
+            }
+            OntologyLink link = matchOntologyLink(ontologyLinks, pathOntologyFrom, pathOntologyTo, relationType);
+            if (link == null) {
+                log.info("对象关系未一一对应，丢弃，ontologyFrom={}，ontologyTo={}", pathOntologyFrom, pathOntologyTo);
+                continue;
+            }
+            log.info("隐含关系保留，ontologyFrom={}，ontologyTo={}，linkUniqIdentifier={}",
+                    pathOntologyFrom, pathOntologyTo, link.getUniqueIdentifier());
+            kept.add(new KeptPath(path, link));
+        }
+        log.info("隐含关系过滤完成，原路径{}，保留{}", paths.size(), kept.size());
+        return kept;
+    }
+
+    private OntologyLink matchOntologyLink(List<OntologyLink> links, String ontologyFrom, String ontologyTo, String relationType) {
+        List<OntologyLink> matched = links.stream()
+                .filter(link -> StringUtils.isNotBlank(link.getUniqueIdentifier())
+                        && ontologyFrom.equals(StringUtils.trimToEmpty(link.getOntologyUniqueIdentifierFrom()))
+                        && ontologyTo.equals(StringUtils.trimToEmpty(link.getOntologyUniqueIdentifierTo())))
+                .toList();
+        if (matched.isEmpty()) {
+            return null;
+        }
+        return matched.stream()
+                .filter(link -> relationType.equals(link.getName()) || relationType.equals(link.getApiName()))
+                .findFirst()
+                .orElse(matched.get(0));
+    }
+
     private void saveChecks(Long implicitRelationId, String creator, String ontologyFrom,
-                            String entityPrimaryKeyFrom, String displayNameFrom, List<RelationPath> paths) {
+                            String entityPrimaryKeyFrom, String displayNameFrom, List<KeptPath> paths) {
         if (paths.isEmpty()) {
             return;
         }
-        List<ImplicitRelationCheck> checks = paths.stream().map(path -> {
+        List<ImplicitRelationCheck> checks = paths.stream().map(kept -> {
+            RelationPath path = kept.path();
             RelationHop last = path.hops().get(path.hops().size() - 1);
             String relationChain = ImplicitRelationPathCollector.relationChain(displayNameFrom, path.hops());
             return ImplicitRelationCheck.builder()
@@ -111,11 +166,16 @@ public class ImplicitRelationServiceImpl extends ServiceImpl<ImplicitRelationMap
                     .displayNameTo(last.displayNameTo())
                     .relationChain(relationChain)
                     .instanceList(instanceList(path.hops()))
+                    .linkUniqIdentifier(StringUtils.trimToNull(kept.link().getUniqueIdentifier()))
+                    .linkOntologyFrom(StringUtils.trimToNull(kept.link().getOntologyUniqueIdentifierFrom()))
                     .status(ImplicitRelationCheckStatusEnum.PENDING.getCode())
                     .creator(creator)
                     .build();
         }).toList();
         implicitRelationCheckService.saveBatch(checks);
+    }
+
+    private record KeptPath(RelationPath path, OntologyLink link) {
     }
 
     private String instanceList(List<RelationHop> hops) {
@@ -180,8 +240,25 @@ public class ImplicitRelationServiceImpl extends ServiceImpl<ImplicitRelationMap
                 .orderByAsc(ImplicitRelation::getId);
         Page<ImplicitRelation> page = page(new Page<>(pageNum, pageSize), wrapper);
         Page<ImplicitRelationVO> result = new Page<>(page.getCurrent(), page.getSize(), page.getTotal());
-        result.setRecords(page.getRecords().stream().map(this::toVO).toList());
+        result.setRecords(toRelationVOs(page.getRecords()));
         return result;
+    }
+
+    private List<ImplicitRelationVO> toRelationVOs(List<ImplicitRelation> relations) {
+        if (relations.isEmpty()) {
+            return List.of();
+        }
+        List<Long> ids = relations.stream().map(ImplicitRelation::getId).toList();
+        Map<Long, List<Integer>> statuses = new LinkedHashMap<>();
+        implicitRelationCheckService.list(new LambdaQueryWrapper<ImplicitRelationCheck>()
+                        .select(ImplicitRelationCheck::getImplicitRelationId, ImplicitRelationCheck::getStatus)
+                        .in(ImplicitRelationCheck::getImplicitRelationId, ids)
+                        .eq(ImplicitRelationCheck::getDeleted, DeletedFlagEnum.NOT_DELETED.getCode()))
+                .forEach(check -> statuses.computeIfAbsent(check.getImplicitRelationId(), key -> new ArrayList<>())
+                        .add(check.getStatus()));
+        return relations.stream()
+                .map(relation -> toVO(relation, statuses.getOrDefault(relation.getId(), List.of())))
+                .toList();
     }
 
     @Transactional
@@ -209,7 +286,20 @@ public class ImplicitRelationServiceImpl extends ServiceImpl<ImplicitRelationMap
         return StringUtils.isBlank(value) ? "admin" : value.trim();
     }
 
-    private ImplicitRelationVO toVO(ImplicitRelation relation) {
+    private ImplicitRelationVO toVO(ImplicitRelation relation, List<Integer> checkStatuses) {
+        int implicitCount = (int) checkStatuses.stream()
+                .filter(status -> Integer.valueOf(ImplicitRelationCheckStatusEnum.PENDING.getCode()).equals(status)
+                        || Integer.valueOf(ImplicitRelationCheckStatusEnum.SAVED.getCode()).equals(status))
+                .count();
+        int progressStatus;
+        if (checkStatuses.isEmpty()) {
+            progressStatus = ImplicitRelationStatusEnum.NOT_FOUND.getCode();
+        } else if (checkStatuses.stream().noneMatch(status ->
+                Integer.valueOf(ImplicitRelationCheckStatusEnum.PENDING.getCode()).equals(status))) {
+            progressStatus = ImplicitRelationStatusEnum.FINISHED.getCode();
+        } else {
+            progressStatus = ImplicitRelationStatusEnum.PENDING.getCode();
+        }
         return ImplicitRelationVO.builder()
                 .id(relation.getId())
                 .ontologyFrom(relation.getOntologyFrom())
@@ -218,8 +308,8 @@ public class ImplicitRelationServiceImpl extends ServiceImpl<ImplicitRelationMap
                 .belongSpace(relation.getBelongSpace())
                 .relationType(relation.getRelationType())
                 .hopCount(relation.getHopCount())
-                .implicitCount(relation.getImplicitCount())
-                .progressStatus(relation.getProgressStatus())
+                .implicitCount(implicitCount)
+                .progressStatus(progressStatus)
                 .updateTime(relation.getUpdateTime())
                 .build();
     }

@@ -5,12 +5,14 @@ import com.aircas.ptr.foundry.topic.model.enums.DeletedFlagEnum;
 import com.aircas.ptr.foundry.topic.model.enums.ExtractProgressEnum;
 import com.aircas.ptr.foundry.topic.model.param.*;
 import com.aircas.ptr.foundry.topic.model.po.EntityPropertyRecord;
+import com.aircas.ptr.foundry.topic.model.po.EntityUpdateProperty;
 import com.aircas.ptr.foundry.topic.model.po.UploadFile;
 import com.aircas.ptr.foundry.topic.model.vo.EntityPropertyRecordVO;
 import com.aircas.ptr.foundry.topic.model.vo.UploadFileDetailVO;
 import com.aircas.ptr.foundry.topic.model.vo.UploadFilePageVO;
 import com.aircas.ptr.foundry.topic.model.vo.UploadFileVO;
 import com.aircas.ptr.foundry.topic.repository.EntityPropertyRecordMapper;
+import com.aircas.ptr.foundry.topic.repository.EntityUpdatePropertyMapper;
 import com.aircas.ptr.foundry.topic.repository.UploadFileMapper;
 import com.aircas.ptr.foundry.topic.service.UploadFileService;
 import com.aircas.ptr.foundry.topic.service.support.TextExtractService;
@@ -49,6 +51,9 @@ public class UploadFileServiceImpl extends ServiceImpl<UploadFileMapper, UploadF
 
     @Resource
     private EntityPropertyRecordMapper entityPropertyRecordMapper;
+
+    @Resource
+    private EntityUpdatePropertyMapper entityUpdatePropertyMapper;
 
     @Transactional
     @Override
@@ -145,12 +150,8 @@ public class UploadFileServiceImpl extends ServiceImpl<UploadFileMapper, UploadF
         int pageNum = query.getPageNum() == null ? 1 : query.getPageNum();
         int pageSize = query.getPageSize() == null ? 10 : query.getPageSize();
         String keyword = StringUtils.trimToEmpty(query.getKeyword());
-        String ontologyUniqueIdentifier = StringUtils.trimToNull(query.getOntologyUniqueIdentifier());
-        String entityPrimaryKey = StringUtils.trimToNull(query.getEntityPrimaryKey());
         Page<UploadFile> page = page(new Page<>(pageNum, pageSize), new LambdaQueryWrapper<UploadFile>()
                 .eq(UploadFile::getDeleted, DeletedFlagEnum.NOT_DELETED.getCode())
-                .eq(ontologyUniqueIdentifier != null, UploadFile::getOntologyUniqueIdentifier, ontologyUniqueIdentifier)
-                .eq(entityPrimaryKey != null, UploadFile::getEntityPrimaryKey, entityPrimaryKey)
                 .and(StringUtils.isNotBlank(keyword), w -> w
                         .like(UploadFile::getFileName, keyword)
                         .or().like(UploadFile::getOntologySpaceName, keyword)
@@ -219,6 +220,7 @@ public class UploadFileServiceImpl extends ServiceImpl<UploadFileMapper, UploadF
     }
 
     private UploadFileDetailVO toDetailVO(UploadFile file) {
+        List<EntityPropertyRecordVO> properties = listInstanceProperties(file.getId());
         return UploadFileDetailVO.builder()
                 .id(file.getId())
                 .fileName(file.getFileName())
@@ -226,17 +228,32 @@ public class UploadFileServiceImpl extends ServiceImpl<UploadFileMapper, UploadF
                 .entityPrimaryKey(file.getEntityPrimaryKey())
                 .ontologyUniqueIdentifier(file.getOntologyUniqueIdentifier())
                 .deleted(file.getDeleted())
-                .instancePropertyList(listInstanceProperties(file.getId()))
+                .modified(fileModified(properties))
+                .instancePropertyList(properties)
                 .build();
     }
 
+    private Integer fileModified(List<EntityPropertyRecordVO> properties) {
+        for (EntityPropertyRecordVO property : properties) {
+            if (Integer.valueOf(1).equals(property.getModified())) {
+                return 1;
+            }
+        }
+        return 0;
+    }
+
     private List<EntityPropertyRecordVO> listInstanceProperties(Long fileId) {
+        List<EntityPropertyRecordVO> history = listHistory(fileId);
+        if (!history.isEmpty()) {
+            return history;
+        }
         return entityPropertyRecordMapper.selectList(new LambdaQueryWrapper<EntityPropertyRecord>()
                         .eq(EntityPropertyRecord::getFileId, fileId)
                         .orderByAsc(EntityPropertyRecord::getId))
                 .stream()
                 .map(record -> EntityPropertyRecordVO.builder()
                         .id(record.getId())
+                        .recordId(record.getId())
                         .fileId(record.getFileId())
                         .entityPrimaryKey(record.getEntityPrimaryKey())
                         .ontologyUniqueIdentifier(record.getOntologyUniqueIdentifier())
@@ -248,8 +265,54 @@ public class UploadFileServiceImpl extends ServiceImpl<UploadFileMapper, UploadF
                         .propertyValue(record.getPropertyValue())
                         .categoryId(record.getCategoryId())
                         .metadata(record.getMetadata())
-                        .modified(record.getModified())
+                        .modified(modifiedFlag(record.getModified()))
+                        .start(record.getStart())
+                        .end(record.getEnd())
                         .build())
                 .toList();
+    }
+
+    private List<EntityPropertyRecordVO> listHistory(Long fileId) {
+        EntityUpdateProperty latest = entityUpdatePropertyMapper.selectOne(new LambdaQueryWrapper<EntityUpdateProperty>()
+                .eq(EntityUpdateProperty::getFileId, fileId)
+                .eq(EntityUpdateProperty::getSuccess, 1)
+                .isNotNull(EntityUpdateProperty::getBatchId)
+                .orderByDesc(EntityUpdateProperty::getId)
+                .last("LIMIT 1"));
+        if (latest == null) {
+            return List.of();
+        }
+        return entityUpdatePropertyMapper.selectList(new LambdaQueryWrapper<EntityUpdateProperty>()
+                        .eq(EntityUpdateProperty::getFileId, fileId)
+                        .eq(EntityUpdateProperty::getBatchId, latest.getBatchId())
+                        .orderByAsc(EntityUpdateProperty::getId))
+                .stream()
+                .map(this::historyToVO)
+                .toList();
+    }
+
+    private Integer modifiedFlag(Integer modified) {
+        return Integer.valueOf(1).equals(modified) ? 1 : 0;
+    }
+
+    private EntityPropertyRecordVO historyToVO(EntityUpdateProperty history) {
+        return EntityPropertyRecordVO.builder()
+                .id(history.getId())
+                .recordId(history.getRecordId())
+                .fileId(history.getFileId())
+                .entityPrimaryKey(history.getEntityPrimaryKey())
+                .ontologyUniqueIdentifier(history.getOntologyIdentifier())
+                .dataPrimaryKey(history.getDataPrimaryKey())
+                .storageGroup(history.getStorageGroup())
+                .propertyApiName(history.getPropertyApiName())
+                .propertyDisplayName(history.getPropertyDisplayName())
+                .propertyUniqIdentifier(history.getPropertyUniqIdentifier())
+                .propertyValue(history.getPropertyValue())
+                .categoryId(history.getCategoryId())
+                .metadata(history.getMetadata())
+                .modified(modifiedFlag(history.getModified()))
+                .start(history.getStart())
+                .end(history.getEnd())
+                .build();
     }
 }

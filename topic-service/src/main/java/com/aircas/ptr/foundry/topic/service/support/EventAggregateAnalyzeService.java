@@ -1,14 +1,18 @@
 package com.aircas.ptr.foundry.topic.service.support;
 
 import com.aircas.ptr.foundry.topic.model.enums.DeletedFlagEnum;
+import com.aircas.ptr.foundry.topic.model.enums.TaskStatusEnum;
 import com.aircas.ptr.foundry.topic.model.po.EventAgg;
 import com.aircas.ptr.foundry.topic.model.po.EventStage;
+import com.aircas.ptr.foundry.topic.model.po.TaskTopic;
 import com.aircas.ptr.foundry.topic.repository.EventAggMapper;
 import com.aircas.ptr.foundry.topic.repository.EventStageMapper;
+import com.aircas.ptr.foundry.topic.repository.TaskTopicMapper;
 import com.aircas.ptr.foundry.topic.service.support.EventAggregateClient.Aggregation;
 import com.aircas.ptr.foundry.topic.service.support.EventAggregateClient.AnalyzeResponse;
 import com.aircas.ptr.foundry.topic.service.support.EventAggregateClient.RelatedTarget;
 import com.aircas.ptr.foundry.topic.service.support.EventAggregateClient.Stage;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
@@ -60,6 +64,9 @@ public class EventAggregateAnalyzeService {
     private EventAggMapper eventAggMapper;
 
     @Resource
+    private TaskTopicMapper taskTopicMapper;
+
+    @Resource
     private PlatformTransactionManager transactionManager;
 
     @Resource
@@ -73,18 +80,36 @@ public class EventAggregateAnalyzeService {
         try {
             log.info("调用事件聚合分析，task_code={}", taskCode);
             AnalyzeResponse response = eventAggregateClient.analyze(taskCode);
-            if (response == null || !Boolean.TRUE.equals(response.getSuccess())) {
-                log.warn("事件聚合分析失败，task_code={}，message={}",
+            if (!hasReturn(response)) {
+                log.warn("事件聚合分析无返回值，task_code={}，message={}",
                         taskCode, response == null ? null : response.getMessage());
+                updateTaskStatus(taskCode, TaskStatusEnum.RUNNING.getCode());
                 return;
             }
             List<Stage> stages = response.getStages() == null ? List.of() : response.getStages();
             List<Aggregation> aggregations = response.getAggregations() == null ? List.of() : response.getAggregations();
-            new TransactionTemplate(transactionManager).executeWithoutResult(status -> save(taskCode, creator, stages, aggregations));
-            log.info("事件聚合分析完成，task_code={}，阶段{}，事件{}", taskCode, stages.size(), aggregations.size());
+            new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+                save(taskCode, creator, stages, aggregations);
+                updateTaskStatus(taskCode, TaskStatusEnum.FINISHED.getCode());
+            });
+            log.info("事件聚合分析完成，task_code={}，阶段{}，事件{}，status={}",
+                    taskCode, stages.size(), aggregations.size(), TaskStatusEnum.FINISHED.getCode());
         } catch (RuntimeException ex) {
             log.warn("事件聚合分析失败，task_code={}", taskCode, ex);
+            updateTaskStatus(taskCode, TaskStatusEnum.RUNNING.getCode());
         }
+    }
+
+    private boolean hasReturn(AnalyzeResponse response) {
+        return response != null && Boolean.TRUE.equals(response.getSuccess());
+    }
+
+    private void updateTaskStatus(Long taskCode, int status) {
+        taskTopicMapper.update(null, new LambdaUpdateWrapper<TaskTopic>()
+                .eq(TaskTopic::getId, taskCode)
+                .eq(TaskTopic::getDeleted, DeletedFlagEnum.NOT_DELETED.getCode())
+                .set(TaskTopic::getStatus, status));
+        log.info("更新任务主题状态，task_code={}，status={}", taskCode, status);
     }
 
     private void save(Long taskCode, String creator, List<Stage> stages, List<Aggregation> aggregations) {

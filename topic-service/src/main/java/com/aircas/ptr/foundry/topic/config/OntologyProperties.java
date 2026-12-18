@@ -15,6 +15,16 @@ public class OntologyProperties {
     private String entityLinkUrl;
 
     /**
+     * 按对象查询对象关系地址
+     */
+    private String linkByOntologyUrl;
+
+    /**
+     * 更新实体关系地址
+     */
+    private String entityUpdateRelationUrl;
+
+    /**
      * 更新实体属性地址
      */
     private String entityUpdatePropertyUrl;

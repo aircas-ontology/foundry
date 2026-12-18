@@ -17,6 +17,7 @@ import com.aircas.ptr.foundry.topic.model.vo.SavedRelationCountVO;
 import com.aircas.ptr.foundry.topic.repository.ImplicitRelationCheckMapper;
 import com.aircas.ptr.foundry.topic.repository.ImplicitRelationMapper;
 import com.aircas.ptr.foundry.topic.service.ImplicitRelationCheckService;
+import com.aircas.ptr.foundry.topic.service.support.OntologyEntityLinkClient;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
@@ -42,6 +43,9 @@ public class ImplicitRelationCheckServiceImpl extends ServiceImpl<ImplicitRelati
 
     @Resource
     private ImplicitRelationMapper implicitRelationMapper;
+
+    @Resource
+    private OntologyEntityLinkClient ontologyEntityLinkClient;
 
     @Resource
     private ObjectMapper objectMapper;
@@ -165,11 +169,29 @@ public class ImplicitRelationCheckServiceImpl extends ServiceImpl<ImplicitRelati
                 .set(ImplicitRelationCheck::getDeleted, DeletedFlagEnum.DELETED.getCode()));
     }
 
-    @Transactional
     @Override
     public void saveCheck(Long id) {
-        requireCheck(id);
+        ImplicitRelationCheck check = requireCheck(id);
+        PreconditionUtils.checkArgument(StringUtils.isNotBlank(check.getLinkUniqIdentifier()),
+                "隐含关系缺少对象关系编号", HttpStatus.BAD_REQUEST);
+        boolean reversed = StringUtils.isNotBlank(check.getLinkOntologyFrom())
+                && check.getLinkOntologyFrom().equals(check.getOntologyTo())
+                && !check.getLinkOntologyFrom().equals(check.getOntologyFrom());
+        Object entityFrom = linkEntityKey(reversed ? check.getEntityPrimaryKeyTo() : check.getEntityPrimaryKeyFrom());
+        Object entityTo = linkEntityKey(reversed ? check.getEntityPrimaryKeyFrom() : check.getEntityPrimaryKeyTo());
+        ontologyEntityLinkClient.updateRelation(check.getLinkUniqIdentifier(), entityFrom, entityTo);
         updateStatus(id, ImplicitRelationCheckStatusEnum.SAVED.getCode());
+    }
+
+    private Object linkEntityKey(String entityPrimaryKey) {
+        if (entityPrimaryKey != null && entityPrimaryKey.matches("\\d+")) {
+            try {
+                return Long.valueOf(entityPrimaryKey);
+            } catch (NumberFormatException ex) {
+                return entityPrimaryKey;
+            }
+        }
+        return entityPrimaryKey;
     }
 
     @Transactional

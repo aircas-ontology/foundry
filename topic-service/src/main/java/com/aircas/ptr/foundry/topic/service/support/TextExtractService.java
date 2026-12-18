@@ -76,7 +76,7 @@ public class TextExtractService {
                         .fileId(fileId)
                         .entityPrimaryKey(keyText(group.getEntityPrimaryKey()))
                         .ontologyUniqueIdentifier(StringUtils.trimToNull(group.getOntologyUniqueIdentifier()))
-                        .dataPrimaryKey(StringUtils.trimToNull(group.getDataPrimaryKey()))
+                        .dataPrimaryKey(keyText(group.getDataPrimaryKey()))
                         .storageGroup(StringUtils.trimToNull(group.getStorageGroup()))
                         .propertyApiName(StringUtils.trimToNull(property.getPropertyApiName()))
                         .propertyDisplayName(StringUtils.trimToNull(property.getPropertyDisplayName()))
@@ -84,7 +84,9 @@ public class TextExtractService {
                         .propertyValue(propertyValue(property.getPropertyValue()))
                         .categoryId(property.getCategoryId())
                         .metadata(StringUtils.trimToNull(property.getMetadata()))
-                        .modified(property.getModified())
+                        .modified(0)
+                        .start(property.getStart())
+                        .end(property.getEnd())
                         .build());
             }
         }

@@ -48,7 +48,9 @@ public class EntityPropertyRecordServiceImpl extends ServiceImpl<EntityPropertyR
                 .propertyValue(propertyValue)
                 .categoryId(param.getCategoryId())
                 .metadata(StringUtils.trimToNull(param.getMetadata()))
-                .modified(param.getModified())
+                .modified(0)
+                .start(param.getStart())
+                .end(param.getEnd())
                 .build();
         save(record);
         return record.getId();
@@ -75,7 +77,8 @@ public class EntityPropertyRecordServiceImpl extends ServiceImpl<EntityPropertyR
         record.setPropertyValue(propertyValue);
         record.setCategoryId(param.getCategoryId());
         record.setMetadata(StringUtils.trimToNull(param.getMetadata()));
-        record.setModified(param.getModified());
+        record.setStart(param.getStart());
+        record.setEnd(param.getEnd());
         updateById(record);
     }
 
@@ -115,6 +118,7 @@ public class EntityPropertyRecordServiceImpl extends ServiceImpl<EntityPropertyR
     private EntityPropertyRecordVO toVO(EntityPropertyRecord record) {
         return EntityPropertyRecordVO.builder()
                 .id(record.getId())
+                .recordId(record.getId())
                 .fileId(record.getFileId())
                 .entityPrimaryKey(record.getEntityPrimaryKey())
                 .ontologyUniqueIdentifier(record.getOntologyUniqueIdentifier())
@@ -127,6 +131,8 @@ public class EntityPropertyRecordServiceImpl extends ServiceImpl<EntityPropertyR
                 .categoryId(record.getCategoryId())
                 .metadata(record.getMetadata())
                 .modified(record.getModified())
+                .start(record.getStart())
+                .end(record.getEnd())
                 .build();
     }
 }
