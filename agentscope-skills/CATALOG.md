@@ -13,7 +13,7 @@
 | `foundry-import-export` | 空间与对象的备份、迁移和批量导入 |
 | `foundry-smart-search` | 跨领域的快速、准确查询路由 |
 
-函数 Skill 明确排除历史类型 `BASIC_QUERY` 和 `COMPOSITE`。每个子目录均是可独立上传的标准 Skill；若平台要求 ZIP，使用 `packages/` 下的同名压缩包。
+函数 Skill 明确排除历史类型 `BASIC_QUERY` 和 `COMPOSITE`。每个子目录均是可独立上传的标准 Skill。
 
 各用户的 MCP 接入配置（`foundry` 服务地址、服务令牌、每人 access-token）见 `MCP_CONFIGS.md`。
-本体助手 Agent 的系统提示词（中文思考/回答约束）见 `AGENT_SYSTEM_PROMPT.md`。
+外部 AgentScope 可选用的本体助手通用系统提示词见 `AGENT_SYSTEM_PROMPT.md`；具体操作规则以各 Skill 为准。
