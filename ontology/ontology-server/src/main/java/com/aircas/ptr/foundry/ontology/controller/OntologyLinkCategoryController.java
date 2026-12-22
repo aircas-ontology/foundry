@@ -1,5 +1,8 @@
 package com.aircas.ptr.foundry.ontology.controller;
 
+import com.aircas.ptr.foundry.ontology.controller.validator.RequireSpacePermission;
+import com.aircas.ptr.foundry.ontology.service.AuthorizationService;
+
 
 import com.aircas.ptr.foundry.common.base.RestResult;
 import com.aircas.ptr.foundry.ontology.controller.validator.SpaceIdVerify;
@@ -29,6 +32,7 @@ public class OntologyLinkCategoryController {
     private final OntologyLinkCategoryService ontologyLinkCategoryService;
 
 
+    @RequireSpacePermission(value = AuthorizationService.ResourceType.RELATION, operation = AuthorizationService.Operation.WRITE)
     @PostMapping
     @Operation(summary = "创建关系分类体系树")
     public RestResult createLinkCategory(@RequestBody @Valid OntologyLinkCategoryCreateParam param) {
@@ -36,6 +40,7 @@ public class OntologyLinkCategoryController {
         return RestResult.success();
     }
 
+    @RequireSpacePermission(value = AuthorizationService.ResourceType.RELATION, operation = AuthorizationService.Operation.WRITE)
     @PutMapping
     @Operation(summary = "修改关系分类名称、父节点")
     public RestResult updateLinkCategory(@RequestBody @Valid OntologyLinkCategoryUpdateParam param) {
@@ -44,6 +49,7 @@ public class OntologyLinkCategoryController {
     }
 
 
+    @RequireSpacePermission(value = AuthorizationService.ResourceType.RELATION, operation = AuthorizationService.Operation.WRITE)
     @DeleteMapping
     @Operation(summary = "删除关系分类树")
     public RestResult deleteLinkCategory(@RequestBody @Valid OntologyLinkCategoryDeleteParam param) {
@@ -52,6 +58,7 @@ public class OntologyLinkCategoryController {
     }
 
 
+    @RequireSpacePermission(value = AuthorizationService.ResourceType.RELATION, operation = AuthorizationService.Operation.READ)
     @GetMapping("/tree")
     @Operation(summary = "查询关系分类体系树")
     public RestResult<OntologyLinkCategoryVO> getLinkCategoryTree(
@@ -65,6 +72,7 @@ public class OntologyLinkCategoryController {
         return RestResult.ofData(res);
     }
 
+    @RequireSpacePermission(value = AuthorizationService.ResourceType.RELATION, operation = AuthorizationService.Operation.READ)
     @GetMapping("/list")
     @Operation(summary = "查询关系分类列表（扁平结构，不分页）")
     public RestResult<List<OntologyLinkCategory>> getLinkCategoryList(

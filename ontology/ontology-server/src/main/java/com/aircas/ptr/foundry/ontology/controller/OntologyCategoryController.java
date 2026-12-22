@@ -1,5 +1,8 @@
 package com.aircas.ptr.foundry.ontology.controller;
 
+import com.aircas.ptr.foundry.ontology.controller.validator.RequireSpacePermission;
+import com.aircas.ptr.foundry.ontology.service.AuthorizationService;
+
 
 import com.aircas.ptr.foundry.common.base.RestResult;
 import com.aircas.ptr.foundry.ontology.controller.validator.SpaceIdVerify;
@@ -29,6 +32,7 @@ public class OntologyCategoryController {
     private final OntologyCategoryService ontologyCategoryService;
 
 
+    @RequireSpacePermission(value = AuthorizationService.ResourceType.OBJECT, operation = AuthorizationService.Operation.WRITE)
     @PostMapping
     @Operation(summary = "创建对象分类体系树")
     public RestResult createCategory(@RequestBody @Valid OntologyCategoryCreateParam param) {
@@ -36,6 +40,7 @@ public class OntologyCategoryController {
         return RestResult.success();
     }
 
+    @RequireSpacePermission(value = AuthorizationService.ResourceType.OBJECT, operation = AuthorizationService.Operation.WRITE)
     @PutMapping
     @Operation(summary = "修改对象分类名称、父节点")
     public RestResult updateCategory(@RequestBody @Valid OntologyCategoryUpdateParam param) {
@@ -44,6 +49,7 @@ public class OntologyCategoryController {
     }
 
 
+    @RequireSpacePermission(value = AuthorizationService.ResourceType.OBJECT, operation = AuthorizationService.Operation.WRITE)
     @DeleteMapping
     @Operation(summary = "删除对象分类树")
     public RestResult deleteCategory(@RequestBody @Valid OntologyCategoryDeleteParam param) {
@@ -52,6 +58,7 @@ public class OntologyCategoryController {
     }
 
 
+    @RequireSpacePermission(value = AuthorizationService.ResourceType.OBJECT, operation = AuthorizationService.Operation.READ)
     @GetMapping("/tree")
     @Operation(summary = "查询对象分类体系树")
     public RestResult<OntologyCategoryVO> getCategoryTree(@RequestParam(required = true, name = "spaceId")
@@ -61,6 +68,7 @@ public class OntologyCategoryController {
         return RestResult.ofData(res);
     }
 
+    @RequireSpacePermission(value = AuthorizationService.ResourceType.OBJECT, operation = AuthorizationService.Operation.READ)
     @GetMapping("/list")
     @Operation(summary = "查询对象分类列表（扁平结构，不分页）")
     public RestResult<List<OntologyCategory>> getCategoryList(@RequestParam(required = true, name = "spaceId")

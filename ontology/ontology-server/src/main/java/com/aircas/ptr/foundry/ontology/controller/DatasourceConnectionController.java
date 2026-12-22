@@ -1,5 +1,8 @@
 package com.aircas.ptr.foundry.ontology.controller;
 
+import com.aircas.ptr.foundry.ontology.controller.validator.RequireSpacePermission;
+import com.aircas.ptr.foundry.ontology.service.AuthorizationService;
+
 import com.aircas.ptr.foundry.common.base.RestResult;
 import com.aircas.ptr.foundry.ontology.controller.validator.SpaceIdVerify;
 import com.aircas.ptr.foundry.ontology.model.param.DatasourceConnectionParam;
@@ -48,6 +51,7 @@ public class DatasourceConnectionController {
     private final DatasourceConnectionService datasourceConnectionService;
 
     @Operation(summary = "分页查询数据源列表（keyword 按名称/数据库类型模糊匹配；status 不传查全部，1 启用 0 禁用；不返回密码）")
+    @RequireSpacePermission(value = AuthorizationService.ResourceType.OBJECT, operation = AuthorizationService.Operation.READ)
     @GetMapping("/list")
     public RestResult<IPage<DatasourceConnectionItemVO>> list(
             @RequestParam(required = false, defaultValue = "") @Parameter(description = "关键词：名称或数据库类型") String keyword,
@@ -58,6 +62,7 @@ public class DatasourceConnectionController {
     }
 
     @Operation(summary = "查询单个数据源（编辑表单回显用；不返回密码）")
+    @RequireSpacePermission(value = AuthorizationService.ResourceType.OBJECT, operation = AuthorizationService.Operation.READ)
     @GetMapping("/detail")
     public RestResult<DatasourceConnectionItemVO> detail(
             @RequestParam @Parameter(description = "数据源 id") Integer id) {
@@ -66,6 +71,7 @@ public class DatasourceConnectionController {
 
     @Operation(summary = "新增数据源（id、创建/更新时间由后台生成，请求体不接收；除 SQLITE 外 username / password 必填，"
             + "SQLITE 两者都不用传；status 不传按启用落库）")
+    @RequireSpacePermission(value = AuthorizationService.ResourceType.OBJECT, operation = AuthorizationService.Operation.WRITE)
     @PostMapping
     public RestResult<DatasourceConnectionItemVO> create(@RequestBody @Valid DatasourceConnectionParam param) {
         return RestResult.ofData(datasourceConnectionService.createDatasource(param));
@@ -73,6 +79,7 @@ public class DatasourceConnectionController {
 
     @Operation(summary = "修改数据源（id 走 query 参数；password 留空表示沿用库中原密码，其余字段按入参覆盖，传空即清空该列；"
             + "dbType=SQLITE 时 username / password 不用传）")
+    @RequireSpacePermission(value = AuthorizationService.ResourceType.OBJECT, operation = AuthorizationService.Operation.WRITE)
     @PutMapping
     public RestResult<DatasourceConnectionItemVO> update(
             @RequestParam @Parameter(description = "数据源 id") Integer id,
@@ -81,6 +88,7 @@ public class DatasourceConnectionController {
     }
 
     @Operation(summary = "删除数据源（物理删除；只是临时下架请改用 status=0，Agent 侧只扫启用的数据源）")
+    @RequireSpacePermission(value = AuthorizationService.ResourceType.OBJECT, operation = AuthorizationService.Operation.WRITE)
     @DeleteMapping
     public RestResult<Void> delete(@RequestParam @Parameter(description = "数据源 id") Integer id) {
         datasourceConnectionService.deleteDatasource(id);
@@ -88,6 +96,7 @@ public class DatasourceConnectionController {
     }
 
     @Operation(summary = "列出该对象空间对应数据源下的 schema ")
+    @RequireSpacePermission(value = AuthorizationService.ResourceType.OBJECT, operation = AuthorizationService.Operation.READ)
     @GetMapping("/schema/list")
     public RestResult<List<DatasourceSchemaVO>> listSchemas(
             @RequestParam @SpaceIdVerify @Parameter(description = "对象空间 id") Integer spaceId) {
@@ -95,6 +104,7 @@ public class DatasourceConnectionController {
     }
 
     @Operation(summary = "列出该对象空间对应数据源下的表")
+    @RequireSpacePermission(value = AuthorizationService.ResourceType.OBJECT, operation = AuthorizationService.Operation.READ)
     @GetMapping("/table/list")
     public RestResult<List<DatasourceTableSummaryVO>> listTables(
             @RequestParam @SpaceIdVerify @Parameter(description = "对象空间 id") Integer spaceId,
@@ -103,6 +113,7 @@ public class DatasourceConnectionController {
     }
 
     @Operation(summary = "列出该对象空间对应数据源下多张表的列与主子表外键候选")
+    @RequireSpacePermission(value = AuthorizationService.ResourceType.OBJECT, operation = AuthorizationService.Operation.READ)
     @GetMapping("/table/columns")
     public RestResult<List<DatasourceTableDetailVO>> listTableColumns(
             @RequestParam @SpaceIdVerify @Parameter(description = "对象空间 id") Integer spaceId,
@@ -112,6 +123,7 @@ public class DatasourceConnectionController {
     }
 
     @Operation(summary = "按数据源 id 列出 schema ")
+    @RequireSpacePermission(value = AuthorizationService.ResourceType.OBJECT, operation = AuthorizationService.Operation.READ)
     @GetMapping("/schema/list_by_datasource")
     public RestResult<List<DatasourceSchemaVO>> listSchemasByDatasource(
             @RequestParam @Parameter(description = "数据源 id") Integer id) {
@@ -119,6 +131,7 @@ public class DatasourceConnectionController {
     }
 
     @Operation(summary = "按数据源 id schemaName列出表")
+    @RequireSpacePermission(value = AuthorizationService.ResourceType.OBJECT, operation = AuthorizationService.Operation.READ)
     @GetMapping("/table/list_by_datasource")
     public RestResult<List<DatasourceTableSummaryVO>> listTablesByDatasource(
             @RequestParam @Parameter(description = "数据源 id") Integer id,
@@ -127,6 +140,7 @@ public class DatasourceConnectionController {
     }
 
     @Operation(summary = "按数据源 id schemaName tableNames 列出属性")
+    @RequireSpacePermission(value = AuthorizationService.ResourceType.OBJECT, operation = AuthorizationService.Operation.READ)
     @GetMapping("/table/columns_by_datasource")
     public RestResult<List<DatasourceTableDetailVO>> listTableColumnsByDatasource(
             @RequestParam @Parameter(description = "数据源 id") Integer id,
@@ -136,6 +150,7 @@ public class DatasourceConnectionController {
     }
 
     @Operation(summary = "测试连接")
+    @RequireSpacePermission(value = AuthorizationService.ResourceType.OBJECT, operation = AuthorizationService.Operation.WRITE)
     @PostMapping("/test")
     public RestResult<String> test(
             @RequestParam(required = false) @Parameter(description = "已保存的数据源 id，可不传") Integer id,
@@ -146,6 +161,7 @@ public class DatasourceConnectionController {
     @Operation(summary = "上传 SQLite 数据库文件（.db/.sqlite/.sqlite3）：文件落到服务端 /sqlite-data，"
             + "返回的 jdbcUrl 原样填进 POST /datasource/connection（dbType=SQLITE）即可保存数据源；"
             + "上传时会真连一次，不是有效 SQLite 文件直接 400 并清理文件")
+    @RequireSpacePermission(value = AuthorizationService.ResourceType.OBJECT, operation = AuthorizationService.Operation.WRITE)
     @PostMapping("/sqlite/upload")
     public RestResult<SqliteDatabaseUploadVO> uploadSqlite(
             @RequestParam("file") @Parameter(description = "SQLite 数据库文件") MultipartFile file) {

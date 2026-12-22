@@ -1,5 +1,8 @@
 package com.aircas.ptr.foundry.ontology.controller;
 
+import com.aircas.ptr.foundry.ontology.controller.validator.RequireSpacePermission;
+import com.aircas.ptr.foundry.ontology.service.AuthorizationService;
+
 import com.aircas.ptr.foundry.common.base.RestResult;
 import com.aircas.ptr.foundry.common.base.ResultCode;
 import com.aircas.ptr.foundry.common.util.DownloadUtil;
@@ -49,6 +52,7 @@ public class OntologySpaceController {
             Set.of("NAME_CONFLICT", "PROPERTY_DELETE_FORBIDDEN");
 
 
+    @RequireSpacePermission(value = AuthorizationService.ResourceType.SPACE, operation = AuthorizationService.Operation.READ)
     @GetMapping("/export")
     @Operation(summary = "导出对象空间（含分类树、全部对象 schema，可选是否含实例数据）")
     public void exportOntologySpace(@RequestParam(name = "spaceId") Integer spaceId,
@@ -73,6 +77,7 @@ public class OntologySpaceController {
     }
 
 
+    @RequireSpacePermission(value = AuthorizationService.ResourceType.SPACE, operation = AuthorizationService.Operation.WRITE)
     @PostMapping("/import_to_space")
     @Operation(summary = "将空间数据导入到已存在的目标空间（覆盖同名对象，保留分类树结构）")
     public RestResult<List<String>> importOntologySpaceToTarget(
@@ -91,6 +96,7 @@ public class OntologySpaceController {
         return RestResult.ofData(id);
     }
 
+    @RequireSpacePermission(value = AuthorizationService.ResourceType.SPACE, operation = AuthorizationService.Operation.WRITE)
     @PostMapping("/canvas")
     @Operation(summary = "保存画布：与数据库做三段对比后落库")
     public RestResult<OntologySpaceCanvasCreateVO> createSpaceWithCanvasContent(@RequestBody @Valid OntologySpaceCanvasCreateParam param) {
@@ -127,6 +133,7 @@ public class OntologySpaceController {
         return RestResult.ofData(res);
     }
 
+    @RequireSpacePermission(value = AuthorizationService.ResourceType.SPACE, operation = AuthorizationService.Operation.READ)
     @GetMapping("/canvas")
     @Operation(summary = "查询画布内容：返回空间下的全部对象、对象属性、对象关系",
             description = "与 POST /space/canvas 请求体同一结构，前端渲染画布、编辑后可直接回传")
@@ -138,6 +145,7 @@ public class OntologySpaceController {
         return RestResult.ofData(res);
     }
 
+    @RequireSpacePermission(value = AuthorizationService.ResourceType.SPACE, operation = AuthorizationService.Operation.WRITE)
     @PostMapping("/subspace")
     @Operation(summary = "基于父空间创建子空间",
             description = "创建子空间")
@@ -146,6 +154,7 @@ public class OntologySpaceController {
         return RestResult.ofData(res);
     }
 
+    @RequireSpacePermission(value = AuthorizationService.ResourceType.SPACE, operation = AuthorizationService.Operation.WRITE)
     @PutMapping
     @Operation(summary = "修改对象空间")
     public RestResult updateSpace(@RequestBody @Valid OntologySpaceUpdateParam param) {
@@ -163,6 +172,7 @@ public class OntologySpaceController {
         return RestResult.ofData(res);
     }
 
+    @RequireSpacePermission(value = AuthorizationService.ResourceType.SPACE, operation = AuthorizationService.Operation.READ)
     @GetMapping("/statistic")
     @Operation(summary = "查询对象空间资源统计")
     public RestResult<OntologySpaceStatisticVO> getStatistic(@RequestParam(required = true, name = "spaceId")
@@ -182,6 +192,7 @@ public class OntologySpaceController {
         return RestResult.ofData(res);
     }
 
+    @RequireSpacePermission(value = AuthorizationService.ResourceType.SPACE, operation = AuthorizationService.Operation.WRITE)
     @DeleteMapping("/{spaceId}")
     @Operation(summary = "删除对象空间")
     public RestResult deleteSpace(@PathVariable(required = true, name = "spaceId") Integer spaceId) {

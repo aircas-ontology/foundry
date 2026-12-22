@@ -1,13 +1,29 @@
 package com.aircas.ptr.foundry.ontology.service.impl;
 
 import com.aircas.ptr.foundry.common.base.ResultCode;
+import com.aircas.ptr.foundry.common.exception.BusinessException;
 import com.aircas.ptr.foundry.common.util.PreconditionUtils;
+import com.aircas.ptr.foundry.ontology.context.UserContextHolder;
 import com.aircas.ptr.foundry.ontology.model.dto.JwtDTO;
 import com.aircas.ptr.foundry.ontology.model.dto.UserContextDTO;
+import com.aircas.ptr.foundry.ontology.model.enums.UserTypeEnum;
+import com.aircas.ptr.foundry.ontology.model.param.AdminUserCreateParam;
+import com.aircas.ptr.foundry.ontology.model.param.AdminUserPasswordParam;
+import com.aircas.ptr.foundry.ontology.model.param.AdminUserUpdateParam;
 import com.aircas.ptr.foundry.ontology.model.param.UserCreateParam;
 import com.aircas.ptr.foundry.ontology.model.param.UserLoginParam;
+import com.aircas.ptr.foundry.ontology.model.param.UserSpaceRoleParam;
+import com.aircas.ptr.foundry.ontology.model.po.OntologySpace;
+import com.aircas.ptr.foundry.ontology.model.po.SysRole;
 import com.aircas.ptr.foundry.ontology.model.po.User;
+import com.aircas.ptr.foundry.ontology.model.po.UserSpaceRole;
+import com.aircas.ptr.foundry.ontology.model.vo.AdminUserVO;
+import com.aircas.ptr.foundry.ontology.model.vo.UserSpaceRoleVO;
+import com.aircas.ptr.foundry.ontology.repository.mainMapper.OntologySpaceMapper;
+import com.aircas.ptr.foundry.ontology.repository.mainMapper.SysRoleMapper;
 import com.aircas.ptr.foundry.ontology.repository.mainMapper.UserMapper;
+import com.aircas.ptr.foundry.ontology.repository.mainMapper.UserSpaceRoleMapper;
+import com.aircas.ptr.foundry.ontology.service.AuthorizationService;
 import com.aircas.ptr.foundry.ontology.service.UserService;
 import com.aircas.ptr.foundry.ontology.utils.JwtUtil;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
@@ -19,28 +35,41 @@ import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.security.SecureRandom;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
+
 @Service
 @RequiredArgsConstructor
 @Slf4j
 public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements UserService {
 
     private final UserMapper userMapper;
-
+    private final UserSpaceRoleMapper userSpaceRoleMapper;
+    private final SysRoleMapper sysRoleMapper;
+    private final OntologySpaceMapper ontologySpaceMapper;
     private final JwtUtil jwtUtil;
-
     private final BCryptPasswordEncoder passwordEncoder = new BCryptPasswordEncoder();
+    private final SecureRandom secureRandom = new SecureRandom();
 
     @Override
     public JwtDTO login(UserLoginParam param) {
         var user = userMapper.selectOne(new LambdaQueryWrapper<User>()
                 .eq(User::getUsername, param.getUsername()));
         PreconditionUtils.checkArgument(user != null, "用户名或密码错误", ResultCode.UNAUTHORIZED, HttpStatus.UNAUTHORIZED);
-        PreconditionUtils.checkArgument(passwordEncoder.matches(param.getPassword(), user.getPassword()),
+        PreconditionUtils.checkArgument(!UserTypeEnum.OPENAPI_USER.getValue().equalsIgnoreCase(user.getUserType()),
+                "OpenAPI 用户不能使用账号密码登录", ResultCode.UNAUTHORIZED, HttpStatus.UNAUTHORIZED);
+        PreconditionUtils.checkArgument(user.getPassword() != null
+                        && passwordEncoder.matches(param.getPassword(), user.getPassword()),
                 "用户名或密码错误", ResultCode.UNAUTHORIZED, HttpStatus.UNAUTHORIZED);
 
         var userContext = UserContextDTO.builder()
                 .userId(user.getId())
                 .username(user.getUsername())
+                .openApi(false)
                 .build();
         return jwtUtil.generateTokens(userContext);
     }
@@ -55,8 +84,247 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
         var user = User.builder()
                 .username(param.getUsername())
                 .password(passwordEncoder.encode(param.getPassword()))
+                .userType(UserTypeEnum.SYSTEM_USER.getValue())
                 .picture(param.getPicture())
                 .build();
         userMapper.insert(user);
+    }
+
+    @Override
+    public List<AdminUserVO> adminList(String keyword) {
+        var wrapper = new LambdaQueryWrapper<User>()
+                .like(org.apache.commons.lang3.StringUtils.isNotBlank(keyword), User::getUsername, keyword)
+                .orderByDesc(User::getId);
+        List<User> users = userMapper.selectList(wrapper);
+        Map<Integer, List<UserSpaceRoleVO>> bindings = loadSpaceRoles(users);
+        return users.stream().map(user -> toAdminUserVO(user, bindings.getOrDefault(user.getId(), List.of())))
+                .collect(Collectors.toList());
+    }
+
+    @Transactional(transactionManager = "mainTransactionManager")
+    @Override
+    public AdminUserVO adminCreate(AdminUserCreateParam param) {
+        var existUser = userMapper.selectOne(new LambdaQueryWrapper<User>()
+                .eq(User::getUsername, param.getUsername()));
+        PreconditionUtils.checkIsNull(existUser, "用户名已存在", HttpStatus.CONFLICT);
+        String userType = param.getUserType() == null || param.getUserType().isBlank()
+                ? UserTypeEnum.SYSTEM_USER.getValue()
+                : param.getUserType().trim().toUpperCase();
+        PreconditionUtils.checkArgument(UserTypeEnum.SYSTEM_USER.getValue().equals(userType)
+                        || UserTypeEnum.OPENAPI_USER.getValue().equals(userType),
+                "用户类型只能是 SYSTEM_USER 或 OPENAPI_USER", HttpStatus.BAD_REQUEST);
+        boolean openApi = UserTypeEnum.OPENAPI_USER.getValue().equals(userType);
+        if (!openApi) {
+            PreconditionUtils.checkArgument(param.getPassword() != null && !param.getPassword().isBlank(),
+                    "系统用户必须设置密码", HttpStatus.BAD_REQUEST);
+        }
+        String openapiKey = openApi ? generateOpenApiKey() : null;
+        User user = User.builder()
+                .username(param.getUsername())
+                .password(openApi ? null : passwordEncoder.encode(param.getPassword()))
+                .userType(userType)
+                .openapiKey(openapiKey)
+                .picture(param.getPicture())
+                .build();
+        userMapper.insert(user);
+        assignSpaceRoles(user, param.getSpaceRoles(), currentUserId());
+        List<UserSpaceRoleVO> spaceRoles = loadSpaceRoles(List.of(user)).getOrDefault(user.getId(), List.of());
+        return toAdminUserVO(user, spaceRoles);
+    }
+
+    @Transactional(transactionManager = "mainTransactionManager")
+    @Override
+    public void adminUpdate(Integer userId, AdminUserUpdateParam param) {
+        var user = userMapper.selectById(userId);
+        PreconditionUtils.checkNotNull(user, "用户不存在", HttpStatus.NOT_FOUND);
+        if (param.getPicture() != null) {
+            user.setPicture(param.getPicture());
+        }
+        if (param.getSpaceRoles() != null) {
+            boolean wasAdmin = hasPlatformAdmin(userId);
+            boolean willBeAdmin = param.getSpaceRoles().stream().anyMatch(item -> item != null
+                    && AuthorizationService.ROLE_PLATFORM_ADMIN.equalsIgnoreCase(
+                    item.getRoleCode() == null ? null : item.getRoleCode().trim()));
+            if (wasAdmin && !willBeAdmin) {
+                PreconditionUtils.checkArgument(countPlatformAdminsExcluding(userId) > 0,
+                        "不能移除最后一个平台管理员", HttpStatus.BAD_REQUEST);
+            }
+            userSpaceRoleMapper.delete(new LambdaQueryWrapper<UserSpaceRole>()
+                    .eq(UserSpaceRole::getUserId, userId));
+            assignSpaceRoles(user, param.getSpaceRoles(), currentUserId());
+        }
+        userMapper.updateById(user);
+    }
+
+    @Transactional(transactionManager = "mainTransactionManager")
+    @Override
+    public void adminDelete(Integer userId) {
+        var current = UserContextHolder.get();
+        PreconditionUtils.checkArgument(current == null || !userId.equals(current.getUserId()),
+                "不能删除当前登录用户", HttpStatus.BAD_REQUEST);
+        var user = userMapper.selectById(userId);
+        PreconditionUtils.checkNotNull(user, "用户不存在", HttpStatus.NOT_FOUND);
+        if (hasPlatformAdmin(userId)) {
+            PreconditionUtils.checkArgument(countPlatformAdminsExcluding(userId) > 0,
+                    "不能删除最后一个平台管理员", HttpStatus.BAD_REQUEST);
+        }
+        userSpaceRoleMapper.delete(new LambdaQueryWrapper<UserSpaceRole>()
+                .eq(UserSpaceRole::getUserId, userId));
+        userMapper.deleteById(userId);
+    }
+
+    @Transactional(transactionManager = "mainTransactionManager")
+    @Override
+    public void resetPassword(Integer userId, AdminUserPasswordParam param) {
+        var user = userMapper.selectById(userId);
+        PreconditionUtils.checkNotNull(user, "用户不存在", HttpStatus.NOT_FOUND);
+        PreconditionUtils.checkArgument(!UserTypeEnum.OPENAPI_USER.getValue().equalsIgnoreCase(user.getUserType()),
+                "OpenAPI 用户无需设置密码", HttpStatus.BAD_REQUEST);
+        userMapper.updateById(user.setPassword(passwordEncoder.encode(param.getPassword())));
+    }
+
+    private void assignSpaceRoles(User user, List<UserSpaceRoleParam> assignments, Integer grantedBy) {
+        if (assignments == null || assignments.isEmpty()) {
+            return;
+        }
+        boolean openApi = UserTypeEnum.OPENAPI_USER.getValue().equalsIgnoreCase(user.getUserType());
+        Set<Integer> assignedSpaces = new HashSet<>();
+        boolean platformAdminAssigned = false;
+        for (UserSpaceRoleParam assignment : assignments) {
+            PreconditionUtils.checkArgument(assignment != null && assignment.getRoleCode() != null
+                            && !assignment.getRoleCode().isBlank(),
+                    "角色不能为空", HttpStatus.BAD_REQUEST);
+            String roleCode = assignment.getRoleCode().trim().toUpperCase();
+            SysRole role = sysRoleMapper.selectOne(new LambdaQueryWrapper<SysRole>()
+                    .eq(SysRole::getRoleCode, roleCode)
+                    .last("limit 1"));
+            PreconditionUtils.checkArgument(role != null, "角色不存在: " + roleCode, HttpStatus.BAD_REQUEST);
+            String expectedRoleType = openApi ? "OPENAPI" : "USER";
+            PreconditionUtils.checkArgument(expectedRoleType.equals(role.getRoleType()),
+                    "用户类型与角色类型不匹配", HttpStatus.BAD_REQUEST);
+            if (AuthorizationService.ROLE_PLATFORM_ADMIN.equals(role.getRoleCode())) {
+                PreconditionUtils.checkArgument(!platformAdminAssigned, "平台管理员只能绑定一次", HttpStatus.BAD_REQUEST);
+                platformAdminAssigned = true;
+                userSpaceRoleMapper.insert(UserSpaceRole.builder()
+                        .userId(user.getId())
+                        .spaceId(null)
+                        .roleId(role.getId())
+                        .grantedBy(grantedBy)
+                        .build());
+                continue;
+            }
+            PreconditionUtils.checkArgument(assignment.getSpaceId() != null,
+                    "空间不能为空: " + roleCode, HttpStatus.BAD_REQUEST);
+            PreconditionUtils.checkArgument(assignedSpaces.add(assignment.getSpaceId()),
+                    "同一用户在同一空间只能绑定一个角色", HttpStatus.BAD_REQUEST);
+            OntologySpace space = ontologySpaceMapper.selectById(assignment.getSpaceId());
+            PreconditionUtils.checkArgument(space != null, "空间不存在: " + assignment.getSpaceId(),
+                    HttpStatus.BAD_REQUEST);
+            userSpaceRoleMapper.insert(UserSpaceRole.builder()
+                    .userId(user.getId())
+                    .spaceId(space.getId())
+                    .roleId(role.getId())
+                    .grantedBy(grantedBy)
+                    .build());
+        }
+    }
+
+    private boolean hasPlatformAdmin(Integer userId) {
+        SysRole role = sysRoleMapper.selectOne(new LambdaQueryWrapper<SysRole>()
+                .eq(SysRole::getRoleCode, AuthorizationService.ROLE_PLATFORM_ADMIN)
+                .last("limit 1"));
+        if (role == null) {
+            return false;
+        }
+        return userSpaceRoleMapper.selectCount(new LambdaQueryWrapper<UserSpaceRole>()
+                .eq(UserSpaceRole::getUserId, userId)
+                .eq(UserSpaceRole::getRoleId, role.getId())) > 0;
+    }
+
+    private long countPlatformAdminsExcluding(Integer userId) {
+        SysRole role = sysRoleMapper.selectOne(new LambdaQueryWrapper<SysRole>()
+                .eq(SysRole::getRoleCode, AuthorizationService.ROLE_PLATFORM_ADMIN)
+                .last("limit 1"));
+        if (role == null) {
+            return 0;
+        }
+        return userSpaceRoleMapper.selectCount(new LambdaQueryWrapper<UserSpaceRole>()
+                .eq(UserSpaceRole::getRoleId, role.getId())
+                .ne(userId != null, UserSpaceRole::getUserId, userId));
+    }
+
+    private String generateOpenApiKey() {
+        for (int i = 0; i < 5; i++) {
+            byte[] bytes = new byte[24];
+            secureRandom.nextBytes(bytes);
+            StringBuilder key = new StringBuilder("fk_");
+            for (byte b : bytes) {
+                key.append(String.format("%02x", b));
+            }
+            String value = key.toString();
+            boolean exists = userMapper.selectCount(new LambdaQueryWrapper<User>()
+                    .eq(User::getOpenapiKey, value)) > 0;
+            if (!exists) {
+                return value;
+            }
+        }
+        throw new BusinessException("生成 OpenAPI Key 失败", HttpStatus.INTERNAL_SERVER_ERROR);
+    }
+
+    private Integer currentUserId() {
+        var context = UserContextHolder.get();
+        return context == null ? null : context.getUserId();
+    }
+
+    private Map<Integer, List<UserSpaceRoleVO>> loadSpaceRoles(List<User> users) {
+        if (users == null || users.isEmpty()) {
+            return Map.of();
+        }
+        List<Integer> userIds = users.stream().map(User::getId).filter(java.util.Objects::nonNull).toList();
+        if (userIds.isEmpty()) {
+            return Map.of();
+        }
+        List<UserSpaceRole> relations = userSpaceRoleMapper.selectList(new LambdaQueryWrapper<UserSpaceRole>()
+                .in(UserSpaceRole::getUserId, userIds)
+                .orderByAsc(UserSpaceRole::getId));
+        if (relations.isEmpty()) {
+            return Map.of();
+        }
+        List<Long> roleIds = relations.stream().map(UserSpaceRole::getRoleId)
+                .filter(java.util.Objects::nonNull).distinct().toList();
+        Map<Long, SysRole> roles = roleIds.isEmpty() ? Map.of() : sysRoleMapper.selectBatchIds(roleIds).stream()
+                .collect(Collectors.toMap(SysRole::getId, r -> r));
+        List<Integer> spaceIds = relations.stream().map(UserSpaceRole::getSpaceId)
+                .filter(java.util.Objects::nonNull).distinct().toList();
+        Map<Integer, OntologySpace> spaces = spaceIds.isEmpty() ? Map.of() : ontologySpaceMapper.selectBatchIds(spaceIds)
+                .stream().collect(Collectors.toMap(OntologySpace::getId, s -> s));
+        return relations.stream()
+                .collect(Collectors.groupingBy(UserSpaceRole::getUserId, Collectors.mapping(relation -> {
+                    SysRole role = roles.get(relation.getRoleId());
+                    OntologySpace space = relation.getSpaceId() == null ? null : spaces.get(relation.getSpaceId());
+                    return UserSpaceRoleVO.builder()
+                            .id(relation.getId())
+                            .spaceId(relation.getSpaceId())
+                            .spaceDisplayName(space == null ? null : space.getDisplayName())
+                            .roleId(relation.getRoleId())
+                            .roleCode(role == null ? null : role.getRoleCode())
+                            .roleName(role == null ? null : role.getRoleName())
+                            .grantedBy(relation.getGrantedBy())
+                            .createTime(relation.getCreateTime())
+                            .build();
+                }, Collectors.toList())));
+    }
+
+    private AdminUserVO toAdminUserVO(User user, List<UserSpaceRoleVO> spaceRoles) {
+        return AdminUserVO.builder()
+                .id(user.getId())
+                .username(user.getUsername())
+                .userType(user.getUserType())
+                .openapiKey(user.getOpenapiKey())
+                .picture(user.getPicture())
+                .spaceRoles(spaceRoles)
+                .createTime(user.getCreateTime())
+                .updateTime(user.getUpdateTime())
+                .build();
     }
 }

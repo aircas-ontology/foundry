@@ -1,5 +1,8 @@
 package com.aircas.ptr.foundry.ontology.controller;
 
+import com.aircas.ptr.foundry.ontology.controller.validator.RequireSpacePermission;
+import com.aircas.ptr.foundry.ontology.service.AuthorizationService;
+
 import com.aircas.ptr.foundry.ontology.model.po.TableFieldMapping;
 
 import com.aircas.ptr.foundry.common.base.RestResult;
@@ -50,6 +53,7 @@ public class OntologyMetaController {
     private ObjectMapper jacksonObjectMapper;
 
 
+    @RequireSpacePermission(value = AuthorizationService.ResourceType.OBJECT, operation = AuthorizationService.Operation.READ)
     @GetMapping("/export")
     @Operation(summary = "导出对象（含 schema，可选是否含实例数据），支持多个对象")
     public void exportOntology(@RequestParam(name = "uniqueIdentifier")
@@ -72,6 +76,7 @@ public class OntologyMetaController {
     }
 
 
+    @RequireSpacePermission(value = AuthorizationService.ResourceType.OBJECT, operation = AuthorizationService.Operation.WRITE)
     @PostMapping("/import")
     @Operation(summary = "对象批量导入创建，目标空间重名时自动加 _1 后缀另建新对象")
     public RestResult importOntologies(
@@ -86,6 +91,7 @@ public class OntologyMetaController {
     }
 
 
+    @RequireSpacePermission(value = AuthorizationService.ResourceType.OBJECT, operation = AuthorizationService.Operation.WRITE)
     @PostMapping("/import_to_space")
     @Operation(summary = "导入对象到指定空间（不验证 displayName 唯一性，自动使用目标空间 ID）")
     public RestResult importOntologiesToSpace(
@@ -96,6 +102,7 @@ public class OntologyMetaController {
     }
 
 
+    @RequireSpacePermission(value = AuthorizationService.ResourceType.OBJECT, operation = AuthorizationService.Operation.WRITE)
     @PostMapping
     @Operation(summary = "创建对象")
     public RestResult<IdentifierVO> createOntology(@RequestBody @Valid OntologyMetaCreateParam ontologyCreateParam) {
@@ -105,6 +112,7 @@ public class OntologyMetaController {
 
 
     @Operation(summary = "资产构建对象")
+    @RequireSpacePermission(value = AuthorizationService.ResourceType.OBJECT, operation = AuthorizationService.Operation.WRITE)
     @PostMapping("/build_object")
     public RestResult<IdentifierVO> buildObjectWithProperties(@RequestBody @Valid OntologyAssetBuildParam param) {
         String uniqIdentifier = ontologyMetaService.createOntologyWithProperties(param);
@@ -112,6 +120,7 @@ public class OntologyMetaController {
     }
 
 
+    @RequireSpacePermission(value = AuthorizationService.ResourceType.OBJECT, operation = AuthorizationService.Operation.WRITE)
     @DeleteMapping("/{ontologyIdentifier}")
     @Operation(summary = "删除对象")
     public RestResult deleteOntology(@PathVariable(required = true, name = "ontologyIdentifier") @OntologyIdVerify String ontologyIdentifier) {
@@ -119,6 +128,7 @@ public class OntologyMetaController {
         return RestResult.success();
     }
 
+    @RequireSpacePermission(value = AuthorizationService.ResourceType.OBJECT, operation = AuthorizationService.Operation.WRITE)
     @DeleteMapping("/batch")
     @Operation(summary = "批量删除对象及其关联数据（属性、关系、分类树、行为等）")
     public RestResult batchDeleteOntologies(@RequestBody @Valid OntologyBatchDeleteParam param) {
@@ -126,6 +136,7 @@ public class OntologyMetaController {
         return RestResult.success();
     }
 
+    @RequireSpacePermission(value = AuthorizationService.ResourceType.OBJECT, operation = AuthorizationService.Operation.WRITE)
     @PutMapping
     @Operation(summary = "修改对象元数据")
     public RestResult updateMeta(@RequestBody @Valid OntologyUpdateParam updateParam) {
@@ -134,6 +145,7 @@ public class OntologyMetaController {
     }
 
 
+    @RequireSpacePermission(value = AuthorizationService.ResourceType.OBJECT, operation = AuthorizationService.Operation.READ)
     @GetMapping
     @Operation(summary = "根据unique identifier查询一个对象元数据")
     public RestResult<OntologyMetaInfoVO> getMetaByUniqueIdentifier(@RequestParam(name = "uniqueIdentifier", required = true) @Parameter(description = "对象unique identifer") @OntologyIdVerify String uniqueIdentifier) {
@@ -141,6 +153,7 @@ public class OntologyMetaController {
     }
 
 
+    @RequireSpacePermission(value = AuthorizationService.ResourceType.OBJECT, operation = AuthorizationService.Operation.READ)
     @GetMapping("/{id}")
     @Operation(summary = "根据对象id查询对象简要信息（id、对象名称、空间名称、uniqueIdentifier）")
     public RestResult<OntologyMetaBriefVO> getMetaById(@PathVariable(name = "id", required = true) @Parameter(description = "本地对象id（ontology_meta 主键）") Long id) {
@@ -148,6 +161,7 @@ public class OntologyMetaController {
     }
 
 
+    @RequireSpacePermission(value = AuthorizationService.ResourceType.OBJECT, operation = AuthorizationService.Operation.READ)
     @GetMapping("/table_field_mapping")
     @Operation(summary = "查询对象主表在数据湖中的主子表字段映射")
     public RestResult<List<TableFieldMapping>> getTableFieldMappings(
@@ -156,6 +170,7 @@ public class OntologyMetaController {
     }
 
 
+    @RequireSpacePermission(value = AuthorizationService.ResourceType.OBJECT, operation = AuthorizationService.Operation.READ)
     @GetMapping("/statistic")
     @Operation(summary = "统计对象关联的核心资源数量（实例、属性、关系、行为）")
     public RestResult<OntologyMetaStatisticVO> getStatistic(@RequestParam(name = "uniqueIdentifier", required = true) @Parameter(description = "对象unique identifer") @OntologyIdVerify String uniqueIdentifier) {
@@ -163,6 +178,7 @@ public class OntologyMetaController {
     }
 
 
+    @RequireSpacePermission(value = AuthorizationService.ResourceType.OBJECT, operation = AuthorizationService.Operation.READ)
     @GetMapping("/search")
     @Operation(summary = "搜索对象")
     public RestResult<List<OntologyMetaInfoVO>> searchByKeyword(
@@ -171,12 +187,14 @@ public class OntologyMetaController {
         return RestResult.ofData(ontologyMetaService.searchByKeyword(keyword, spaceId));
     }
 
+    @RequireSpacePermission(value = AuthorizationService.ResourceType.OBJECT, operation = AuthorizationService.Operation.READ)
     @GetMapping("/category")
     @Operation(summary = "根据categoryId查询对象列表")
     public RestResult<List<OntologyMetaInfoVO>> getByCategoryId(@RequestParam(name = "categoryId", required = false) @Parameter(description = "分类id，不传则查询全部对象") Integer categoryId) {
         return RestResult.ofData(ontologyMetaService.getByCategoryId(categoryId));
     }
 
+    @RequireSpacePermission(value = AuthorizationService.ResourceType.OBJECT, operation = AuthorizationService.Operation.READ)
     @GetMapping("/group")
     @Operation(summary = "根据groupId查询组内对象")
     public RestResult<List<OntologyGroupMetaVO>> getByGroupId(@RequestParam(name = "groupId", required = false) @Parameter(description = "groupId") String groupId,
@@ -186,12 +204,14 @@ public class OntologyMetaController {
     }
 
 
+    @RequireSpacePermission(value = AuthorizationService.ResourceType.OBJECT, operation = AuthorizationService.Operation.READ)
     @GetMapping("/group/tree")
     @Operation(summary = "根据groupId查询组内对象树")
     public RestResult<List<OntologyMetaNodeVO>> getOntologyTreeByByGroupId(@RequestParam(name = "groupId", required = false) @Parameter(description = "groupId") String groupId) {
         return RestResult.ofData(ontologyMetaService.getOntologyTreeByByGroupId(groupId));
     }
 
+    @RequireSpacePermission(value = AuthorizationService.ResourceType.OBJECT, operation = AuthorizationService.Operation.READ)
     @GetMapping("/inheritance_tree")
     @Operation(summary = "查询空间内对象继承层级树")
     public RestResult<List<OntologyMetaNodeVO>> getInheritanceTree(@RequestParam(name = "spaceId", required = true) @Parameter(description = "对象空间id") @com.aircas.ptr.foundry.ontology.controller.validator.SpaceIdVerify Integer spaceId) {

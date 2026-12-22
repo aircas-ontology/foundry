@@ -1,5 +1,6 @@
 package com.aircas.ptr.foundry.ontology.model.param;
 
+import com.aircas.ptr.foundry.ontology.controller.validator.SpaceIdVerify;
 import com.aircas.ptr.foundry.ontology.model.enums.FunctionLanguageEnum;
 import com.aircas.ptr.foundry.ontology.model.enums.FunctionTypeEnum;
 import io.swagger.v3.oas.annotations.media.Schema;
@@ -10,6 +11,7 @@ import lombok.experimental.Accessors;
 import lombok.experimental.SuperBuilder;
 
 import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.NotNull;
 import java.util.List;
 import java.util.Map;
 
@@ -45,7 +47,9 @@ public class FunctionTestParam {
     @Pattern(regexp = VERSION_PATTERN, message = "版本号格式必须为 x.y.z（如 1.0.0）")
     private String version;
 
-    @Schema(name = "ontologySpaceId", description = "对象空间id（已存库测试必传，算子 api 只在空间内唯一；草稿测试不查库可不传）")
+    @Schema(name = "ontologySpaceId", description = "对象空间id（必传，算子 api 只在空间内唯一）", required = true)
+    @NotNull(message = "ontologySpaceId is null")
+    @SpaceIdVerify
     private Integer ontologySpaceId;
 
     // ========== 草稿测试专用 ==========

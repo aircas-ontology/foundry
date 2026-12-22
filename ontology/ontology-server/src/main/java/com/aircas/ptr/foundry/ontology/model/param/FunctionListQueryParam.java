@@ -1,5 +1,6 @@
 package com.aircas.ptr.foundry.ontology.model.param;
 
+import com.aircas.ptr.foundry.ontology.controller.validator.SpaceIdVerify;
 import com.aircas.ptr.foundry.ontology.model.enums.FunctionTypeEnum;
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.AllArgsConstructor;
@@ -8,6 +9,7 @@ import lombok.NoArgsConstructor;
 
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.NotNull;
 import java.util.List;
 
 @Data
@@ -16,7 +18,9 @@ import java.util.List;
 @Schema(description = "函数列表查询参数")
 public class FunctionListQueryParam {
 
-    @Schema(name = "ontologySpaceId", description = "空间 id")
+    @Schema(name = "ontologySpaceId", description = "空间 id", required = true)
+    @NotNull(message = "ontologySpaceId is null")
+    @SpaceIdVerify
     private Integer ontologySpaceId;
 
     @Schema(name = "displayName", description = "搜索关键词，模糊匹配函数名称或 api 名，命中其一即返回")

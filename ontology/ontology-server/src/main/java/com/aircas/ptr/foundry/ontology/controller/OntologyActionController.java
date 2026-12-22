@@ -1,7 +1,11 @@
 package com.aircas.ptr.foundry.ontology.controller;
 
+import com.aircas.ptr.foundry.ontology.controller.validator.RequireSpacePermission;
+import com.aircas.ptr.foundry.ontology.service.AuthorizationService;
+
 import com.aircas.ptr.foundry.common.base.RestResult;
 import com.aircas.ptr.foundry.ontology.controller.validator.OntologyIdVerify;
+import com.aircas.ptr.foundry.ontology.controller.validator.SpaceIdVerify;
 import com.aircas.ptr.foundry.ontology.model.enums.ActionKindEnum;
 import com.aircas.ptr.foundry.ontology.model.enums.ActionSchedulingTypeEnum;
 import com.aircas.ptr.foundry.ontology.model.enums.TaskStatusEnum;
@@ -44,6 +48,7 @@ public class OntologyActionController {
 
 
     @Operation(summary = "新增行为")
+    @RequireSpacePermission(value = AuthorizationService.ResourceType.ACTION, operation = AuthorizationService.Operation.WRITE)
     @PostMapping("")
     public RestResult createAction(@RequestBody @Valid ActionCreateOrUpdateParam param) {
         ontologyActionService.createAction(param);
@@ -52,6 +57,7 @@ public class OntologyActionController {
 
 
     @Operation(summary = "编辑行为")
+    @RequireSpacePermission(value = AuthorizationService.ResourceType.ACTION, operation = AuthorizationService.Operation.WRITE)
     @PutMapping("")
     public RestResult updateAction(@RequestBody @Valid ActionCreateOrUpdateParam param) {
         //已经被行为调度的行为不可直接编辑，需要先暂停调度
@@ -60,6 +66,7 @@ public class OntologyActionController {
     }
 
     @Operation(summary = "发布行为（草稿 -> 已发布，发布后对智能体和调度可用；行为树同样走这里，发布前会重校验整树定义）")
+    @RequireSpacePermission(value = AuthorizationService.ResourceType.ACTION, operation = AuthorizationService.Operation.WRITE)
     @PutMapping("/publish")
     public RestResult publishAction(@RequestParam(required = true, name = "ontologySpaceId") @Parameter(description = "对象空间id") Integer ontologySpaceId,
                                     @RequestParam(required = true, name = "actionApi") @Parameter(description = "行为api") String actionApi) {
@@ -68,6 +75,7 @@ public class OntologyActionController {
     }
 
     @Operation(summary = "撤回发布（已发布 -> 草稿，行为树的下线同样走这里）")
+    @RequireSpacePermission(value = AuthorizationService.ResourceType.ACTION, operation = AuthorizationService.Operation.WRITE)
     @PutMapping("/unpublish")
     public RestResult unpublishAction(@RequestParam(required = true, name = "ontologySpaceId") @Parameter(description = "对象空间id") Integer ontologySpaceId,
                                       @RequestParam(required = true, name = "actionApi") @Parameter(description = "行为api") String actionApi) {
@@ -77,6 +85,7 @@ public class OntologyActionController {
 
 
     @Operation(summary = "依据actionApi删除行为")
+    @RequireSpacePermission(value = AuthorizationService.ResourceType.ACTION, operation = AuthorizationService.Operation.WRITE)
     @DeleteMapping("")
     public RestResult delete(@RequestParam(required = true, name = "ontologySpaceId") @Parameter(description = "对象空间id") Integer ontologySpaceId,
                              @RequestParam(required = true, name = "actionApi") @Parameter(description = "行为api") String actionApi) {
@@ -86,8 +95,9 @@ public class OntologyActionController {
     }
 
     @Operation(summary = "分页获取行为列表（支持按空间、对象、分类、关键词、类别和状态筛选）")
+    @RequireSpacePermission(value = AuthorizationService.ResourceType.ACTION, operation = AuthorizationService.Operation.READ)
     @GetMapping("/list")
-    public RestResult<Page<OntologyActionInfoVO>> pageGetActionByOntologyId(@RequestParam(required = false, name = "ontologySpaceId") @Parameter(description = "对象空间id") Integer ontologySpaceId,
+    public RestResult<Page<OntologyActionInfoVO>> pageGetActionByOntologyId(@RequestParam(required = true, name = "ontologySpaceId") @SpaceIdVerify @Parameter(description = "对象空间id") Integer ontologySpaceId,
                                                                             @RequestParam(required = false, name = "ontologyId") @Parameter(description = "对象唯一标识符") String ontologyId,
                                                                             @RequestParam(required = false, name = "categoryId") @Parameter(description = "行为分类id") Integer categoryId,
                                                                             @RequestParam(required = false, name = "keyword") @Parameter(description = "关键词：行为名称、算子或描述") String keyword,
@@ -108,6 +118,7 @@ public class OntologyActionController {
     @Operation(summary = "主题新建：按属性、关系、对象和函数查询已发布行为",
             description = "四个维度至少传一个，传了的维度取交集（同维度多值任一命中）。对象、属性、关系对两类行为都生效；"
                     + "应用行为还必须由函数编号命中，不传函数编号时只返回基础行为。同一行为只返回一条")
+    @RequireSpacePermission(value = AuthorizationService.ResourceType.ACTION, operation = AuthorizationService.Operation.READ)
     @PostMapping("/selectable")
     public RestResult<List<OntologyActionInfoVO>> listSelectableActions(@RequestBody @Valid ActionSelectableQueryParam param) {
         return RestResult.ofData(ontologyActionService.listSelectableActions(param.getOntologySpaceId(), param.getOntologyIdentifiers(),
@@ -117,6 +128,7 @@ public class OntologyActionController {
 
     @Operation(summary = "反查引用了给定行为的行为树（主题创建用：按已选行为带出依赖它的树）",
             description = "行为按 id 或 api 定位，两者合并；只返回节点里绑定了这些行为的行为树，并回传命中的行为 api")
+    @RequireSpacePermission(value = AuthorizationService.ResourceType.ACTION, operation = AuthorizationService.Operation.READ)
     @PostMapping("/trees/referencing")
     public RestResult<List<ActionTreeReferencingVO>> listTreesReferencingActions(@RequestBody @Valid ActionTreeReferencingQueryParam param) {
         return RestResult.ofData(ontologyActionService.listTreesReferencingActions(param.getOntologySpaceId(), param.getActionIds(),
@@ -125,6 +137,7 @@ public class OntologyActionController {
 
     
     @Operation(summary = "根据actionApi获取行为详情")
+    @RequireSpacePermission(value = AuthorizationService.ResourceType.ACTION, operation = AuthorizationService.Operation.READ)
     @GetMapping("")
     public RestResult<OntologyActionDetailVO> getActionByApi(@RequestParam(required = true, name = "ontologySpaceId") @Parameter(description = "对象空间id") Integer ontologySpaceId,
                                                              @RequestParam(required = true, name = "actionApi") @Parameter(description = "行为api") String actionApi) {
@@ -132,6 +145,7 @@ public class OntologyActionController {
     }
 
     @Operation(summary = "基础函数多对象公共字段：返回各对象共有（apiName 与类型一致、都已关联数据源）的字段，供前端选查询字段/聚合目标/条件字段")
+    @RequireSpacePermission(value = AuthorizationService.ResourceType.ACTION, operation = AuthorizationService.Operation.READ)
     @PostMapping("/basic-function/common-properties")
     public RestResult<BasicFunctionCommonPropertyVO> basicFunctionCommonProperties(
             @RequestBody @Valid BasicFunctionCommonPropertyParam param) {
@@ -140,6 +154,7 @@ public class OntologyActionController {
 
 
     @Operation(summary = "执行对象单个行为")
+    @RequireSpacePermission(value = AuthorizationService.ResourceType.ACTION, operation = AuthorizationService.Operation.WRITE)
     @PostMapping("/execute")
     public RestResult executeAction(@RequestBody @Valid OntologyActionExecuteParam param) {
         ontologyActionService.executeAction(param);
@@ -148,6 +163,7 @@ public class OntologyActionController {
 
 
     @Operation(summary = "行为测试（真实落库）")
+    @RequireSpacePermission(value = AuthorizationService.ResourceType.ACTION, operation = AuthorizationService.Operation.WRITE)
     @PostMapping("/test")
     public RestResult<ActionTestResultVO> testAction(@RequestBody @Valid ActionTestParam param) {
         return RestResult.ofData(ontologyActionService.testAction(param));
@@ -155,6 +171,7 @@ public class OntologyActionController {
 
 
     @Operation(summary = "执行行为树（单轮，真实落库）")
+    @RequireSpacePermission(value = AuthorizationService.ResourceType.ACTION, operation = AuthorizationService.Operation.WRITE)
     @PostMapping("/tree/execute")
     public RestResult<TreeExecuteResultVO> executeTree(@RequestBody @Valid TreeExecuteParam param) {
         return RestResult.ofData(ontologyActionService.executeTree(param));
@@ -162,6 +179,7 @@ public class OntologyActionController {
 
 
     @Operation(summary = "行为树测试（草稿也可试跑，真实落库）")
+    @RequireSpacePermission(value = AuthorizationService.ResourceType.ACTION, operation = AuthorizationService.Operation.WRITE)
     @PostMapping("/tree/test")
     public RestResult<TreeExecuteResultVO> testTree(@RequestBody @Valid TreeExecuteParam param) {
         return RestResult.ofData(ontologyActionService.testTree(param));
@@ -169,6 +187,7 @@ public class OntologyActionController {
 
 
     @Operation(summary = "批量执行行为树（按对象类型遍历实例，真实落库）")
+    @RequireSpacePermission(value = AuthorizationService.ResourceType.ACTION, operation = AuthorizationService.Operation.WRITE)
     @PostMapping("/tree/executeBatch")
     public RestResult<TreeBatchExecuteResultVO> executeTreeBatch(@RequestBody @Valid TreeBatchExecuteParam param) {
         return RestResult.ofData(ontologyActionService.executeTreeBatch(param));
@@ -176,6 +195,7 @@ public class OntologyActionController {
 
 
     @Operation(summary = "行为树编辑器目录：节点类型与本空间可绑定行为")
+    @RequireSpacePermission(value = AuthorizationService.ResourceType.ACTION, operation = AuthorizationService.Operation.READ)
     @GetMapping("/tree/node-defs")
     public RestResult<TreeDefsVO> getTreeDefs(@RequestParam(required = true, name = "ontologySpaceId") @Parameter(description = "对象空间id") Integer ontologySpaceId) {
         return RestResult.ofData(ontologyActionService.getTreeDefs(ontologySpaceId));
@@ -183,6 +203,7 @@ public class OntologyActionController {
 
 
     @Operation(summary = "创建行为调度")
+    @RequireSpacePermission(value = AuthorizationService.ResourceType.ACTION, operation = AuthorizationService.Operation.WRITE)
     @PostMapping("/scheduling")
     @io.swagger.v3.oas.annotations.parameters.RequestBody(
             description = "行为调度创建请求；task 与 rule 按 type 二选一填充",
@@ -201,6 +222,7 @@ public class OntologyActionController {
     }
 
     @Operation(summary = "编辑行为调度")
+    @RequireSpacePermission(value = AuthorizationService.ResourceType.ACTION, operation = AuthorizationService.Operation.WRITE)
     @PutMapping("/scheduling")
     @io.swagger.v3.oas.annotations.parameters.RequestBody(
             description = "行为调度编辑请求；task 与 rule 按 type 二选一填充",
@@ -220,12 +242,13 @@ public class OntologyActionController {
 
 
     @Operation(summary = "分页查看行为调度列表")
+    @RequireSpacePermission(value = AuthorizationService.ResourceType.ACTION, operation = AuthorizationService.Operation.READ)
     @GetMapping("/scheduling/list")
     public RestResult<Page<ActionSchedulingInfoVO>> listScheduling(@RequestParam(required = false, defaultValue = "1") Integer pageNum,
                                                                    @RequestParam(required = false, defaultValue = "10") Integer pageSize,
                                                                    @RequestParam(required = false) @Parameter(description = "调度名称，模糊匹配") String name,
                                                                    @RequestParam(required = false) @Parameter(description = "TASK/RULE，不传查全部") ActionSchedulingTypeEnum type,
-                                                                   @RequestParam(required = false) @Parameter(description = "空间 id，按行为所属空间过滤，不传查全部") Integer ontologySpaceId) {
+                                                                   @RequestParam(required = true) @SpaceIdVerify @Parameter(description = "空间 id，按行为所属空间过滤") Integer ontologySpaceId) {
 
         Page<ActionSchedulingInfoVO> result = ontologyActionService.listScheduling(pageNum, pageSize, name, type, ontologySpaceId);
         return RestResult.ofData(result);
@@ -233,6 +256,7 @@ public class OntologyActionController {
 
 
     @Operation(summary = "查询行为调度详情")
+    @RequireSpacePermission(value = AuthorizationService.ResourceType.ACTION, operation = AuthorizationService.Operation.READ)
     @GetMapping("/scheduling/detail")
     public RestResult<ActionSchedulingDetailVO> getSchedulingDetailById(@RequestParam(required = true, name = "id") @Parameter(description = "id") Long id,
                                                                         @RequestParam(required = true, name = "type") @Parameter(description = "TASK/RULE") ActionSchedulingTypeEnum type) {
@@ -242,6 +266,7 @@ public class OntologyActionController {
 
 
     @Operation(summary = "删除行为调度")
+    @RequireSpacePermission(value = AuthorizationService.ResourceType.ACTION, operation = AuthorizationService.Operation.WRITE)
     @DeleteMapping("/scheduling/{type}/{id}")
     public RestResult deleteScheduling(@PathVariable(name = "type") ActionSchedulingTypeEnum type, @PathVariable(name = "id") Long id) {
         ontologyActionService.removeScheduling(type, id);
@@ -250,6 +275,7 @@ public class OntologyActionController {
 
 
     @Operation(summary = "查询行为执行结果数据，默认10条最新结果")
+    @RequireSpacePermission(value = AuthorizationService.ResourceType.ACTION, operation = AuthorizationService.Operation.READ)
     @GetMapping("/scheduling/result")
     public RestResult<Page<SchedulingResultVO>> getSchedulingResult(@RequestParam(required = true, name = "id") @Parameter(description = "TASK/RULE 传调度id，MANUAL 传行为id") Long id,
                                                                     @RequestParam(required = true, name = "type") @Parameter(description = "TASK/RULE/MANUAL，手动触发的执行记录查 MANUAL") ActionSchedulingTypeEnum type,
@@ -267,6 +293,7 @@ public class OntologyActionController {
     @Operation(summary = "按行为分页查询执行日志",
             description = "合并该行为的手动执行记录（MANUAL，按行为id记录）与该行为名下定时、规则调度产生的记录（TASK/RULE，按调度id记录），按记录id倒序。"
                     + "行为树手动执行记录挂在树自身名下，传树 api 查")
+    @RequireSpacePermission(value = AuthorizationService.ResourceType.ACTION, operation = AuthorizationService.Operation.READ)
     @GetMapping("/log/list")
     public RestResult<Page<ActionExecuteLogVO>> listExecuteLogs(@RequestParam(required = true, name = "ontologySpaceId") @Parameter(description = "对象空间id") Integer ontologySpaceId,
                                                                 @RequestParam(required = true, name = "actionApi") @Parameter(description = "行为api") String actionApi,
@@ -283,6 +310,7 @@ public class OntologyActionController {
 
 
     @Operation(summary = "启动行为调度")
+    @RequireSpacePermission(value = AuthorizationService.ResourceType.ACTION, operation = AuthorizationService.Operation.WRITE)
     @PostMapping("/scheduling/start/{type}/{id}")
     public RestResult startScheduling(@PathVariable(name = "type") ActionSchedulingTypeEnum type, @PathVariable(name = "id") Long id) {
         ontologyActionService.startScheduling(type, id);
@@ -291,6 +319,7 @@ public class OntologyActionController {
 
 
     @Operation(summary = "暂停行为调度")
+    @RequireSpacePermission(value = AuthorizationService.ResourceType.ACTION, operation = AuthorizationService.Operation.WRITE)
     @PostMapping("/scheduling/stop/{type}/{id}")
     public RestResult stopScheduling(@PathVariable(name = "type") ActionSchedulingTypeEnum type, @PathVariable(name = "id") Long id) {
         ontologyActionService.stopScheduling(type, id);

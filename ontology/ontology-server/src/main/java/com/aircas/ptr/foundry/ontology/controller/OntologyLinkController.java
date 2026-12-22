@@ -1,5 +1,8 @@
 package com.aircas.ptr.foundry.ontology.controller;
 
+import com.aircas.ptr.foundry.ontology.controller.validator.RequireSpacePermission;
+import com.aircas.ptr.foundry.ontology.service.AuthorizationService;
+
 import com.aircas.ptr.foundry.common.base.RestResult;
 import com.aircas.ptr.foundry.ontology.model.enums.OntologyLinkDirectionEnum;
 import com.aircas.ptr.foundry.ontology.controller.validator.OntologyIdVerify;
@@ -32,6 +35,7 @@ public class OntologyLinkController {
     @Resource
     private OntologyLinkGroupService ontologyLinkGroupService;
 
+    @RequireSpacePermission(value = AuthorizationService.ResourceType.RELATION, operation = AuthorizationService.Operation.WRITE)
     @PostMapping("")
     @Operation(summary = "创建对象之间的关系")
     public RestResult createLink(@RequestBody OntologyLinkCreateParam linkCreateParam) {
@@ -39,6 +43,7 @@ public class OntologyLinkController {
         return RestResult.success();
     }
 
+    @RequireSpacePermission(value = AuthorizationService.ResourceType.RELATION, operation = AuthorizationService.Operation.WRITE)
     @PutMapping("")
     @Operation(summary = "更新对象关系（名称/api名称/备注）")
     public RestResult updateLink(@RequestBody @Valid OntologyLinkUpdateParam linkUpdateParam) {
@@ -46,6 +51,7 @@ public class OntologyLinkController {
         return RestResult.success();
     }
 
+    @RequireSpacePermission(value = AuthorizationService.ResourceType.RELATION, operation = AuthorizationService.Operation.READ)
     @GetMapping("")
     @Operation(summary = "根据link uniqid查询关系")
     public RestResult<OntologyLinkInfoVO> getLinkByUniqueIdentifier(@RequestParam(required = true, name = "uniqueIdentifier") @Parameter(description = "uniqueIdentifier") String uniqueIdentifier) {
@@ -53,6 +59,7 @@ public class OntologyLinkController {
     }
 
 
+    @RequireSpacePermission(value = AuthorizationService.ResourceType.RELATION, operation = AuthorizationService.Operation.READ)
     @GetMapping("/objects")
     @Operation(summary = "根据关系id查询关系两侧的对象（对象名称、对象id等）")
     public RestResult<OntologyLinkObjectsVO> getLinkObjectsByUniqueIdentifier(
@@ -61,6 +68,7 @@ public class OntologyLinkController {
     }
 
 
+    @RequireSpacePermission(value = AuthorizationService.ResourceType.RELATION, operation = AuthorizationService.Operation.READ)
     @GetMapping("/list")
     @Operation(summary = "分页查询空间内的关系，支持按关系名称模糊匹配，返回关系id、关系名称及关系两侧的对象")
     public RestResult<Page<OntologyLinkObjectsVO>> pageGetLinkObjects(@RequestParam(required = true, name = "spaceId") @Parameter(description = "对象空间id") Integer spaceId,
@@ -71,6 +79,7 @@ public class OntologyLinkController {
     }
 
 
+    @RequireSpacePermission(value = AuthorizationService.ResourceType.RELATION, operation = AuthorizationService.Operation.WRITE)
     @DeleteMapping("/{linkUniqIdentifier}")
     @Operation(summary = "根据link uniqid删除关系")
     public RestResult deleteLinkByUniqueIdentifier(@PathVariable(required = true, name = "linkUniqIdentifier") String linkUniqIdentifier) {
@@ -78,6 +87,7 @@ public class OntologyLinkController {
         return RestResult.success();
     }
 
+    @RequireSpacePermission(value = AuthorizationService.ResourceType.RELATION, operation = AuthorizationService.Operation.READ)
     @GetMapping("/ontology_meta")
     @Operation(summary = "查询与对象关联的其他对象")
     public RestResult<List<OntologyMetaInfoVO>> getLinkedOntology(@RequestParam(required = true, name = "ontologyUniqueIdentifier") @Parameter(description = "对象uniqueIdentifier")
@@ -86,6 +96,7 @@ public class OntologyLinkController {
     }
 
 
+    @RequireSpacePermission(value = AuthorizationService.ResourceType.RELATION, operation = AuthorizationService.Operation.READ)
     @GetMapping("/by_ontology")
     @Operation(summary = "根据对象id查询关系(1跳)")
     public RestResult<List<OntologyLinkInfoVO>> getLinkByOntologyUniqueIdentifier(@RequestParam(required = true, name = "ontologyUniqueIdentifier") @Parameter(description = "对象uniqueIdentifier")
@@ -94,6 +105,7 @@ public class OntologyLinkController {
         return RestResult.ofData(ontologyLinkGroupService.getLinksByOntologyUniqueIdentifier(ontologyUniqueIdentifier, direction));
     }
 
+    @RequireSpacePermission(value = AuthorizationService.ResourceType.RELATION, operation = AuthorizationService.Operation.READ)
     @GetMapping("/by_group")
     @Operation(summary = "根据group id查询组内对象所有关系(1跳)")
     public RestResult<List<OntologyLinkInfoVO>> getLinkByGroupId(@RequestParam(required = false, name = "groupId") @Parameter(description = "分组id") String groupId) {
@@ -101,12 +113,14 @@ public class OntologyLinkController {
         return RestResult.ofData(result);
     }
 
+    @RequireSpacePermission(value = AuthorizationService.ResourceType.RELATION, operation = AuthorizationService.Operation.READ)
     @GetMapping("/by_category")
     @Operation(summary = "根据关系分类id查询关系列表")
     public RestResult<List<OntologyLinkInfoVO>> getByCategoryId(@RequestParam(name = "categoryId", required = false) @Parameter(description = "关系分类id，不传则查询全部关系") Integer categoryId) {
         return RestResult.ofData(ontologyLinkGroupService.getByCategoryId(categoryId));
     }
 
+    @RequireSpacePermission(value = AuthorizationService.ResourceType.RELATION, operation = AuthorizationService.Operation.READ)
     @GetMapping("/graph")
     @Operation(summary = "查询关系图数据(对象-关系-对象)，需传空间id；传对象id则以该对象为中心返回其关系，不传则返回本空间全部关系图")
     public RestResult<OntologyLinkGraphVO> getLinkGraph(@RequestParam(name = "spaceId") @Parameter(description = "对象空间id") Integer spaceId,

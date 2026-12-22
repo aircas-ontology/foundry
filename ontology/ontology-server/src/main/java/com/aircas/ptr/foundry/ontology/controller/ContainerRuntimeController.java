@@ -1,5 +1,9 @@
 package com.aircas.ptr.foundry.ontology.controller;
 
+import com.aircas.ptr.foundry.ontology.controller.validator.RequireSpacePermission;
+import com.aircas.ptr.foundry.ontology.controller.validator.SpaceIdVerify;
+import com.aircas.ptr.foundry.ontology.service.AuthorizationService;
+
 import com.aircas.ptr.foundry.common.base.RestResult;
 import com.aircas.ptr.foundry.ontology.model.po.FunctionContainerInstance;
 import com.aircas.ptr.foundry.ontology.model.vo.ContainerRuntimeVO;
@@ -43,14 +47,16 @@ public class ContainerRuntimeController {
     @Resource
     private ContainerNodeForwarder containerNodeForwarder;
 
-    @Operation(summary = "列出容器运行实例（启停管理页数据源；spaceId 为空则列全部）")
+    @Operation(summary = "列出容器运行实例（按空间过滤）")
+    @RequireSpacePermission(value = AuthorizationService.ResourceType.FUNCTION, operation = AuthorizationService.Operation.READ)
     @GetMapping("/list")
-    public RestResult<List<ContainerRuntimeVO>> list(@RequestParam(required = false) Integer spaceId) {
+    public RestResult<List<ContainerRuntimeVO>> list(@RequestParam(required = true) @SpaceIdVerify Integer spaceId) {
         List<FunctionContainerInstance> instances = containerLifecycleService.listBySpace(spaceId);
         return RestResult.ofData(instances.stream().map(ContainerRuntimeVO::from).collect(Collectors.toList()));
     }
 
     @Operation(summary = "启动容器（幂等：非可启动态直接返回当前态）")
+    @RequireSpacePermission(value = AuthorizationService.ResourceType.FUNCTION, operation = AuthorizationService.Operation.WRITE)
     @PostMapping("/start")
     public RestResult<ContainerRuntimeVO> start(@RequestParam String containerKey) {
         return RestResult.ofData(control(containerKey, "启动",
@@ -58,6 +64,7 @@ public class ContainerRuntimeController {
     }
 
     @Operation(summary = "停止并移除容器（幂等：未启动或已停止不报错）")
+    @RequireSpacePermission(value = AuthorizationService.ResourceType.FUNCTION, operation = AuthorizationService.Operation.WRITE)
     @PostMapping("/stop")
     public RestResult<ContainerRuntimeVO> stop(@RequestParam String containerKey) {
         return RestResult.ofData(control(containerKey, "停止",
@@ -65,6 +72,7 @@ public class ContainerRuntimeController {
     }
 
     @Operation(summary = "重启容器（先停后启）")
+    @RequireSpacePermission(value = AuthorizationService.ResourceType.FUNCTION, operation = AuthorizationService.Operation.WRITE)
     @PostMapping("/restart")
     public RestResult<ContainerRuntimeVO> restart(@RequestParam String containerKey) {
         return RestResult.ofData(control(containerKey, "重启",
@@ -72,6 +80,7 @@ public class ContainerRuntimeController {
     }
 
     @Operation(summary = "刷新容器状态（docker inspect 回查真实运行态并落库）")
+    @RequireSpacePermission(value = AuthorizationService.ResourceType.FUNCTION, operation = AuthorizationService.Operation.WRITE)
     @PostMapping("/refresh")
     public RestResult<ContainerRuntimeVO> refresh(@RequestParam String containerKey) {
         return RestResult.ofData(control(containerKey, "状态刷新",
@@ -79,6 +88,7 @@ public class ContainerRuntimeController {
     }
 
     @Operation(summary = "清理容器算子磁盘文件与实例记录（多节点删除转发入口，归属节点本地执行）")
+    @RequireSpacePermission(value = AuthorizationService.ResourceType.FUNCTION, operation = AuthorizationService.Operation.WRITE)
     @PostMapping("/cleanup_files")
     public RestResult<Void> cleanupFiles(@RequestParam String containerKey) {
         functionService.cleanupContainerLocal(containerKey);

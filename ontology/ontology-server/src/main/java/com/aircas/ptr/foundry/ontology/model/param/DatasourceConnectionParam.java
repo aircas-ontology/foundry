@@ -1,7 +1,9 @@
 package com.aircas.ptr.foundry.ontology.model.param;
 
+import com.aircas.ptr.foundry.ontology.controller.validator.SpaceIdVerify;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import lombok.AllArgsConstructor;
 import lombok.Data;
@@ -22,8 +24,10 @@ import lombok.experimental.Accessors;
 @Schema(description = "数据源连接配置入参")
 public class DatasourceConnectionParam {
 
-    @Schema(name = "spaceId", description = "归属的对象空间 id（每个空间至多一条数据源记录，重复报 400）", example = "1")
+    @Schema(name = "spaceId", description = "归属的对象空间 id", example = "1", required = true)
 
+    @NotNull(message = "spaceId is null")
+    @SpaceIdVerify
     private Integer spaceId;
 
     @Schema(name = "name", description = "数据源名称（允许重复）", example = "生产订单库")

@@ -1,5 +1,8 @@
 package com.aircas.ptr.foundry.ontology.controller;
 
+import com.aircas.ptr.foundry.ontology.controller.validator.RequireSpacePermission;
+import com.aircas.ptr.foundry.ontology.service.AuthorizationService;
+
 import com.aircas.ptr.foundry.common.base.RestResult;
 import com.aircas.ptr.foundry.ontology.controller.validator.SpaceIdVerify;
 import com.aircas.ptr.foundry.ontology.model.param.ActionCategoryCreateParam;
@@ -34,6 +37,7 @@ public class ActionCategoryController {
     private final ActionCategoryService actionCategoryService;
 
 
+    @RequireSpacePermission(value = AuthorizationService.ResourceType.ACTION, operation = AuthorizationService.Operation.WRITE)
     @PostMapping
     @Operation(summary = "创建行为分类体系树")
     public RestResult createActionCategory(@RequestBody @Valid ActionCategoryCreateParam param) {
@@ -42,6 +46,7 @@ public class ActionCategoryController {
     }
 
 
+    @RequireSpacePermission(value = AuthorizationService.ResourceType.ACTION, operation = AuthorizationService.Operation.WRITE)
     @PutMapping
     @Operation(summary = "修改行为分类名称、父节点")
     public RestResult updateActionCategory(@RequestBody @Valid ActionCategoryUpdateParam param) {
@@ -50,6 +55,7 @@ public class ActionCategoryController {
     }
 
 
+    @RequireSpacePermission(value = AuthorizationService.ResourceType.ACTION, operation = AuthorizationService.Operation.WRITE)
     @DeleteMapping
     @Operation(summary = "删除行为分类树")
     public RestResult deleteActionCategory(@RequestBody @Valid ActionCategoryDeleteParam param) {
@@ -58,6 +64,7 @@ public class ActionCategoryController {
     }
 
 
+    @RequireSpacePermission(value = AuthorizationService.ResourceType.ACTION, operation = AuthorizationService.Operation.READ)
     @GetMapping("/tree")
     @Operation(summary = "查询行为分类体系树")
     public RestResult<ActionCategoryVO> getActionCategoryTree(@RequestParam(required = true, name = "spaceId")
@@ -67,6 +74,7 @@ public class ActionCategoryController {
         return RestResult.ofData(res);
     }
 
+    @RequireSpacePermission(value = AuthorizationService.ResourceType.ACTION, operation = AuthorizationService.Operation.READ)
     @GetMapping("/list")
     @Operation(summary = "查询行为分类列表（扁平结构，不分页）")
     public RestResult<List<ActionCategory>> getActionCategoryList(@RequestParam(required = true, name = "spaceId")

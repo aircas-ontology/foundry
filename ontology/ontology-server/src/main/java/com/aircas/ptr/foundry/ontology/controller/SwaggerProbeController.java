@@ -1,5 +1,8 @@
 package com.aircas.ptr.foundry.ontology.controller;
 
+import com.aircas.ptr.foundry.ontology.controller.validator.RequireSpacePermission;
+import com.aircas.ptr.foundry.ontology.service.AuthorizationService;
+
 import com.aircas.ptr.foundry.common.base.RestResult;
 import com.aircas.ptr.foundry.common.exception.BusinessException;
 import com.aircas.ptr.foundry.ontology.config.ContainerOperatorProperties;
@@ -50,6 +53,7 @@ public class SwaggerProbeController {
     private ContainerOperatorProperties properties;
 
     @Operation(summary = "上传 Swagger/OpenAPI 文档（json/yaml/yml），返回文档信息与存储路径")
+    @RequireSpacePermission(value = AuthorizationService.ResourceType.FUNCTION, operation = AuthorizationService.Operation.WRITE)
     @PostMapping("/upload_doc")
     public RestResult<ContainerInterfaceDoc> uploadDoc(@RequestParam("file") MultipartFile file) {
         String fileName = sanitizeFileName(file);
@@ -73,12 +77,14 @@ public class SwaggerProbeController {
     }
 
     @Operation(summary = "探查接口文档，解析出接口列表（名称/方法/路径/出入参）")
+    @RequireSpacePermission(value = AuthorizationService.ResourceType.FUNCTION, operation = AuthorizationService.Operation.READ)
     @PostMapping("/probe_interfaces")
     public RestResult<List<ContainerInterface>> probeInterfaces(@RequestBody @Valid ContainerProbeParam param) {
         return RestResult.ofData(openApiProbeService.probe(param.getDocPath()));
     }
 
     @Operation(summary = "将探查到的接口转换为外部API算子配置（ExternalApiConfig），方便一键填充出入参")
+    @RequireSpacePermission(value = AuthorizationService.ResourceType.FUNCTION, operation = AuthorizationService.Operation.WRITE)
     @PostMapping("/to_external_api")
     public RestResult<ExternalApiConfig> toExternalApi(@RequestBody @Valid SwaggerConvertParam param) {
         return RestResult.ofData(openApiProbeService.toExternalApiConfig(param.getInterfaceSpec(), param.getBaseUrl()));

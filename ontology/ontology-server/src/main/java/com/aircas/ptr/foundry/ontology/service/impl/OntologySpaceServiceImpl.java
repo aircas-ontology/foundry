@@ -49,6 +49,8 @@ import com.aircas.ptr.foundry.ontology.model.po.ActionCategory;
 import com.aircas.ptr.foundry.ontology.model.po.PropertyCategory;
 import com.aircas.ptr.foundry.ontology.model.po.OntologyMeta;
 import com.aircas.ptr.foundry.ontology.model.po.OntologySpace;
+import com.aircas.ptr.foundry.ontology.model.po.UserSpaceRole;
+import com.aircas.ptr.foundry.ontology.model.po.SysRole;
 import com.aircas.ptr.foundry.ontology.model.view.OntologyStatisticsCountView;
 import com.aircas.ptr.foundry.ontology.model.view.SpaceStatisticsCountView;
 import com.aircas.ptr.foundry.ontology.model.vo.OntologySpaceCanvasCreateVO;
@@ -63,6 +65,7 @@ import com.aircas.ptr.foundry.ontology.service.OntologyLinkCategoryService;
 import com.aircas.ptr.foundry.ontology.service.OntologyPropertyService;
 import com.aircas.ptr.foundry.ontology.service.PropertyCategoryService;
 import com.aircas.ptr.foundry.ontology.service.OntologySpaceService;
+import com.aircas.ptr.foundry.ontology.service.AuthorizationService;
 import com.aircas.ptr.foundry.ontology.service.TableMetadataService;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
@@ -128,8 +131,6 @@ import java.util.stream.Stream;
 public class OntologySpaceServiceImpl extends ServiceImpl<OntologySpaceMapper, OntologySpace> implements OntologySpaceService {
 
     // 管理员可查看全部主题，不按创建人过滤
-    private static final Set<String> TOPIC_ADMIN_USERNAMES = Set.of("admin", "admin1");
-
     private static final String CONFLICT_TYPE_ONTOLOGY = "ONTOLOGY";
     private static final String CONFLICT_TYPE_PROPERTY = "PROPERTY";
     private static final String CONFLICT_TYPE_LINK = "LINK";
@@ -189,6 +190,12 @@ public class OntologySpaceServiceImpl extends ServiceImpl<OntologySpaceMapper, O
 
     private final SubspacePropertyFilterMapper subspacePropertyFilterMapper;
 
+    private final UserSpaceRoleMapper userSpaceRoleMapper;
+
+    private final SysRoleMapper sysRoleMapper;
+
+    private final AuthorizationService authorizationService;
+
     // 导入的是历史导出文件，字段会随版本增删，未知字段一律忽略
     private final ObjectMapper jsonMapper = new ObjectMapper()
             .disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES);
@@ -224,6 +231,7 @@ public class OntologySpaceServiceImpl extends ServiceImpl<OntologySpaceMapper, O
                 .type(type)
                 .build();
         spaceMapper.insert(ontologySpace);
+        grantCreatorAsOwner(ontologySpace.getId());
         //create new schema &  table_filed_mapping table
         tableMetadataService.initSpaceSchema(param.getApiName());
         // 默认创建对象（本地对象）分类树根节点
@@ -235,11 +243,32 @@ public class OntologySpaceServiceImpl extends ServiceImpl<OntologySpaceMapper, O
         return ontologySpace.getId();
     }
 
+    private void grantCreatorAsOwner(Integer spaceId) {
+        var userContext = UserContextHolder.get();
+        if (userContext == null || userContext.getUserId() == null) {
+            return;
+        }
+        SysRole spaceAdmin = sysRoleMapper.selectOne(new LambdaQueryWrapper<SysRole>()
+                .eq(SysRole::getRoleCode, AuthorizationService.ROLE_SPACE_ADMIN)
+                .last("limit 1"));
+        if (spaceAdmin == null) {
+            return;
+        }
+        userSpaceRoleMapper.insert(UserSpaceRole.builder()
+                .spaceId(spaceId)
+                .userId(userContext.getUserId())
+                .roleId(spaceAdmin.getId())
+                .grantedBy(userContext.getUserId())
+                .build());
+    }
+
     @Transactional(transactionManager = "chainedTransactionManager", rollbackFor = Exception.class)
     @Override
     public OntologySpaceCanvasCreateVO createSpaceWithCanvasContent(OntologySpaceCanvasCreateParam param) {
         Integer spaceId = param.getSpaceId();
         PreconditionUtils.checkNotNull(spaceId, "spaceId is empty", HttpStatus.BAD_REQUEST);
+        authorizationService.requireSpacePermission(spaceId, AuthorizationService.ResourceType.SPACE,
+                AuthorizationService.Operation.WRITE);
         // 锁空间行，让同一空间的画布保存串行执行，避免两个请求同时基于旧快照互相覆盖
         var space = spaceMapper.selectOne(new LambdaQueryWrapper<OntologySpace>()
                 .eq(OntologySpace::getId, spaceId)
@@ -1451,6 +1480,8 @@ public class OntologySpaceServiceImpl extends ServiceImpl<OntologySpaceMapper, O
     @Transactional(transactionManager = "mainTransactionManager")
     @Override
     public void updateSpace(OntologySpaceUpdateParam param) {
+        authorizationService.requireSpacePermission(param.getSpaceId(), AuthorizationService.ResourceType.SPACE,
+                AuthorizationService.Operation.WRITE);
         //check param
         var space = spaceMapper.selectById(param.getSpaceId());
         PreconditionUtils.checkNotNull(space, "空间id不存在", HttpStatus.BAD_REQUEST);
@@ -1462,17 +1493,7 @@ public class OntologySpaceServiceImpl extends ServiceImpl<OntologySpaceMapper, O
 
     @Override
     public List<OntologySpaceVO> querySpace(Integer type) {
-        var userContext = UserContextHolder.get();
-        List<OntologySpace> spaces;
-        if (SpaceTypeEnum.TOPIC.getValue().equals(SpaceTypeEnum.normalize(type))) {
-            spaces = listAuthorizedTopics();
-        } else {
-            // 空间：当前用户配置了绑定空间时仅返回该空间，未配置则返回全部空间
-            var bindSpaceId = userContext == null ? null : userContext.getSpaceId();
-            spaces = list(new LambdaQueryWrapper<OntologySpace>()
-                    .eq(OntologySpace::getType, SpaceTypeEnum.SPACE.getValue())
-                    .eq(bindSpaceId != null, OntologySpace::getId, bindSpaceId));
-        }
+        List<OntologySpace> spaces = listVisibleSpaces(SpaceTypeEnum.normalize(type));
         if (CollectionUtils.isEmpty(spaces)) {
             return Lists.newArrayList();
         }
@@ -1542,10 +1563,13 @@ public class OntologySpaceServiceImpl extends ServiceImpl<OntologySpaceMapper, O
         if (StringUtils.isEmpty(name)) {
             return Lists.newArrayList();
         }
-        var userContext = UserContextHolder.get();
-        var bindSpaceId = userContext == null ? null : userContext.getSpaceId();
+        var visibleSpaceIds = authorizationService.visibleSpaceIds();
+        if (visibleSpaceIds != null && visibleSpaceIds.isEmpty()) {
+            return Lists.newArrayList();
+        }
         var spaces = list(new LambdaQueryWrapper<OntologySpace>()
-                .eq(bindSpaceId != null, OntologySpace::getId, bindSpaceId)
+                .in(visibleSpaceIds != null, OntologySpace::getId,
+                        visibleSpaceIds == null ? List.of() : visibleSpaceIds)
                 .and(w -> w.eq(OntologySpace::getApiName, name)
                         .or().eq(OntologySpace::getDisplayName, name)));
         if (CollectionUtils.isEmpty(spaces)) {
@@ -1594,26 +1618,30 @@ public class OntologySpaceServiceImpl extends ServiceImpl<OntologySpaceMapper, O
 
     @Override
     public OntologySpaceStatisticVO getStatistic(Integer spaceId) {
+        authorizationService.requireSpacePermission(spaceId, AuthorizationService.ResourceType.SPACE,
+                AuthorizationService.Operation.READ);
         //check space
         var space = spaceMapper.selectById(spaceId);
         PreconditionUtils.checkNotNull(space, "空间id不存在", HttpStatus.BAD_REQUEST);
         return buildStatistic(space);
     }
 
-    /**
-     * 当前用户可见的主题。
-     *
-     * <p>主题即 ontology_space 中 type=TOPIC 的行，可见性口径为"创建人=当前用户"，
-     * admin/admin1 不限创建人。GET /space?type=1 与主题统计接口共用此方法，避免两处口径漂移。</p>
-     */
     private List<OntologySpace> listAuthorizedTopics() {
-        var userContext = UserContextHolder.get();
-        var username = userContext == null ? null : userContext.getUsername();
-        var skipUserFilter = username != null && TOPIC_ADMIN_USERNAMES.contains(username);
-        return list(new LambdaQueryWrapper<OntologySpace>()
-                .eq(OntologySpace::getType, SpaceTypeEnum.TOPIC.getValue())
-                .eq(!skipUserFilter, OntologySpace::getUsername, username)
-                .orderByDesc(OntologySpace::getId));
+        return listVisibleSpaces(SpaceTypeEnum.TOPIC.getValue());
+    }
+
+    private List<OntologySpace> listVisibleSpaces(Integer type) {
+        var visibleSpaceIds = authorizationService.visibleSpaceIds();
+        var wrapper = new LambdaQueryWrapper<OntologySpace>()
+                .eq(OntologySpace::getType, SpaceTypeEnum.normalize(type))
+                .orderByDesc(OntologySpace::getId);
+        if (visibleSpaceIds != null) {
+            if (visibleSpaceIds.isEmpty()) {
+                return Lists.newArrayList();
+            }
+            wrapper.in(OntologySpace::getId, visibleSpaceIds);
+        }
+        return list(wrapper);
     }
 
     @Override
@@ -1767,6 +1795,8 @@ public class OntologySpaceServiceImpl extends ServiceImpl<OntologySpaceMapper, O
     @Transactional(transactionManager = "mainTransactionManager")
     @Override
     public void deleteSpace(Integer spaceId) {
+        authorizationService.requireSpacePermission(spaceId, AuthorizationService.ResourceType.SPACE,
+                AuthorizationService.Operation.WRITE);
         //check param
         var space = spaceMapper.selectById(spaceId);
         PreconditionUtils.checkNotNull(space, "空间id不存在", HttpStatus.BAD_REQUEST);
@@ -1777,6 +1807,8 @@ public class OntologySpaceServiceImpl extends ServiceImpl<OntologySpaceMapper, O
         //delete links and link categories：不清理会留下指向已删空间的孤儿关系，使全局概览数大于各空间之和
         linkMapper.delete(new LambdaQueryWrapper<OntologyLinkGroup>().eq(OntologyLinkGroup::getOntologySpaceId, spaceId));
         ontologyLinkCategoryMapper.delete(new LambdaQueryWrapper<OntologyLinkCategory>().eq(OntologyLinkCategory::getOntologySpaceId, spaceId));
+        userSpaceRoleMapper.delete(new LambdaQueryWrapper<UserSpaceRole>()
+                .eq(UserSpaceRole::getSpaceId, spaceId));
         //delete space
         removeById(spaceId);
     }
@@ -1873,6 +1905,8 @@ public class OntologySpaceServiceImpl extends ServiceImpl<OntologySpaceMapper, O
     @Override
     @SneakyThrows
     public List<String> importOntologySpaceToTarget(Integer targetSpaceId, MultipartFile file) {
+        authorizationService.requireSpacePermission(targetSpaceId, AuthorizationService.ResourceType.SPACE,
+                AuthorizationService.Operation.WRITE);
         InputStream inputStream = file.getInputStream();
         var spaceCreateDTO = jsonMapper.readValue(inputStream, new TypeReference<OntologySpaceCreateDTO>() {
         });
@@ -2026,6 +2060,8 @@ public class OntologySpaceServiceImpl extends ServiceImpl<OntologySpaceMapper, O
 
     @Override
     public OntologySpaceCreateDTO exportOntologySpace(Integer spaceId, OntologyExportTypeEnum exportType) {
+        authorizationService.requireSpacePermission(spaceId, AuthorizationService.ResourceType.SPACE,
+                AuthorizationService.Operation.READ);
         var space = getById(spaceId);
         PreconditionUtils.checkNotNull(space, "对象空间不存在:" + spaceId);
 

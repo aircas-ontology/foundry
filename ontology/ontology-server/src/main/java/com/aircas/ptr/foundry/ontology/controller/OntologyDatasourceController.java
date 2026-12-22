@@ -1,5 +1,8 @@
 package com.aircas.ptr.foundry.ontology.controller;
 
+import com.aircas.ptr.foundry.ontology.controller.validator.RequireSpacePermission;
+import com.aircas.ptr.foundry.ontology.service.AuthorizationService;
+
 import com.aircas.ptr.foundry.common.base.RestResult;
 import com.aircas.ptr.foundry.ontology.model.vo.DatasourceTableVO;
 import com.aircas.ptr.foundry.ontology.model.vo.TableColumnDescVO;
@@ -23,6 +26,7 @@ public class OntologyDatasourceController {
     @Resource
     private TableMetadataService tableMetadataService;
 
+    @RequireSpacePermission(value = AuthorizationService.ResourceType.OBJECT, operation = AuthorizationService.Operation.READ)
     @GetMapping("/column")
     @Operation(summary = "根据对象空间和表名查询字段信息")
     public RestResult<List<TableColumnDescVO>> getColumns(
@@ -31,6 +35,7 @@ public class OntologyDatasourceController {
         return RestResult.ofData(tableMetadataService.getColumns(spaceId, dataSourceId));
     }
 
+    @RequireSpacePermission(value = AuthorizationService.ResourceType.OBJECT, operation = AuthorizationService.Operation.READ)
     @GetMapping("/table")
     @Operation(summary = "搜索查询对象空间下数据源列表")
     public RestResult<Page<DatasourceTableVO>> getTables(
@@ -42,6 +47,7 @@ public class OntologyDatasourceController {
     }
 
 
+    @RequireSpacePermission(value = AuthorizationService.ResourceType.OBJECT, operation = AuthorizationService.Operation.WRITE)
     @DeleteMapping("/drop_datasource/{schemaName}/{dataSourceId}")
     @Operation(summary = "删除表")
     public RestResult dropDataSource(@PathVariable("schemaName") String schemaName,
@@ -50,6 +56,7 @@ public class OntologyDatasourceController {
         return RestResult.success();
     }
 
+    @RequireSpacePermission(value = AuthorizationService.ResourceType.OBJECT, operation = AuthorizationService.Operation.WRITE)
     @DeleteMapping("/drop_columns/{schemaName}/{dataSourceId}")
     @Operation(summary = "删除列")
     public RestResult dropColumns(

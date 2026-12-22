@@ -1,10 +1,12 @@
 package com.aircas.ptr.foundry.ontology.model.param;
 
+import com.aircas.ptr.foundry.ontology.controller.validator.SpaceIdVerify;
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
+import jakarta.validation.constraints.NotNull;
 
 /**
  * 函数编排校验请求。
@@ -25,6 +27,8 @@ public class CompositeValidateParam {
     @Schema(name = "compositeConfig", description = "待校验的编排定义，为空时取 functionApi 已落库的定义")
     private CompositeConfig compositeConfig;
 
-    @Schema(name = "ontologySpaceId", description = "对象空间id（compositeConfig 为空、需按 functionApi 读库取定义时必传）")
+    @Schema(name = "ontologySpaceId", description = "对象空间id（必传）", required = true)
+    @NotNull(message = "ontologySpaceId is null")
+    @SpaceIdVerify
     private Integer ontologySpaceId;
 }

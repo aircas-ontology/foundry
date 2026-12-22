@@ -1,6 +1,7 @@
 package com.aircas.ptr.foundry.ontology.model.param;
 
 import com.aircas.ptr.foundry.ontology.controller.validator.OntologyIdVerify;
+import com.aircas.ptr.foundry.ontology.controller.validator.SpaceIdVerify;
 import com.aircas.ptr.foundry.ontology.model.enums.ActionKindEnum;
 import com.aircas.ptr.foundry.ontology.model.enums.ActionOperationEnum;
 import com.aircas.ptr.foundry.ontology.model.enums.ActionOutputModeEnum;
@@ -34,7 +35,9 @@ public class ActionCreateOrUpdateParam {
     @Schema(name = "ontologyIdentifier", description = "对象id，即行为的操作范围；基础行为（基础函数除外）绑了属性/关系时必填，只建空壳草稿可不传；应用行为可不传；行为树不传", example = "abcdef")
     private String ontologyIdentifier;
 
-    @Schema(name = "ontologySpaceId", description = "所属对象空间id；行为由对象id反查得到，行为树没有对象id，必须自己传", example = "1")
+    @Schema(name = "ontologySpaceId", description = "所属对象空间id", example = "1", required = true)
+    @NotNull(message = "ontologySpaceId is null")
+    @SpaceIdVerify
     private Integer ontologySpaceId;
 
     @Schema(name = "icon", description = "图片url", example = "http://192.168.9.11/aa.jpeg", required = true)

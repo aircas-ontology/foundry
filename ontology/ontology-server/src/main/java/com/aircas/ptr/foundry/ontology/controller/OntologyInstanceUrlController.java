@@ -1,5 +1,8 @@
 package com.aircas.ptr.foundry.ontology.controller;
 
+import com.aircas.ptr.foundry.ontology.controller.validator.RequireSpacePermission;
+import com.aircas.ptr.foundry.ontology.service.AuthorizationService;
+
 import com.aircas.ptr.foundry.common.base.RestResult;
 import com.aircas.ptr.foundry.ontology.controller.validator.SpaceIdVerify;
 import com.aircas.ptr.foundry.ontology.model.param.OntologyInstanceUrlSaveParam;
@@ -39,12 +42,14 @@ public class OntologyInstanceUrlController {
     private final OntologyInstanceUrlService ontologyInstanceUrlService;
 
     @Operation(summary = "保存实例 URL（按空间+对象+实例唯一，已存在则覆盖 url 并把存入时间刷成本次时间）")
+    @RequireSpacePermission(value = AuthorizationService.ResourceType.OBJECT, operation = AuthorizationService.Operation.WRITE)
     @PostMapping
     public RestResult<OntologyInstanceUrlVO> save(@RequestBody @Valid OntologyInstanceUrlSaveParam param) {
         return RestResult.ofData(ontologyInstanceUrlService.saveInstanceUrl(param));
     }
 
     @Operation(summary = "查询实例 URL（spaceId 必填；objectId / instanceId 不传则查该空间下全部，按存入时间倒序）")
+    @RequireSpacePermission(value = AuthorizationService.ResourceType.OBJECT, operation = AuthorizationService.Operation.READ)
     @GetMapping("/list")
     public RestResult<List<OntologyInstanceUrlVO>> list(
             @RequestParam @SpaceIdVerify @Parameter(description = "对象空间 id") Integer spaceId,

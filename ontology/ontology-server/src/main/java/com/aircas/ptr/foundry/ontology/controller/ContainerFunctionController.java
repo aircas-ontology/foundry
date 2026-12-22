@@ -1,5 +1,8 @@
 package com.aircas.ptr.foundry.ontology.controller;
 
+import com.aircas.ptr.foundry.ontology.controller.validator.RequireSpacePermission;
+import com.aircas.ptr.foundry.ontology.service.AuthorizationService;
+
 import com.aircas.ptr.foundry.common.base.RestResult;
 import com.aircas.ptr.foundry.ontology.model.dto.container.ContainerImageInfo;
 import com.aircas.ptr.foundry.ontology.model.dto.container.ContainerInterface;
@@ -32,18 +35,21 @@ public class ContainerFunctionController {
     private ContainerFunctionService containerFunctionService;
 
     @Operation(summary = "上传镜像（tar/tar.gz），校验镜像架构（container-operator.allowed-architectures）并返回镜像信息")
+    @RequireSpacePermission(value = AuthorizationService.ResourceType.FUNCTION, operation = AuthorizationService.Operation.WRITE)
     @PostMapping("/upload_image")
     public RestResult<ContainerImageInfo> uploadImage(@RequestParam("file") MultipartFile file) {
         return RestResult.ofData(containerFunctionService.uploadImage(file));
     }
 
     @Operation(summary = "上传接口文档（json/yaml/yml），返回文档信息与存储路径")
+    @RequireSpacePermission(value = AuthorizationService.ResourceType.FUNCTION, operation = AuthorizationService.Operation.WRITE)
     @PostMapping("/upload_doc")
     public RestResult<ContainerInterfaceDoc> uploadDoc(@RequestParam("file") MultipartFile file) {
         return RestResult.ofData(containerFunctionService.uploadDoc(file));
     }
 
     @Operation(summary = "探查接口文档，解析出接口列表（名称/api/请求方式/路径/描述/出入参）")
+    @RequireSpacePermission(value = AuthorizationService.ResourceType.FUNCTION, operation = AuthorizationService.Operation.READ)
     @PostMapping("/probe_interfaces")
     public RestResult<List<ContainerInterface>> probeInterfaces(@RequestBody @Valid ContainerProbeParam param) {
         return RestResult.ofData(containerFunctionService.probeInterfaces(param.getDocPath()));

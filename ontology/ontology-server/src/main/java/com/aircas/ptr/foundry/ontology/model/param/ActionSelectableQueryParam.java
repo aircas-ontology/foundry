@@ -1,5 +1,6 @@
 package com.aircas.ptr.foundry.ontology.model.param;
 
+import com.aircas.ptr.foundry.ontology.controller.validator.SpaceIdVerify;
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.AllArgsConstructor;
 import lombok.Data;
@@ -8,6 +9,7 @@ import lombok.experimental.Accessors;
 import lombok.experimental.SuperBuilder;
 
 import java.util.List;
+import jakarta.validation.constraints.NotNull;
 
 @Schema(description = "主题新建：按属性、关系、对象和函数查询已发布行为")
 @Data
@@ -18,6 +20,8 @@ import java.util.List;
 public class ActionSelectableQueryParam {
 
     @Schema(name = "ontologySpaceId", description = "对象空间id", example = "156", required = true)
+    @NotNull(message = "ontologySpaceId is null")
+    @SpaceIdVerify
     private Integer ontologySpaceId;
 
     @Schema(name = "ontologyIdentifiers", description = "对象编号列表，元素内也可用逗号分隔多个",

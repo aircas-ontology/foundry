@@ -1,5 +1,8 @@
 package com.aircas.ptr.foundry.ontology.controller;
 
+import com.aircas.ptr.foundry.ontology.controller.validator.RequireSpacePermission;
+import com.aircas.ptr.foundry.ontology.service.AuthorizationService;
+
 import com.aircas.ptr.foundry.common.base.RestResult;
 import com.aircas.ptr.foundry.ontology.controller.validator.GroupIdVerify;
 import com.aircas.ptr.foundry.ontology.model.param.OntologyGroupCreateParam;
@@ -27,6 +30,7 @@ public class OntologyGroupController {
     private OntologyGroupService ontologyGroupService;
 
 
+    @RequireSpacePermission(value = AuthorizationService.ResourceType.OBJECT, operation = AuthorizationService.Operation.WRITE)
     @PostMapping("")
     @Operation(summary = "新增对象分组")
     public RestResult createGroup(@RequestBody @Valid OntologyGroupCreateParam param) {
@@ -34,6 +38,7 @@ public class OntologyGroupController {
         return RestResult.success();
     }
 
+    @RequireSpacePermission(value = AuthorizationService.ResourceType.OBJECT, operation = AuthorizationService.Operation.WRITE)
     @PutMapping("")
     @Operation(summary = "编辑对象分组")
     public RestResult updateGroup(@RequestBody @Valid OntologyGroupUpdatedParam param) {
@@ -41,6 +46,7 @@ public class OntologyGroupController {
         return RestResult.success();
     }
 
+    @RequireSpacePermission(value = AuthorizationService.ResourceType.OBJECT, operation = AuthorizationService.Operation.WRITE)
     @DeleteMapping("/{groupId}")
     @Operation(summary = "删除对象分组")
     public RestResult deleteGroupById(@PathVariable(required = true, name = "groupId") @GroupIdVerify String groupId) {
@@ -49,12 +55,14 @@ public class OntologyGroupController {
     }
 
 
+    @RequireSpacePermission(value = AuthorizationService.ResourceType.OBJECT, operation = AuthorizationService.Operation.READ)
     @GetMapping("/search")
     @Operation(summary = "关键字检索对象分组")
     public RestResult<List<OntologyGroupInfoVO>> searchOntologyGroups(@RequestParam(required = false, name = "keyword") String keyword) {
         return RestResult.ofData(ontologyGroupService.searchByKeyword(keyword));
     }
 
+    @RequireSpacePermission(value = AuthorizationService.ResourceType.OBJECT, operation = AuthorizationService.Operation.READ)
     @GetMapping
     @Operation(summary = "根据groupId查询分组")
     public RestResult<OntologyGroupInfoVO> getGroupById(@RequestParam(required = true, name = "groupId") String groupId) {
@@ -62,6 +70,7 @@ public class OntologyGroupController {
     }
 
 
+    @RequireSpacePermission(value = AuthorizationService.ResourceType.OBJECT, operation = AuthorizationService.Operation.READ)
     @GetMapping("/space")
     @Operation(summary = "根据空间id查询分组")
     public RestResult<List<OntologyGroupInfoVO>> getGroupBySpaceId(@RequestParam(required = true, name = "spaceId") Integer spaceId) {
