@@ -21,6 +21,7 @@ import com.aircas.ptr.foundry.ontology.mq.producer.RabbitMQProducer;
 import com.aircas.ptr.foundry.ontology.repository.datalakeMapper.TableFieldMappingMapper;
 import com.aircas.ptr.foundry.ontology.repository.datalakeMapper.TableMetadataMapper;
 import com.aircas.ptr.foundry.ontology.repository.mainMapper.OntologySpaceMapper;
+import com.aircas.ptr.foundry.ontology.service.AuthorizationService;
 import com.aircas.ptr.foundry.ontology.service.DatasourceConnectionService;
 import com.aircas.ptr.foundry.ontology.service.OntologyBuildFromDatasourceService;
 import com.aircas.ptr.foundry.ontology.service.OntologyMetaService;
@@ -75,6 +76,7 @@ public class OntologyBuildFromDatasourceServiceImpl implements OntologyBuildFrom
     private final TableMetadataMapper tableMetadataMapper;
     private final TableFieldMappingMapper tableFieldMappingMapper;
     private final RabbitMQProducer producer;
+    private final AuthorizationService authorizationService;
 
     @Value("${rabbitmq.routing-key}")
     private String routingKey;
@@ -94,6 +96,8 @@ public class OntologyBuildFromDatasourceServiceImpl implements OntologyBuildFrom
 
         // ---------- Phase 0：只读校验，任何失败都不留下半截状态 ----------
         OntologySpace space = requireSpace(param.getSpaceId());
+        authorizationService.requireSpacePermission(param.getSpaceId(),
+                AuthorizationService.ResourceType.OBJECT, AuthorizationService.Operation.WRITE);
         String schema = space.getApiName();
         String objectApiName = StringUtils.trim(param.getApiName());
         PreconditionUtils.checkArgument(IDENTIFIER_PATTERN.matcher(objectApiName).matches(),

@@ -6,6 +6,7 @@ import com.aircas.ptr.foundry.ontology.service.AuthorizationService;
 import com.aircas.ptr.foundry.common.base.RestResult;
 import com.aircas.ptr.foundry.ontology.model.enums.OntologyLinkDirectionEnum;
 import com.aircas.ptr.foundry.ontology.controller.validator.OntologyIdVerify;
+import com.aircas.ptr.foundry.ontology.controller.validator.SpaceIdVerify;
 import com.aircas.ptr.foundry.ontology.model.param.OntologyLinkCreateParam;
 import com.aircas.ptr.foundry.ontology.model.param.OntologyLinkUpdateParam;
 import com.aircas.ptr.foundry.ontology.model.vo.OntologyLinkGraphVO;
@@ -107,17 +108,19 @@ public class OntologyLinkController {
 
     @RequireSpacePermission(value = AuthorizationService.ResourceType.RELATION, operation = AuthorizationService.Operation.READ)
     @GetMapping("/by_group")
-    @Operation(summary = "根据group id查询组内对象所有关系(1跳)")
-    public RestResult<List<OntologyLinkInfoVO>> getLinkByGroupId(@RequestParam(required = false, name = "groupId") @Parameter(description = "分组id") String groupId) {
-        List<OntologyLinkInfoVO> result = ontologyLinkGroupService.getLinksByGroupId(groupId);
+    @Operation(summary = "查询指定空间内分组对象之间的关系（1跳）")
+    public RestResult<List<OntologyLinkInfoVO>> getLinkByGroupId(@RequestParam(name = "spaceId") @SpaceIdVerify @Parameter(description = "对象空间id") Integer spaceId,
+                                                                 @RequestParam(required = false, name = "groupId") @Parameter(description = "分组id") String groupId) {
+        List<OntologyLinkInfoVO> result = ontologyLinkGroupService.getLinksByGroupId(spaceId, groupId);
         return RestResult.ofData(result);
     }
 
     @RequireSpacePermission(value = AuthorizationService.ResourceType.RELATION, operation = AuthorizationService.Operation.READ)
     @GetMapping("/by_category")
-    @Operation(summary = "根据关系分类id查询关系列表")
-    public RestResult<List<OntologyLinkInfoVO>> getByCategoryId(@RequestParam(name = "categoryId", required = false) @Parameter(description = "关系分类id，不传则查询全部关系") Integer categoryId) {
-        return RestResult.ofData(ontologyLinkGroupService.getByCategoryId(categoryId));
+    @Operation(summary = "按关系分类查询指定空间内的关系列表")
+    public RestResult<List<OntologyLinkInfoVO>> getByCategoryId(@RequestParam(name = "spaceId") @SpaceIdVerify @Parameter(description = "对象空间id") Integer spaceId,
+                                                                @RequestParam(name = "categoryId", required = false) @Parameter(description = "关系分类id，不传则查询当前空间全部关系") Integer categoryId) {
+        return RestResult.ofData(ontologyLinkGroupService.getByCategoryId(spaceId, categoryId));
     }
 
     @RequireSpacePermission(value = AuthorizationService.ResourceType.RELATION, operation = AuthorizationService.Operation.READ)

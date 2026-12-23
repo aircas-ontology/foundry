@@ -56,26 +56,25 @@ public class OntologyLinkMcpTools implements McpTools {
             无匹配时返回空列表。
             """)
     public List<OntologyLinkInfoVO> queryLinks(
-            @ToolParam(description = "空间名称（apiName 或 displayName）") String spaceName,
+            @ToolParam(description = "对象空间 id（spaceId），必传") Integer spaceId,
+            @ToolParam(description = "空间名称（apiName 或 displayName），可为空；传入时须与 spaceId 对应空间匹配", required = false) String spaceName,
             @ToolParam(description = "主体对象名称（apiName 或 displayName），关系的起点") String fromObjectName,
             @ToolParam(description = "客体对象名称（apiName 或 displayName），关系的终点") String toObjectName,
             @ToolParam(description = "关系名称（name 或 apiName），可为空；为空时返回两端对象之间的全部关系", required = false) String relationName) {
 
-        if (StringUtils.isEmpty(spaceName) || StringUtils.isEmpty(fromObjectName) || StringUtils.isEmpty(toObjectName)) {
+        if (StringUtils.isEmpty(fromObjectName) || StringUtils.isEmpty(toObjectName)) {
             return Collections.emptyList();
         }
-
-        var spaces = ontologySpaceService.list(new LambdaQueryWrapper<OntologySpace>()
-                .eq(OntologySpace::getApiName, spaceName)
-                .or().eq(OntologySpace::getDisplayName, spaceName));
-        if (CollectionUtils.isEmpty(spaces)) {
-            return Collections.emptyList();
+        if (StringUtils.isNotEmpty(spaceName)) {
+            OntologySpace space = ontologySpaceService.getById(spaceId);
+            if (space == null || (!spaceName.equals(space.getApiName()) && !spaceName.equals(space.getDisplayName()))) {
+                return Collections.emptyList();
+            }
         }
-        var spaceIds = spaces.stream().map(OntologySpace::getId).collect(Collectors.toList());
 
         var fromMetas = ontologyMetaService.list(new LambdaQueryWrapper<OntologyMeta>()
                 .eq(OntologyMeta::getStatus, Status.ENABLE.getValue())
-                .in(OntologyMeta::getOntologySpaceId, spaceIds)
+                .eq(OntologyMeta::getOntologySpaceId, spaceId)
                 .and(w -> w.eq(OntologyMeta::getApiName, fromObjectName)
                         .or().eq(OntologyMeta::getDisplayName, fromObjectName)));
         if (CollectionUtils.isEmpty(fromMetas)) {
@@ -85,7 +84,7 @@ public class OntologyLinkMcpTools implements McpTools {
 
         var toMetas = ontologyMetaService.list(new LambdaQueryWrapper<OntologyMeta>()
                 .eq(OntologyMeta::getStatus, Status.ENABLE.getValue())
-                .in(OntologyMeta::getOntologySpaceId, spaceIds)
+                .eq(OntologyMeta::getOntologySpaceId, spaceId)
                 .and(w -> w.eq(OntologyMeta::getApiName, toObjectName)
                         .or().eq(OntologyMeta::getDisplayName, toObjectName)));
         if (CollectionUtils.isEmpty(toMetas)) {
@@ -171,6 +170,7 @@ public class OntologyLinkMcpTools implements McpTools {
             返回中文结果说明。
             """)
     public String updateLink(
+            @ToolParam(description = "对象空间 id（spaceId），必传") Integer spaceId,
             @ToolParam(description = "关系唯一标识（unique_identifier），必填") String uniqueIdentifier,
             @ToolParam(description = "新的关系名称，不传表示不修改", required = false) String name,
             @ToolParam(description = "新的关系分类 id（ontology_link_category.id），不传表示不修改", required = false) Integer categoryId,
@@ -196,6 +196,7 @@ public class OntologyLinkMcpTools implements McpTools {
             关系不存在时返回 null 或报错（以服务端行为为准）。
             """)
     public OntologyLinkInfoVO getLinkByUniqueIdentifier(
+            @ToolParam(description = "对象空间 id（spaceId），必传") Integer spaceId,
             @ToolParam(description = "关系唯一标识（unique_identifier），必填") String uniqueIdentifier) {
         if (StringUtils.isBlank(uniqueIdentifier)) {
             throw new IllegalArgumentException("uniqueIdentifier 不能为空");
@@ -212,6 +213,7 @@ public class OntologyLinkMcpTools implements McpTools {
             fromObject（起点对象信息）、toObject（终点对象信息）。
             """)
     public OntologyLinkObjectsVO getLinkObjectsByUniqueIdentifier(
+            @ToolParam(description = "对象空间 id（spaceId），必传") Integer spaceId,
             @ToolParam(description = "关系唯一标识（unique_identifier），必填") String uniqueIdentifier) {
         if (StringUtils.isBlank(uniqueIdentifier)) {
             throw new IllegalArgumentException("uniqueIdentifier 不能为空");
@@ -253,6 +255,7 @@ public class OntologyLinkMcpTools implements McpTools {
             返回中文结果说明。
             """)
     public String deleteLink(
+            @ToolParam(description = "对象空间 id（spaceId），必传") Integer spaceId,
             @ToolParam(description = "要删除的关系唯一标识（unique_identifier），必填") String linkUniqIdentifier) {
         if (StringUtils.isBlank(linkUniqIdentifier)) {
             throw new IllegalArgumentException("linkUniqIdentifier 不能为空");
@@ -270,6 +273,7 @@ public class OntologyLinkMcpTools implements McpTools {
             该对象没有任何关系时返回空列表。
             """)
     public List<OntologyMetaInfoVO> getLinkedOntology(
+            @ToolParam(description = "对象空间 id（spaceId），必传") Integer spaceId,
             @ToolParam(description = "对象唯一标识（ontology_meta.unique_identifier），必填") String ontologyUniqueIdentifier) {
         if (StringUtils.isBlank(ontologyUniqueIdentifier)) {
             throw new IllegalArgumentException("ontologyUniqueIdentifier 不能为空");
@@ -288,6 +292,7 @@ public class OntologyLinkMcpTools implements McpTools {
             无关系时返回空列表。
             """)
     public List<OntologyLinkInfoVO> getLinksByOntology(
+            @ToolParam(description = "对象空间 id（spaceId），必传") Integer spaceId,
             @ToolParam(description = "对象唯一标识（ontology_meta.unique_identifier），必填") String ontologyUniqueIdentifier,
             @ToolParam(description = "关系方向：ALL / FROM / TO，不传默认 ALL", required = false) String direction) {
         if (StringUtils.isBlank(ontologyUniqueIdentifier)) {
@@ -307,25 +312,27 @@ public class OntologyLinkMcpTools implements McpTools {
     @Tool(description = """
             根据对象分组 id（groupId）查询组内所有对象参与的关系列表（1 跳）。
             当用户想查看某个分组内对象之间及对外的全部关系时使用。
-            参数 groupId 为对象分组 id，字符串，选填；不传时按服务端默认口径查询（不限分组）。
+            参数 groupId 为对象分组 id，字符串，选填；不传时查询当前 spaceId 内全部关系。
             返回 List<OntologyLinkInfoVO>：关系 id、名称、api 名称、分类 id、描述及两端对象信息。
             组内对象没有关系时返回空列表。
             """)
     public List<OntologyLinkInfoVO> getLinksByGroupId(
+            @ToolParam(description = "对象空间 id（spaceId），必传") Integer spaceId,
             @ToolParam(description = "对象分组 id（groupId），选填", required = false) String groupId) {
-        return ontologyLinkGroupService.getLinksByGroupId(groupId);
+        return ontologyLinkGroupService.getLinksByGroupId(spaceId, groupId);
     }
 
     @Tool(description = """
             根据关系分类 id（categoryId）查询该分类下的关系列表。
             当用户想按关系分类浏览关系时使用；分类 id 可先用 listLinkCategories 或 getLinkCategoryTree 查到。
-            参数 categoryId 为关系分类 id（ontology_link_category.id），整数，选填；不传则查询全部关系。
+            参数 categoryId 为关系分类 id（ontology_link_category.id），整数，选填；不传则查询当前 spaceId 内全部关系。
             返回 List<OntologyLinkInfoVO>：关系 id、名称、api 名称、分类 id、描述及两端对象信息。
             分类下无关系时返回空列表。
             """)
     public List<OntologyLinkInfoVO> getLinksByCategoryId(
+            @ToolParam(description = "对象空间 id（spaceId），必传") Integer spaceId,
             @ToolParam(description = "关系分类 id（ontology_link_category.id），不传查全部关系", required = false) Integer categoryId) {
-        return ontologyLinkGroupService.getByCategoryId(categoryId);
+        return ontologyLinkGroupService.getByCategoryId(spaceId, categoryId);
     }
 
     @Tool(description = """

@@ -1,6 +1,7 @@
 package com.aircas.ptr.foundry.ontology.mcp.tools;
 
 import com.aircas.ptr.foundry.ontology.mcp.McpTools;
+import com.aircas.ptr.foundry.ontology.mcp.SpaceAccessGuard;
 import com.aircas.ptr.foundry.ontology.model.enums.OntologySourceEnum;
 import com.aircas.ptr.foundry.ontology.model.param.DatasourceConnectionParam;
 import com.aircas.ptr.foundry.ontology.model.param.OntologyBuildFromDatasourceParam;
@@ -52,6 +53,8 @@ public class DatasourceMcpTools implements McpTools {
 
     private final OntologyBuildFromDatasourceService ontologyBuildFromDatasourceService;
 
+    private final SpaceAccessGuard spaceAccessGuard;
+
     private final ObjectMapper jsonMapper = new ObjectMapper()
             .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
 
@@ -62,6 +65,7 @@ public class DatasourceMcpTools implements McpTools {
             关键词为空时返回全部启用中的数据源。
             """)
     public List<DatasourceConnectionVO> searchDatasources(
+            @ToolParam(description = "对象空间 id（spaceId），必传") Integer spaceId,
             @ToolParam(description = "搜索关键词，可为空；按数据源名称或数据库类型模糊匹配，为空时返回全部启用数据源", required = false) String keyword) {
         return datasourceConnectionService.searchByKeyword(keyword);
     }
@@ -73,6 +77,7 @@ public class DatasourceMcpTools implements McpTools {
             支持 POSTGRESQL / MYSQL / ORACLE / SQLSERVER 等主流关系型数据库；具体驱动、URL、schema 由数据源配置决定。
             """)
     public List<TableCommentVO> scanTableComments(
+            @ToolParam(description = "对象空间 id（spaceId），必传") Integer spaceId,
             @ToolParam(description = "数据源 id（datasource_connection 表主键）") Integer datasourceId) {
         return datasourceConnectionService.listTableComments(datasourceId);
     }
@@ -85,6 +90,7 @@ public class DatasourceMcpTools implements McpTools {
             或 JDBC URL 带 useInformationSchema=true 时非空（与数据源配置相关）。
             """)
     public List<TableColumnDescVO> scanTableColumns(
+            @ToolParam(description = "对象空间 id（spaceId），必传") Integer spaceId,
             @ToolParam(description = "数据源 id（datasource_connection 表主键）") Integer datasourceId,
             @ToolParam(description = "表名（区分大小写，需与 scanTableComments 返回的 tableName 一致）") String tableName) {
         return datasourceConnectionService.listTableColumns(datasourceId, tableName);
@@ -103,6 +109,7 @@ public class DatasourceMcpTools implements McpTools {
             任何查询都不返回密码。records 为空数组表示无匹配数据源。按更新时间倒序。
             """)
     public IPage<DatasourceConnectionItemVO> pageDatasources(
+            @ToolParam(description = "对象空间 id（spaceId），必传") Integer spaceId,
             @ToolParam(description = "关键词：按数据源名称或数据库类型模糊匹配，可为空", required = false) String keyword,
             @ToolParam(description = "状态过滤：1=启用，0=禁用；不传查全部", required = false) Integer status,
             @ToolParam(description = "页码，从 1 开始，默认 1", required = false) Integer pageNum,
@@ -120,8 +127,11 @@ public class DatasourceMcpTools implements McpTools {
             id 不存在时抛业务异常（404 语义）。
             """)
     public DatasourceConnectionItemVO getDatasourceDetail(
+            @ToolParam(description = "对象空间 id（spaceId），必传") Integer spaceId,
             @ToolParam(description = "数据源 id（datasource_connection 表主键，数字字符串）") String id) {
-        return datasourceConnectionService.getDatasource(parseId(id, "数据源 id"));
+        Integer datasourceId = parseId(id, "数据源 id");
+        spaceAccessGuard.requireDatasourceInSpace(datasourceId, spaceId);
+        return datasourceConnectionService.getDatasource(datasourceId);
     }
 
     @Tool(description = """
@@ -139,8 +149,10 @@ public class DatasourceMcpTools implements McpTools {
             id 与创建/更新时间由后台生成，不接受传入。返回落库后的完整配置 VO（不含密码）。
             """)
     public DatasourceConnectionItemVO createDatasource(
+            @ToolParam(description = "对象空间 id（spaceId），必传") Integer spaceId,
             @ToolParam(description = "数据源连接配置 JSON 对象字符串，如 {\"name\":\"生产库\",\"dbType\":\"POSTGRESQL\",\"jdbcUrl\":\"jdbc:postgresql://h:5432/db\",\"username\":\"u\",\"password\":\"p\"}") String paramJson) {
         DatasourceConnectionParam param = parseParam(paramJson, DatasourceConnectionParam.class, "paramJson");
+        param.setSpaceId(spaceId);
         requireNotBlank(param.getName(), "name（数据源名称）");
         requireNotBlank(param.getDbType(), "dbType（数据库类型）");
         requireNotBlank(param.getJdbcUrl(), "jdbcUrl（JDBC URL）");
@@ -164,16 +176,20 @@ public class DatasourceMcpTools implements McpTools {
             返回修改后的完整配置 VO（不含密码）；id 不存在时抛业务异常。
             """)
     public DatasourceConnectionItemVO updateDatasource(
+            @ToolParam(description = "对象空间 id（spaceId），必传") Integer spaceId,
             @ToolParam(description = "要修改的数据源 id（数字字符串）") String id,
             @ToolParam(description = "数据源连接配置 JSON 对象字符串（除 password 外按入参覆盖，password 留空沿用原密码）") String paramJson) {
+        Integer datasourceId = parseId(id, "数据源 id");
+        spaceAccessGuard.requireDatasourceInSpace(datasourceId, spaceId);
         DatasourceConnectionParam param = parseParam(paramJson, DatasourceConnectionParam.class, "paramJson");
+        param.setSpaceId(spaceId);
         requireNotBlank(param.getName(), "name（数据源名称）");
         requireNotBlank(param.getDbType(), "dbType（数据库类型）");
         requireNotBlank(param.getJdbcUrl(), "jdbcUrl（JDBC URL）");
         if (!"SQLITE".equalsIgnoreCase(param.getDbType().trim())) {
             requireNotBlank(param.getUsername(), "username（连接用户名）");
         }
-        return datasourceConnectionService.updateDatasource(parseId(id, "数据源 id"), param);
+        return datasourceConnectionService.updateDatasource(datasourceId, param);
     }
 
     @Tool(description = """
@@ -184,8 +200,10 @@ public class DatasourceMcpTools implements McpTools {
             返回删除结果说明；id 不存在时抛业务异常。
             """)
     public String deleteDatasource(
+            @ToolParam(description = "对象空间 id（spaceId），必传") Integer spaceId,
             @ToolParam(description = "要删除的数据源 id（数字字符串）") String id) {
         Integer datasourceId = parseId(id, "数据源 id");
+        spaceAccessGuard.requireDatasourceInSpace(datasourceId, spaceId);
         datasourceConnectionService.deleteDatasource(datasourceId);
         return "数据源删除成功（物理删除连接配置），id=" + datasourceId;
     }
@@ -243,8 +261,11 @@ public class DatasourceMcpTools implements McpTools {
             id 不存在或 JDBC URL 为空时抛业务异常。
             """)
     public List<DatasourceSchemaVO> listSchemasByDatasource(
+            @ToolParam(description = "对象空间 id（spaceId），必传") Integer spaceId,
             @ToolParam(description = "数据源 id（datasource_connection 表主键，数字字符串）") String id) {
-        return datasourceConnectionService.listSchemasByDatasource(parseId(id, "数据源 id"));
+        Integer datasourceId = parseId(id, "数据源 id");
+        spaceAccessGuard.requireDatasourceInSpace(datasourceId, spaceId);
+        return datasourceConnectionService.listSchemasByDatasource(datasourceId);
     }
 
     @Tool(description = """
@@ -253,10 +274,13 @@ public class DatasourceMcpTools implements McpTools {
             返回 [{tableName, tableComment, columnCount}]；空数组表示该 schema 下无表。
             """)
     public List<DatasourceTableSummaryVO> listTablesByDatasource(
+            @ToolParam(description = "对象空间 id（spaceId），必传") Integer spaceId,
             @ToolParam(description = "数据源 id（datasource_connection 表主键，数字字符串）") String id,
             @ToolParam(description = "外部库 schema 名（MySQL/MariaDB 上作为 catalog；其余厂商作为 schema 参数）") String schemaName) {
         requireNotBlank(schemaName, "schemaName（外部库 schema 名）");
-        return datasourceConnectionService.listTablesWithColumnCountByDatasource(parseId(id, "数据源 id"), schemaName);
+        Integer datasourceId = parseId(id, "数据源 id");
+        spaceAccessGuard.requireDatasourceInSpace(datasourceId, spaceId);
+        return datasourceConnectionService.listTablesWithColumnCountByDatasource(datasourceId, schemaName);
     }
 
     @Tool(description = """
@@ -267,11 +291,14 @@ public class DatasourceMcpTools implements McpTools {
             且只给出传入表集合内部的外键。tableNames 支持 JSON 数组字符串或逗号分隔串；表名区分大小写。
             """)
     public List<DatasourceTableDetailVO> listTablesColumnsByDatasource(
+            @ToolParam(description = "对象空间 id（spaceId），必传") Integer spaceId,
             @ToolParam(description = "数据源 id（datasource_connection 表主键，数字字符串）") String id,
             @ToolParam(description = "外部库 schema 名（MySQL/MariaDB 上作为 catalog；其余厂商作为 schema 参数）") String schemaName,
             @ToolParam(description = "表名集合：JSON 数组字符串如 [\"ship\",\"ship_weapon\"]，或逗号分隔串；区分大小写") String tableNames) {
         requireNotBlank(schemaName, "schemaName（外部库 schema 名）");
-        return datasourceConnectionService.listTablesDetailByDatasource(parseId(id, "数据源 id"), schemaName,
+        Integer datasourceId = parseId(id, "数据源 id");
+        spaceAccessGuard.requireDatasourceInSpace(datasourceId, spaceId);
+        return datasourceConnectionService.listTablesDetailByDatasource(datasourceId, schemaName,
                 parseTableNames(tableNames));
     }
 
@@ -286,14 +313,21 @@ public class DatasourceMcpTools implements McpTools {
             返回数据库产品名与版本字符串，如 "PostgreSQL 14.5"；连接失败抛业务异常并带原因。
             """)
     public String testDatasourceConnection(
+            @ToolParam(description = "对象空间 id（spaceId），必传") Integer spaceId,
             @ToolParam(description = "已保存的数据源 id（数字字符串），可不传", required = false) String id,
             @ToolParam(description = "连接配置 JSON 对象字符串（只传需覆盖的字段），可不传；与 id 至少传一个", required = false) String paramJson) {
         if (StringUtils.isBlank(id) && StringUtils.isBlank(paramJson)) {
             throw new IllegalArgumentException("id 与 paramJson 至少传一个：要么按已存数据源 id 试连，要么用连接表单试连");
         }
         Integer datasourceId = StringUtils.isBlank(id) ? null : parseId(id, "数据源 id");
+        if (datasourceId != null) {
+            spaceAccessGuard.requireDatasourceInSpace(datasourceId, spaceId);
+        }
         DatasourceConnectionParam param = StringUtils.isBlank(paramJson) ? null
                 : parseParam(paramJson, DatasourceConnectionParam.class, "paramJson");
+        if (param != null) {
+            param.setSpaceId(spaceId);
+        }
         return datasourceConnectionService.testConnection(datasourceId, param);
     }
 
@@ -341,10 +375,12 @@ public class DatasourceMcpTools implements McpTools {
             返回删除结果说明。删表不影响对象元数据本身，如需连对象一起删请走对象删除接口。
             """)
     public String dropDataLakeTable(
+            @ToolParam(description = "对象空间 id（spaceId），必传") Integer spaceId,
             @ToolParam(description = "数据湖 schema 名（对象空间的 apiName）") String schemaName,
             @ToolParam(description = "要删除的数据湖物理表名") String dataSourceId) {
         requireNotBlank(schemaName, "schemaName（数据湖 schema 名）");
         requireNotBlank(dataSourceId, "dataSourceId（数据湖物理表名）");
+        spaceAccessGuard.requireSpaceApiName(schemaName, spaceId);
         tableMetadataService.dropDataSource(schemaName, dataSourceId);
         return "数据湖表删除成功（DROP TABLE，不可逆），" + schemaName + "." + dataSourceId;
     }
@@ -358,11 +394,13 @@ public class DatasourceMcpTools implements McpTools {
             返回删除结果说明。删列不影响属性元数据本身。
             """)
     public String dropDataLakeColumns(
+            @ToolParam(description = "对象空间 id（spaceId），必传") Integer spaceId,
             @ToolParam(description = "数据湖 schema 名（对象空间的 apiName）") String schemaName,
             @ToolParam(description = "数据湖物理表名") String dataSourceId,
             @ToolParam(description = "要删除的列名 JSON 数组字符串，如 [\"col_a\",\"col_b\"]") String columnsJson) {
         requireNotBlank(schemaName, "schemaName（数据湖 schema 名）");
         requireNotBlank(dataSourceId, "dataSourceId（数据湖物理表名）");
+        spaceAccessGuard.requireSpaceApiName(schemaName, spaceId);
         List<String> columns = parseTableNames(columnsJson);
         tableMetadataService.dropColumns(schemaName, dataSourceId, columns);
         return "数据湖表列删除成功（DROP COLUMN，不可逆），" + schemaName + "." + dataSourceId + "，列：" + columns;
@@ -397,8 +435,10 @@ public class DatasourceMcpTools implements McpTools {
             entityTables（建成的实体表名清单）, mappingCount（映射行数）, message}。
             """)
     public OntologyBuildFromDatasourceResultVO buildObjectFromDatasource(
+            @ToolParam(description = "对象空间 id（spaceId），必传") Integer spaceId,
             @ToolParam(description = "建对象入参 JSON 对象字符串（含 spaceId/schemaName/displayName/apiName/tables/foreignKeys，详见工具描述）") String paramJson) {
         OntologyBuildFromDatasourceParam param = parseParam(paramJson, OntologyBuildFromDatasourceParam.class, "paramJson");
+        param.setSpaceId(spaceId);
         requireNonNull(param.getSpaceId(), "spaceId（对象空间 id）");
         requireNotBlank(param.getSchemaName(), "schemaName（外部库 schema 名）");
         requireNotBlank(param.getDisplayName(), "displayName（对象名称）");

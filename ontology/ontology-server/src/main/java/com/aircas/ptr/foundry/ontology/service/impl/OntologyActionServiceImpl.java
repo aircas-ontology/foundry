@@ -4691,7 +4691,7 @@ public class OntologyActionServiceImpl extends ServiceImpl<OntologyActionMapper,
         // 早期行为的空间列可能为空，用 HashMap 手动分组（groupingBy 遇到 null 键会抛 NPE）
         var apisBySpace = new HashMap<Integer, List<String>>();
         for (var action : pageResult.getRecords()) {
-            if (StringUtils.isNotEmpty(action.getFunctionApi())) {
+            if (action.getOntologySpaceId() != null && StringUtils.isNotEmpty(action.getFunctionApi())) {
                 apisBySpace.computeIfAbsent(action.getOntologySpaceId(), k -> new ArrayList<>()).add(action.getFunctionApi());
             }
         }

@@ -1,7 +1,6 @@
 package com.aircas.ptr.foundry.ontology.mcp;
 
 import com.aircas.ptr.foundry.ontology.config.McpUserBindingProperties;
-import com.aircas.ptr.foundry.ontology.config.SpaceBindingProperties;
 import com.aircas.ptr.foundry.ontology.context.UserContextHolder;
 import com.aircas.ptr.foundry.ontology.model.common.Constants;
 import com.aircas.ptr.foundry.ontology.model.dto.UserContextDTO;
@@ -25,11 +24,11 @@ import java.io.IOException;
  *
  * <p>MCP 客户端在安装/建连阶段发出的 initialize、tools/list 等请求没有网页用户上下文，
  * 因此用户令牌是可选的；真正执行工具时由 {@link McpToolSpaceAuthorizationAspect} 强制要求用户身份。
- * 这样 MCP 配置只需固定服务令牌，同时仍能在 tools/call 阶段按网页用户及其绑定空间鉴权。</p>
+ * 这样 MCP 配置只需固定服务令牌，同时仍能在 tools/call 阶段按网页用户及其空间角色鉴权。</p>
  *
  * <p>用户令牌支持两种形态：<ol>
  * <li>{@code ontology.mcp-user-binding.users} 登记的固定口令（内嵌 AgentScope 场景，
- * 服务端按口令反查用户，再用 space-binding 确定空间，口令无过期语义）；</li>
+ * 服务端按口令反查用户，口令无过期语义）；</li>
  * <li>未登记时按登录签发的 JWT 校验（原有行为）。</li>
  * </ol></p>
  */
@@ -40,16 +39,13 @@ public class McpServiceTokenFilter implements Filter {
     private final String serviceToken;
     private final JwtUtil jwtUtil;
     private final UserMapper userMapper;
-    private final SpaceBindingProperties spaceBindingProperties;
     private final McpUserBindingProperties mcpUserBindingProperties;
 
     public McpServiceTokenFilter(String serviceToken, JwtUtil jwtUtil, UserMapper userMapper,
-                                 SpaceBindingProperties spaceBindingProperties,
                                  McpUserBindingProperties mcpUserBindingProperties) {
         this.serviceToken = serviceToken;
         this.jwtUtil = jwtUtil;
         this.userMapper = userMapper;
-        this.spaceBindingProperties = spaceBindingProperties;
         this.mcpUserBindingProperties = mcpUserBindingProperties;
     }
 
@@ -110,8 +106,6 @@ public class McpServiceTokenFilter implements Filter {
                 }
             }
 
-            // null 保留原有语义：未绑定用户不限制空间。
-            userContext.setSpaceId(spaceBindingProperties.resolveSpaceId(user.getUsername()));
             UserContextHolder.set(userContext);
             chain.doFilter(request, response);
         } finally {

@@ -1,7 +1,6 @@
 package com.aircas.ptr.foundry.ontology.controller;
 
 import com.aircas.ptr.foundry.common.base.RestResult;
-import com.aircas.ptr.foundry.ontology.model.param.SpaceOwnerUpdateParam;
 import com.aircas.ptr.foundry.ontology.model.param.SpacePermissionUpdateParam;
 import com.aircas.ptr.foundry.ontology.service.SpacePermissionService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -63,20 +62,6 @@ public class OntologySpacePermissionController {
     @Operation(summary = "删除空间用户权限")
     public RestResult<?> deletePermission(@PathVariable Integer spaceId, @PathVariable Integer userId) {
         permissionService.deletePermission(spaceId, userId);
-        return RestResult.success();
-    }
-
-    @GetMapping("/spaces/{spaceId}/owners")
-    @Operation(summary = "查询空间 Owner")
-    public RestResult<?> listOwners(@PathVariable Integer spaceId) {
-        return RestResult.ofData(permissionService.listOwners(spaceId));
-    }
-
-    @PutMapping("/spaces/{spaceId}/owners")
-    @Operation(summary = "替换空间 Owner")
-    public RestResult<?> replaceOwners(@PathVariable Integer spaceId,
-                                       @RequestBody @Valid SpaceOwnerUpdateParam param) {
-        permissionService.replaceOwners(spaceId, param);
         return RestResult.success();
     }
 }

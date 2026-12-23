@@ -19,7 +19,6 @@ public class WebMvcConfig implements WebMvcConfigurer {
                 .excludePathPatterns(
                         "/function/callback",
                         "/user/login",
-                        "/user/create",
                         // MCP 端点由 McpServiceTokenFilter 做服务令牌校验，不走用户 JWT 拦截器。
                         // /mcp：Streamable HTTP 单端点；/sse、/mcp/message：旧 HTTP+SSE 传输。
                         "/mcp",

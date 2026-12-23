@@ -21,10 +21,4 @@ public class UserContextDTO {
 
     @Schema(description = "是否通过 OpenAPI Key 认证")
     private Boolean openApi;
-
-    /**
-     * 用户绑定的对象空间id，为空表示不限制空间
-     */
-    @Schema(description = "绑定的空间 ID")
-    private Integer spaceId;
 }

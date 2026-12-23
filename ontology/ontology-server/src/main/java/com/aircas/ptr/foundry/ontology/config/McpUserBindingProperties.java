@@ -12,7 +12,7 @@ import java.util.Map;
  * AgentScope 内嵌场景下 MCP 用户口令的绑定配置。
  * <p>
  * key 为用户名（users.username），value 为写死在 AgentScope MCP 配置里的固定口令；
- * 服务端收到请求头中的口令后反查用户，再按 space-binding 确定该用户绑定的空间。
+ * 服务端收到请求头中的口令后反查用户，用户可见空间按 user_space_role 权限模型确定。
  * 口令只是固定字符串，不是 JWT，不存在过期语义；未登记的口令仍按登录 JWT 校验。
  */
 @Data

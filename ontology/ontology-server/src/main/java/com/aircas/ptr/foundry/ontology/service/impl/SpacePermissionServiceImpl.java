@@ -4,7 +4,6 @@ import com.aircas.ptr.foundry.common.base.ResultCode;
 import com.aircas.ptr.foundry.common.exception.BusinessException;
 import com.aircas.ptr.foundry.common.util.PreconditionUtils;
 import com.aircas.ptr.foundry.ontology.model.enums.UserTypeEnum;
-import com.aircas.ptr.foundry.ontology.model.param.SpaceOwnerUpdateParam;
 import com.aircas.ptr.foundry.ontology.model.param.SpacePermissionUpdateParam;
 import com.aircas.ptr.foundry.ontology.model.po.OntologySpace;
 import com.aircas.ptr.foundry.ontology.model.po.SysPermission;
@@ -54,14 +53,6 @@ public class SpacePermissionServiceImpl implements SpacePermissionService {
         if (spaces.isEmpty()) {
             return List.of();
         }
-        List<Integer> spaceIds = spaces.stream().map(OntologySpace::getId).toList();
-        SysRole spaceAdmin = findRole(AuthorizationService.ROLE_SPACE_ADMIN);
-        Map<Integer, List<Integer>> owners = spaceAdmin == null ? Map.of()
-                : userSpaceRoleMapper.selectList(new LambdaQueryWrapper<UserSpaceRole>()
-                        .in(UserSpaceRole::getSpaceId, spaceIds)
-                        .eq(UserSpaceRole::getRoleId, spaceAdmin.getId()))
-                .stream().collect(Collectors.groupingBy(UserSpaceRole::getSpaceId,
-                        Collectors.mapping(UserSpaceRole::getUserId, Collectors.toList())));
         return spaces.stream().map(space -> PermissionSpaceVO.builder()
                 .spaceId(space.getId())
                 .displayName(space.getDisplayName())
@@ -70,7 +61,6 @@ public class SpacePermissionServiceImpl implements SpacePermissionService {
                 .iconUrl(space.getIcon())
                 .type(space.getType())
                 .creatorUsername(space.getUsername())
-                .ownerUserIds(owners.getOrDefault(space.getId(), List.of()))
                 .createTime(space.getCreateTime())
                 .updateTime(space.getUpdateTime())
                 .build()).toList();
@@ -183,62 +173,6 @@ public class SpacePermissionServiceImpl implements SpacePermissionService {
             PreconditionUtils.checkArgument(adminCount > 1, "空间至少需要保留一个空间管理员", HttpStatus.BAD_REQUEST);
         }
         userSpaceRoleMapper.deleteById(existing.getId());
-    }
-
-    @Override
-    public List<Integer> listOwners(Integer spaceId) {
-        authorizationService.requireSpaceManager(spaceId);
-        SysRole spaceAdmin = findRole(AuthorizationService.ROLE_SPACE_ADMIN);
-        if (spaceAdmin == null) {
-            return List.of();
-        }
-        return userSpaceRoleMapper.selectList(new LambdaQueryWrapper<UserSpaceRole>()
-                        .eq(UserSpaceRole::getSpaceId, spaceId)
-                        .eq(UserSpaceRole::getRoleId, spaceAdmin.getId())
-                        .orderByAsc(UserSpaceRole::getUserId))
-                .stream().map(UserSpaceRole::getUserId).toList();
-    }
-
-    @Transactional(transactionManager = "mainTransactionManager")
-    @Override
-    public void replaceOwners(Integer spaceId, SpaceOwnerUpdateParam param) {
-        authorizationService.requireAdmin();
-        if (spaceMapper.selectById(spaceId) == null) {
-            PreconditionUtils.checkArgument(false, "空间不存在", HttpStatus.BAD_REQUEST);
-        }
-        SysRole spaceAdmin = findRole(AuthorizationService.ROLE_SPACE_ADMIN);
-        PreconditionUtils.checkNotNull(spaceAdmin, "预置空间管理员角色不存在", HttpStatus.INTERNAL_SERVER_ERROR);
-        Set<Integer> targetIds = new HashSet<>(param.getUserIds());
-        List<User> users = userMapper.selectBatchIds(targetIds);
-        PreconditionUtils.checkArgument(users.size() == targetIds.size(), "Owner 用户不存在", HttpStatus.BAD_REQUEST);
-        PreconditionUtils.checkArgument(users.stream().allMatch(u ->
-                        !UserTypeEnum.OPENAPI_USER.getValue().equalsIgnoreCase(u.getUserType())),
-                "OPENAPI_USER 不能成为空间管理员", HttpStatus.BAD_REQUEST);
-
-        Integer operatorId = authorizationService.currentUser().getId();
-        List<UserSpaceRole> existingRows = userSpaceRoleMapper.selectList(new LambdaQueryWrapper<UserSpaceRole>()
-                .eq(UserSpaceRole::getSpaceId, spaceId));
-        Map<Integer, UserSpaceRole> byUser = existingRows.stream()
-                .collect(Collectors.toMap(UserSpaceRole::getUserId, b -> b, (a, b) -> a));
-        for (Integer userId : targetIds) {
-            UserSpaceRole row = byUser.get(userId);
-            if (row == null) {
-                userSpaceRoleMapper.insert(UserSpaceRole.builder()
-                        .spaceId(spaceId)
-                        .userId(userId)
-                        .roleId(spaceAdmin.getId())
-                        .grantedBy(operatorId)
-                        .build());
-            } else {
-                row.setRoleId(spaceAdmin.getId()).setGrantedBy(operatorId);
-                userSpaceRoleMapper.updateById(row);
-            }
-        }
-        for (UserSpaceRole row : existingRows) {
-            if (spaceAdmin.getId().equals(row.getRoleId()) && !targetIds.contains(row.getUserId())) {
-                userSpaceRoleMapper.deleteById(row.getId());
-            }
-        }
     }
 
     private User getUser(Integer userId) {

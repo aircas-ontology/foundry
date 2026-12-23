@@ -40,11 +40,11 @@ public interface OntologyLinkGroupService extends IService<OntologyLinkGroup> {
      */
     Page<OntologyLinkObjectsVO> pageGetLinkObjects(Integer spaceId, String relationName, Integer pageNum, Integer pageSize);
 
-    List<OntologyLinkInfoVO> getLinksByGroupId(String groupId);
+    List<OntologyLinkInfoVO> getLinksByGroupId(Integer spaceId, String groupId);
 
     List<OntologyLinkInfoVO> getLinksByOntologyUniqueIdentifier(String ontologyUniqueIdentifier, OntologyLinkDirectionEnum direction);
 
-    List<OntologyLinkInfoVO> getByCategoryId(Integer categoryId);
+    List<OntologyLinkInfoVO> getByCategoryId(Integer spaceId, Integer categoryId);
 
     OntologyLinkGraphVO getLinkGraph(Integer spaceId, String ontologyUniqueIdentifier);
 

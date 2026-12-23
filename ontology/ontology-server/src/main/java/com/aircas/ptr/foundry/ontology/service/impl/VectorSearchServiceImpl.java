@@ -9,6 +9,7 @@ import com.aircas.ptr.foundry.ontology.model.vo.GlobalSearchHitVO;
 import com.aircas.ptr.foundry.ontology.repository.mainMapper.OntologyMetaMapper;
 import com.aircas.ptr.foundry.ontology.repository.milvus.EmbeddingClient;
 import com.aircas.ptr.foundry.ontology.repository.milvus.MilvusVectorClient;
+import com.aircas.ptr.foundry.ontology.service.AuthorizationService;
 import com.aircas.ptr.foundry.ontology.service.VectorSearchService;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import io.milvus.v2.service.vector.response.SearchResp;
@@ -32,7 +33,7 @@ import java.util.stream.Collectors;
 /**
  * 向量全局检索实现：查询词 -> embedding -> 各 collection 取 topK -> 按余弦相似度合并。
  * <p>
- * 可见范围与 ES 侧同规则（绑定空间的用户只能看见该空间 + 本人创建的主题），
+ * 可见范围与 ES 侧同规则（有角色绑定空间的用户只能看见其空间 + 本人创建的主题；平台管理员不限），
  * 但主题 id 的取源换成了 Milvus 自己的空间集合，不再回手查 ES——向量检索要能独立降级。
  * <p>
  * 与 ES 有意保持一致的两点：不按 status 过滤（ES 全局检索也没过），
@@ -83,6 +84,8 @@ public class VectorSearchServiceImpl implements VectorSearchService {
     EmbeddingClient embedding;
     @Autowired
     OntologyMetaMapper metaMapper;
+    @Autowired
+    AuthorizationService authorizationService;
 
     @Override
     public List<GlobalSearchHitVO> search(VectorSearchParam param) {
@@ -105,6 +108,9 @@ public class VectorSearchServiceImpl implements VectorSearchService {
 
         Set<Integer> types = resolveTypes(param.getSearchType());
         String scopeFilter = buildScopeFilter();
+        if (scopeFilter == null) {
+            return List.of();
+        }
         List<GlobalSearchHitVO> merged = new ArrayList<>();
         for (Integer type : types) {
             merged.addAll(searchOne(type, queryVector, scopeFilter, size, param.getMinScore()));
@@ -192,17 +198,22 @@ public class VectorSearchServiceImpl implements VectorSearchService {
     }
 
     /**
-     * 可见范围：未绑定空间的用户不限；绑定空间的用户 = 该空间 + 其本人创建的主题。
+     * 可见范围：平台管理员返回空串（不限）；其余用户 = 角色绑定的空间 + 其本人创建的主题，
+     * 无任何可见空间时返回 null，调用方直接返回空结果。
      * 主题 id 直接查向量侧的空间集合（space_type=1 且 username 命中）。
      */
     private String buildScopeFilter() {
-        var userContext = UserContextHolder.get();
-        if (userContext == null || userContext.getSpaceId() == null) {
+        List<Integer> visibleSpaceIds = authorizationService.visibleSpaceIds();
+        if (visibleSpaceIds == null) {
             return "";
         }
-        List<Long> ids = new ArrayList<>();
-        ids.add(userContext.getSpaceId().longValue());
-        String username = userContext.getUsername();
+        var userContext = UserContextHolder.get();
+        List<Long> ids = visibleSpaceIds.stream()
+                .filter(Objects::nonNull)
+                .map(Integer::longValue)
+                .distinct()
+                .collect(Collectors.toCollection(ArrayList::new));
+        String username = userContext == null ? null : userContext.getUsername();
         if (StringUtils.isNotBlank(username) && safeLiteral(username)) {
             try {
                 List<Map<String, Object>> topics = milvus.query(spaceCollection,
@@ -215,9 +226,12 @@ public class VectorSearchServiceImpl implements VectorSearchService {
                     }
                 }
             } catch (Exception e) {
-                // 捞不到主题就只按绑定空间过滤，宁可少给结果也不能放开可见范围
+                // 捞不到主题就只按角色绑定空间过滤，宁可少给结果也不能放开可见范围
                 log.warn("向量检索取用户可见主题失败, username={}, err={}", username, e.getMessage());
             }
+        }
+        if (ids.isEmpty()) {
+            return null;
         }
         return "space_id in [" + ids.stream().map(String::valueOf).collect(Collectors.joining(",")) + "]";
     }

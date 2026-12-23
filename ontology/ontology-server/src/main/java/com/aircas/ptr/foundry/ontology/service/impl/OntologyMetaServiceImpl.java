@@ -1,6 +1,5 @@
 package com.aircas.ptr.foundry.ontology.service.impl;
 
-import com.aircas.ptr.foundry.ontology.context.UserContextHolder;
 import com.aircas.ptr.foundry.common.base.ResultCode;
 import com.aircas.ptr.foundry.common.constant.FunctionParamTypeEnum;
 import com.aircas.ptr.foundry.common.constant.OntologyDataTypeEnum;
@@ -139,6 +138,9 @@ public class OntologyMetaServiceImpl extends ServiceImpl<OntologyMetaMapper, Ont
     @Resource
     private OntologyMetaServiceImpl proxyService;
 
+    @Resource
+    private AuthorizationService authorizationService;
+
 
     private final ObjectMapper objectMapper = new ObjectMapper();
 
@@ -152,6 +154,7 @@ public class OntologyMetaServiceImpl extends ServiceImpl<OntologyMetaMapper, Ont
     @Override
     @Transactional(value = "mainTransactionManager")
     public String createOntology(OntologyMetaCreateParam ontologyCreateParam, OntologySourceEnum source) {
+        PreconditionUtils.checkArgument(ontologyCreateParam.getSpaceId() != null, "spaceId is empty", HttpStatus.BAD_REQUEST);
         //参数校验:displayName,apiName,groupIds
         var duplicateDisplayName = getOne(new LambdaQueryWrapper<OntologyMeta>()
                 .eq(OntologyMeta::getOntologySpaceId, ontologyCreateParam.getSpaceId())
@@ -165,8 +168,16 @@ public class OntologyMetaServiceImpl extends ServiceImpl<OntologyMetaMapper, Ont
         PreconditionUtils.checkIsNull(duplicateApiName, "对象api名称 '" + ontologyCreateParam.getApiName() + "' 已存在", HttpStatus.BAD_REQUEST);
         var groupIds = ontologyCreateParam.getGroupIds();
         if (CollectionUtils.isNotEmpty(groupIds)) {
-            List<OntologyGroup> list = groupService.list(new LambdaQueryWrapper<OntologyGroup>().in(OntologyGroup::getGroupId, groupIds));
+            List<OntologyGroup> list = groupService.list(new LambdaQueryWrapper<OntologyGroup>()
+                    .eq(OntologyGroup::getOntologySpaceId, ontologyCreateParam.getSpaceId())
+                    .in(OntologyGroup::getGroupId, groupIds));
             PreconditionUtils.checkArgument(CollectionUtils.isNotEmpty(list) && list.size() == groupIds.size(), "无效的对象分组ID", HttpStatus.BAD_REQUEST);
+        }
+        if (ontologyCreateParam.getCategoryId() != null) {
+            var category = categoryService.getOne(new LambdaQueryWrapper<OntologyCategory>()
+                    .eq(OntologyCategory::getId, ontologyCreateParam.getCategoryId())
+                    .eq(OntologyCategory::getOntologySpaceId, ontologyCreateParam.getSpaceId()));
+            PreconditionUtils.checkArgument(category != null, "对象分类不存在或不属于指定空间", HttpStatus.BAD_REQUEST);
         }
         var meta = OntologyMeta.builder()
                 .uniqueIdentifier(IdGenerator.generateUUID())
@@ -398,7 +409,10 @@ public class OntologyMetaServiceImpl extends ServiceImpl<OntologyMetaMapper, Ont
         var childIdentifier = meta.getUniqueIdentifier();
         var parentIdentifier = ontologyCreateParam.getParentOntologyUniqueIdentifier();
         //校验父对象
-        var parentOntology = getOne(new LambdaQueryWrapper<OntologyMeta>().eq(OntologyMeta::getUniqueIdentifier, parentIdentifier).eq(OntologyMeta::getStatus, Status.ENABLE.getValue()));
+        var parentOntology = getOne(new LambdaQueryWrapper<OntologyMeta>()
+                .eq(OntologyMeta::getUniqueIdentifier, parentIdentifier)
+                .eq(OntologyMeta::getOntologySpaceId, ontologyCreateParam.getSpaceId())
+                .eq(OntologyMeta::getStatus, Status.ENABLE.getValue()));
         PreconditionUtils.checkArgument(parentOntology != null, "父对象不存在", ResultCode.PARAM_ERROR, HttpStatus.BAD_REQUEST);
         //创建子对象元数据
         meta.setMetaGroupId(parentOntology.getMetaGroupId())
@@ -476,8 +490,9 @@ public class OntologyMetaServiceImpl extends ServiceImpl<OntologyMetaMapper, Ont
         // 创建关系
         Map<String, String> parentChildLinkMap = Maps.newHashMap();
         var parentLinks = linkService.list(new LambdaUpdateWrapper<OntologyLinkGroup>()
-                .eq(OntologyLinkGroup::getOntologyUniqueIdentifierFrom, parentIdentifier)
-                .or().eq(OntologyLinkGroup::getOntologyUniqueIdentifierTo, parentIdentifier));
+                .and(w -> w.eq(OntologyLinkGroup::getOntologyUniqueIdentifierFrom, parentIdentifier)
+                        .or().eq(OntologyLinkGroup::getOntologyUniqueIdentifierTo, parentIdentifier))
+                .eq(OntologyLinkGroup::getOntologySpaceId, ontologyCreateParam.getSpaceId()));
         List<OntologyLinkGroup> childLinks = Lists.newArrayList();
         if (CollectionUtils.isNotEmpty(parentLinks)) {
             childLinks = parentLinks.stream().map(v -> {
@@ -490,7 +505,7 @@ public class OntologyMetaServiceImpl extends ServiceImpl<OntologyMetaMapper, Ont
                         // 父关系 status 为历史 NULL 时不能继续往下传，否则子对象的关系同样查不到
                         .status(v.getStatus() == null ? Status.ENABLE.getValue() : v.getStatus())
                         .uniqueIdentifier(childLinkId)
-                        .ontologySpaceId(v.getOntologySpaceId())
+                        .ontologySpaceId(ontologyCreateParam.getSpaceId())
                         .build();
                 return link;
             }).collect(Collectors.toList());
@@ -501,6 +516,7 @@ public class OntologyMetaServiceImpl extends ServiceImpl<OntologyMetaMapper, Ont
         List<OntologyActionLink> actionLinks = Lists.newArrayList();
         var actionEntity = actionService.list(new LambdaQueryWrapper<OntologyAction>()
                 .apply("strpos(',' || ontology_unique_identifier || ',', concat(',', {0}, ',')) > 0", parentIdentifier)
+                .eq(OntologyAction::getOntologySpaceId, ontologyCreateParam.getSpaceId())
                 .and(w -> w.isNull(OntologyAction::getActionKind)
                         .or().ne(OntologyAction::getActionKind, ActionKindEnum.TREE)));
 
@@ -722,6 +738,18 @@ public class OntologyMetaServiceImpl extends ServiceImpl<OntologyMetaMapper, Ont
         var meta = getOne(new LambdaQueryWrapper<OntologyMeta>()
                 .eq(OntologyMeta::getUniqueIdentifier, updateParam.getOntologyIdentifier()));
         PreconditionUtils.checkNotNull(meta, "对象不存在:" + updateParam.getOntologyIdentifier(), HttpStatus.BAD_REQUEST);
+        var groupIds = updateParam.getGroupIds();
+        PreconditionUtils.checkArgument(CollectionUtils.isNotEmpty(groupIds), "groupIds 不能为空", HttpStatus.BAD_REQUEST);
+        var groups = groupService.list(new LambdaQueryWrapper<OntologyGroup>()
+                .eq(OntologyGroup::getOntologySpaceId, meta.getOntologySpaceId())
+                .in(OntologyGroup::getGroupId, groupIds));
+        PreconditionUtils.checkArgument(groups.size() == groupIds.size(), "存在不属于对象空间的分组ID", HttpStatus.BAD_REQUEST);
+        if (updateParam.getCategoryId() != null) {
+            var category = categoryService.getOne(new LambdaQueryWrapper<OntologyCategory>()
+                    .eq(OntologyCategory::getId, updateParam.getCategoryId())
+                    .eq(OntologyCategory::getOntologySpaceId, meta.getOntologySpaceId()));
+            PreconditionUtils.checkArgument(category != null, "对象分类不存在或不属于指定空间", HttpStatus.BAD_REQUEST);
+        }
         var updateWrapper = new LambdaUpdateWrapper<OntologyMeta>().eq(OntologyMeta::getUniqueIdentifier, updateParam.getOntologyIdentifier())
                 .set(OntologyMeta::getMetaGroupId, String.join(",", updateParam.getGroupIds()))
                 .set(OntologyMeta::getIcon, updateParam.getIcon())
@@ -897,18 +925,28 @@ public class OntologyMetaServiceImpl extends ServiceImpl<OntologyMetaMapper, Ont
 
     @Override
     public List<OntologyMetaInfoVO> searchByKeyword(String keyword, Integer spaceId) {
-        var userContext = UserContextHolder.get();
-        var bindSpaceId = userContext == null ? null : userContext.getSpaceId();
-        var effectiveSpaceId = bindSpaceId == null ? spaceId : bindSpaceId;
+        List<Integer> visibleSpaceIds = authorizationService.visibleSpaceIds();
+        if (visibleSpaceIds != null) {
+            if (spaceId != null && !visibleSpaceIds.contains(spaceId)) {
+                return Lists.newArrayList();
+            }
+            if (spaceId == null && visibleSpaceIds.isEmpty()) {
+                return Lists.newArrayList();
+            }
+        }
         var searchKeyword = StringUtils.isEmpty(keyword) ? "" : keyword;
         var queryWrapper = new LambdaQueryWrapper<OntologyMeta>()
                 .eq(OntologyMeta::getStatus, Status.ENABLE.getValue())
-                .eq(effectiveSpaceId != null, OntologyMeta::getOntologySpaceId, effectiveSpaceId)
                 .and(wrapper -> wrapper
                         .or().like(OntologyMeta::getDescription, searchKeyword)
                         .or().like(OntologyMeta::getApiName, searchKeyword)
                         .or().like(OntologyMeta::getDisplayName, searchKeyword)
                 );
+        if (spaceId != null) {
+            queryWrapper.eq(OntologyMeta::getOntologySpaceId, spaceId);
+        } else if (visibleSpaceIds != null) {
+            queryWrapper.in(OntologyMeta::getOntologySpaceId, visibleSpaceIds);
+        }
         var metaList = list(queryWrapper)
                 .stream().map(DataConverter::convert).collect(Collectors.toList());
 
@@ -934,10 +972,11 @@ public class OntologyMetaServiceImpl extends ServiceImpl<OntologyMetaMapper, Ont
     }
 
     @Override
-    public List<OntologyMetaInfoVO> getByCategoryId(Integer categoryId) {
+    public List<OntologyMetaInfoVO> getByCategoryId(Integer spaceId, Integer categoryId) {
         log.info("[getByCategoryId] received categoryId={}", categoryId);
         var queryWrapper = new LambdaQueryWrapper<OntologyMeta>()
-                .eq(OntologyMeta::getStatus, Status.ENABLE.getValue());
+                .eq(OntologyMeta::getStatus, Status.ENABLE.getValue())
+                .eq(OntologyMeta::getOntologySpaceId, spaceId);
         if (categoryId != null) {
             queryWrapper.eq(OntologyMeta::getOntologyCategoryId, categoryId);
         }
@@ -967,12 +1006,17 @@ public class OntologyMetaServiceImpl extends ServiceImpl<OntologyMetaMapper, Ont
         if (StringUtils.isEmpty(spaceName) || StringUtils.isEmpty(objectName)) {
             return Lists.newArrayList();
         }
-        var userContext = UserContextHolder.get();
-        var bindSpaceId = userContext == null ? null : userContext.getSpaceId();
-        var spaces = spaceService.list(new LambdaQueryWrapper<OntologySpace>()
-                .eq(bindSpaceId != null, OntologySpace::getId, bindSpaceId)
+        List<Integer> visibleSpaceIds = authorizationService.visibleSpaceIds();
+        if (visibleSpaceIds != null && visibleSpaceIds.isEmpty()) {
+            return Lists.newArrayList();
+        }
+        var spaceQuery = new LambdaQueryWrapper<OntologySpace>()
                 .and(w -> w.eq(OntologySpace::getApiName, spaceName)
-                        .or().eq(OntologySpace::getDisplayName, spaceName)));
+                        .or().eq(OntologySpace::getDisplayName, spaceName));
+        if (visibleSpaceIds != null) {
+            spaceQuery.in(OntologySpace::getId, visibleSpaceIds);
+        }
+        var spaces = spaceService.list(spaceQuery);
         if (CollectionUtils.isEmpty(spaces)) {
             return Lists.newArrayList();
         }
@@ -988,12 +1032,17 @@ public class OntologyMetaServiceImpl extends ServiceImpl<OntologyMetaMapper, Ont
     }
 
     @Override
-    public List<OntologyMetaNodeVO> getOntologyTreeByByGroupId(String groupId) {
+    public List<OntologyMetaNodeVO> getOntologyTreeByByGroupId(Integer spaceId, String groupId) {
         LambdaQueryWrapper<OntologyMeta> queryWrapper;
         if (StringUtils.isEmpty(groupId)) {
-            queryWrapper = new LambdaQueryWrapper<>();
+            queryWrapper = new LambdaQueryWrapper<OntologyMeta>()
+                    .eq(OntologyMeta::getOntologySpaceId, spaceId)
+                    .eq(OntologyMeta::getStatus, Status.ENABLE.getValue());
         } else {
-            queryWrapper = new LambdaQueryWrapper<OntologyMeta>().like(OntologyMeta::getMetaGroupId, groupId).eq(OntologyMeta::getStatus, Status.ENABLE.getValue());
+            queryWrapper = new LambdaQueryWrapper<OntologyMeta>()
+                    .like(OntologyMeta::getMetaGroupId, groupId)
+                    .eq(OntologyMeta::getOntologySpaceId, spaceId)
+                    .eq(OntologyMeta::getStatus, Status.ENABLE.getValue());
         }
         var metaMap = list(queryWrapper)
                 .stream().collect(Collectors.toMap(v -> v.getUniqueIdentifier(), v -> OntologyMetaNodeVO.builder()
@@ -1767,15 +1816,24 @@ public class OntologyMetaServiceImpl extends ServiceImpl<OntologyMetaMapper, Ont
 
 
     @Override
-    public List<OntologyGroupMetaVO> getByGroupId(String groupId, OntologyOrderByEnum orderBy, QuerySortEnum sort) {
+    public List<OntologyGroupMetaVO> getByGroupId(Integer spaceId, String groupId, OntologyOrderByEnum orderBy, QuerySortEnum sort) {
         List<OntologyGroup> groups = Lists.newArrayList();
         if (StringUtils.isEmpty(groupId)) {
-            groups.addAll(groupService.list());
+            groups.addAll(groupService.list(new LambdaQueryWrapper<OntologyGroup>()
+                    .eq(OntologyGroup::getOntologySpaceId, spaceId)));
         } else {
-            groups.add(groupService.getOne(new LambdaQueryWrapper<OntologyGroup>().eq(OntologyGroup::getGroupId, groupId)));
+            var group = groupService.getOne(new LambdaQueryWrapper<OntologyGroup>()
+                    .eq(OntologyGroup::getGroupId, groupId)
+                    .eq(OntologyGroup::getOntologySpaceId, spaceId));
+            if (group == null) {
+                return Lists.newArrayList();
+            }
+            groups.add(group);
         }
 
-        var queryWrapper = new QueryWrapper<OntologyMeta>().eq("status", Status.ENABLE.getValue());
+        var queryWrapper = new QueryWrapper<OntologyMeta>()
+                .eq("status", Status.ENABLE.getValue())
+                .eq("ontology_space_id", spaceId);
         if (orderBy != null && sort != null) {
             queryWrapper.orderBy(orderBy != null, sort.equals(QuerySortEnum.ASC), orderBy.getValue()).last("NULLS LAST");
         } else {

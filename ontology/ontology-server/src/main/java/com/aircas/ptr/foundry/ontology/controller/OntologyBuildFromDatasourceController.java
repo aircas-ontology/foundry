@@ -1,8 +1,10 @@
 package com.aircas.ptr.foundry.ontology.controller;
 
 import com.aircas.ptr.foundry.common.base.RestResult;
+import com.aircas.ptr.foundry.ontology.controller.validator.RequireSpacePermission;
 import com.aircas.ptr.foundry.ontology.model.param.OntologyBuildFromDatasourceParam;
 import com.aircas.ptr.foundry.ontology.model.vo.OntologyBuildFromDatasourceResultVO;
+import com.aircas.ptr.foundry.ontology.service.AuthorizationService;
 import com.aircas.ptr.foundry.ontology.service.OntologyBuildFromDatasourceService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -39,6 +41,7 @@ public class OntologyBuildFromDatasourceController {
 
     @Operation(summary = "用外部数据源勾选的表与列创建一个对象")
     @PostMapping("/build_object")
+    @RequireSpacePermission(value = AuthorizationService.ResourceType.OBJECT, operation = AuthorizationService.Operation.WRITE)
     public RestResult<OntologyBuildFromDatasourceResultVO> buildObject(
             @RequestBody @Valid OntologyBuildFromDatasourceParam param) {
         return RestResult.ofData(ontologyBuildFromDatasourceService.buildObject(param));

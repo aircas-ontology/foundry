@@ -1,7 +1,6 @@
 package com.aircas.ptr.foundry.ontology.mcp;
 
 import com.aircas.ptr.foundry.ontology.config.McpUserBindingProperties;
-import com.aircas.ptr.foundry.ontology.config.SpaceBindingProperties;
 import com.aircas.ptr.foundry.ontology.context.UserContextHolder;
 import com.aircas.ptr.foundry.ontology.model.dto.UserContextDTO;
 import com.aircas.ptr.foundry.ontology.model.po.User;
@@ -27,11 +26,9 @@ class McpServiceTokenFilterTest {
 
     private final JwtUtil jwtUtil = mock(JwtUtil.class);
     private final UserMapper userMapper = mock(UserMapper.class);
-    private final SpaceBindingProperties spaceBindingProperties = mock(SpaceBindingProperties.class);
     private final McpUserBindingProperties mcpUserBindingProperties = new McpUserBindingProperties();
     private final McpServiceTokenFilter filter = new McpServiceTokenFilter(
-            SERVICE_TOKEN, jwtUtil, userMapper, spaceBindingProperties,
-            mcpUserBindingProperties);
+            SERVICE_TOKEN, jwtUtil, userMapper, mcpUserBindingProperties);
 
     @AfterEach
     void clearContext() {
@@ -79,12 +76,10 @@ class McpServiceTokenFilterTest {
         when(jwtUtil.validateAccessToken("Bearer valid")).thenReturn(true);
         when(jwtUtil.parseUserContext("Bearer valid")).thenReturn(context);
         when(userMapper.selectOne(any())).thenReturn(User.builder().id(7).username("alice").build());
-        when(spaceBindingProperties.resolveSpaceId("alice")).thenReturn(12);
 
         filter.doFilter(request, response, chain);
 
         verify(chain).doFilter(request, response);
-        assertEquals(12, context.getSpaceId());
         assertNull(UserContextHolder.get());
     }
 

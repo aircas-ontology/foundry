@@ -1,8 +1,5 @@
 package com.aircas.ptr.foundry.ontology.controller;
 
-import com.aircas.ptr.foundry.ontology.controller.validator.RequireSpacePermission;
-import com.aircas.ptr.foundry.ontology.service.AuthorizationService;
-
 import com.aircas.ptr.foundry.common.base.RestResult;
 import com.aircas.ptr.foundry.ontology.model.enums.FunctionLanguageEnum;
 import com.aircas.ptr.foundry.ontology.model.param.FunctionOperatorTemplateParam;
@@ -36,7 +33,6 @@ public class FunctionOperatorTemplateController {
     private FunctionOperatorTemplateService templateService;
 
     @Operation(summary = "查询模板列表（name 不传查全部，传了按名称模糊匹配；language 不传查全部语言）")
-    @RequireSpacePermission(value = AuthorizationService.ResourceType.FUNCTION, operation = AuthorizationService.Operation.READ)
     @GetMapping("/list")
     public RestResult<List<FunctionOperatorTemplate>> listTemplates(
             @RequestParam(required = false) String name,
@@ -46,14 +42,12 @@ public class FunctionOperatorTemplateController {
     }
 
     @Operation(summary = "创建函数算子代码模板（ID、创建/更新时间由后台生成，请求体只传名称/语言/说明/代码）")
-    @RequireSpacePermission(value = AuthorizationService.ResourceType.FUNCTION, operation = AuthorizationService.Operation.WRITE)
     @PostMapping
     public RestResult<FunctionOperatorTemplate> create(@RequestBody @Valid FunctionOperatorTemplateParam param) {
         return RestResult.ofData(templateService.create(param));
     }
 
     @Operation(summary = "更新函数算子代码模板（ID 走 query 参数，更新时间由后台生成）")
-    @RequireSpacePermission(value = AuthorizationService.ResourceType.FUNCTION, operation = AuthorizationService.Operation.WRITE)
     @PutMapping
     public RestResult<FunctionOperatorTemplate> update(
             @Parameter(description = "模板 ID")
@@ -63,7 +57,6 @@ public class FunctionOperatorTemplateController {
     }
 
     @Operation(summary = "删除函数算子代码模板")
-    @RequireSpacePermission(value = AuthorizationService.ResourceType.FUNCTION, operation = AuthorizationService.Operation.WRITE)
     @DeleteMapping
     public RestResult<Void> delete(@RequestParam Long id) {
         templateService.delete(id);

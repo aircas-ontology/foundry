@@ -33,6 +33,13 @@
             <groupId>com.aircas.ptr</groupId>
             <artifactId>common</artifactId>
             <version>${project.version}</version>
+            <exclusions>
+                <!-- 分页走 MyBatis-Plus，不引入 pagehelper，避免第二套分页拦截器给 selectOne 的 RowBounds 追加 LIMIT -->
+                <exclusion>
+                    <groupId>com.github.pagehelper</groupId>
+                    <artifactId>pagehelper-spring-boot-starter</artifactId>
+                </exclusion>
+            </exclusions>
         </dependency>
         <dependency>
             <groupId>com.aircas.ptr</groupId>

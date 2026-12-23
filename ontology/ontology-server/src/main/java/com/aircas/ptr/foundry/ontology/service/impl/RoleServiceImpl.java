@@ -8,6 +8,7 @@ import com.aircas.ptr.foundry.ontology.model.po.SysRole;
 import com.aircas.ptr.foundry.ontology.model.po.SysRolePermission;
 import com.aircas.ptr.foundry.ontology.model.po.UserSpaceRole;
 import com.aircas.ptr.foundry.ontology.model.vo.PermissionVO;
+import com.aircas.ptr.foundry.ontology.model.vo.RolePermissionVO;
 import com.aircas.ptr.foundry.ontology.model.vo.RoleVO;
 import com.aircas.ptr.foundry.ontology.repository.mainMapper.SysPermissionMapper;
 import com.aircas.ptr.foundry.ontology.repository.mainMapper.SysRoleMapper;
@@ -24,6 +25,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -44,12 +46,13 @@ public class RoleServiceImpl extends ServiceImpl<SysRoleMapper, SysRole> impleme
     @Override
     public List<RoleVO> list(String roleType) {
         authorizationService.requireAdmin();
+        List<SysPermission> allPermissions = loadAllPermissions();
+        String normalizedRoleType = roleType == null || roleType.isBlank() ? null : roleType.trim().toUpperCase();
         return roleMapper.selectList(new LambdaQueryWrapper<SysRole>()
-                        .eq(roleType != null && !roleType.isBlank(), SysRole::getRoleType,
-                                roleType.trim().toUpperCase())
+                        .eq(normalizedRoleType != null, SysRole::getRoleType, normalizedRoleType)
                         .orderByAsc(SysRole::getRoleType)
                         .orderByAsc(SysRole::getId))
-                .stream().map(this::toVO).toList();
+                .stream().map(role -> toVO(role, allPermissions)).toList();
     }
 
     @Transactional(transactionManager = "mainTransactionManager")
@@ -76,7 +79,7 @@ public class RoleServiceImpl extends ServiceImpl<SysRoleMapper, SysRole> impleme
                 .build();
         roleMapper.insert(role);
         replaceRolePermissions(role.getId(), permissions);
-        return toVO(role);
+        return toVO(role, loadAllPermissions());
     }
 
     @Transactional(transactionManager = "mainTransactionManager")
@@ -92,7 +95,7 @@ public class RoleServiceImpl extends ServiceImpl<SysRoleMapper, SysRole> impleme
             List<SysPermission> permissions = resolveAndValidatePermissions(param.getPermissionCodes());
             replaceRolePermissions(role.getId(), permissions);
         }
-        return toVO(role);
+        return toVO(role, loadAllPermissions());
     }
 
     @Transactional(transactionManager = "mainTransactionManager")
@@ -113,10 +116,14 @@ public class RoleServiceImpl extends ServiceImpl<SysRoleMapper, SysRole> impleme
     @Override
     public List<PermissionVO> listPermissions() {
         authorizationService.requireAdmin();
-        return permissionMapper.selectList(new LambdaQueryWrapper<SysPermission>()
-                        .orderByAsc(SysPermission::getSortOrder)
-                        .orderByAsc(SysPermission::getId))
+        return loadAllPermissions()
                 .stream().map(this::toPermissionVO).toList();
+    }
+
+    private List<SysPermission> loadAllPermissions() {
+        return permissionMapper.selectList(new LambdaQueryWrapper<SysPermission>()
+                .orderByAsc(SysPermission::getSortOrder)
+                .orderByAsc(SysPermission::getId));
     }
 
     private List<SysPermission> resolveAndValidatePermissions(List<String> permissionCodes) {
@@ -202,17 +209,63 @@ public class RoleServiceImpl extends ServiceImpl<SysRoleMapper, SysRole> impleme
         return role;
     }
 
-    private RoleVO toVO(SysRole role) {
+    private RoleVO toVO(SysRole role, List<SysPermission> allPermissions) {
+        List<String> codes = rolePermissionCodes(role.getId());
+        Set<String> codeSet = new HashSet<>(codes);
         return RoleVO.builder()
                 .id(role.getId())
                 .roleCode(role.getRoleCode())
                 .roleName(role.getRoleName())
                 .roleType(role.getRoleType())
                 .isBuiltin(role.getIsBuiltin())
-                .permissionCodes(rolePermissionCodes(role.getId()))
+                .permissionCodes(codes)
+                .permissions(allPermissions.stream()
+                        .map(permission -> toRolePermissionVO(permission, codeSet))
+                        .toList())
                 .createTime(role.getCreateTime())
                 .updateTime(role.getUpdateTime())
                 .build();
+    }
+
+    private RolePermissionVO toRolePermissionVO(SysPermission permission, Set<String> selectedCodes) {
+        return RolePermissionVO.builder()
+                .permissionCode(permission.getPermissionCode())
+                .permissionName(permission.getPermissionName())
+                .resourceType(permission.getResourceType())
+                .resourceName(resourceName(permission.getResourceType()))
+                .operation(permission.getOperation())
+                .operationName(operationName(permission.getOperation()))
+                .exclusiveGroup(permission.getExclusiveGroup())
+                .requiredPermissionCodes(permission.getRequiredPermissionCodes())
+                .sortOrder(permission.getSortOrder())
+                .selected(selectedCodes.contains(permission.getPermissionCode()))
+                .build();
+    }
+
+    private String resourceName(String resourceType) {
+        if (resourceType == null) {
+            return null;
+        }
+        return switch (resourceType) {
+            case "SPACE" -> "空间";
+            case "OBJECT" -> "对象";
+            case "RELATION" -> "关系";
+            case "FUNCTION" -> "函数";
+            case "ACTION" -> "行为";
+            case "SCHEDULE" -> "行为调度";
+            default -> resourceType;
+        };
+    }
+
+    private String operationName(String operation) {
+        if (operation == null) {
+            return null;
+        }
+        return switch (operation) {
+            case "READ" -> "读";
+            case "WRITE" -> "写";
+            default -> operation;
+        };
     }
 
     private PermissionVO toPermissionVO(SysPermission permission) {

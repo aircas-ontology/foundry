@@ -144,13 +144,9 @@ rabbitmq:
 ontology:
   swagger:
     enable: true
-  space-binding:
-    users:
-      hg: 1
-      admin3: 157
   # 内嵌 AgentScope 的 MCP 用户口令：AgentScope 里每个用户的 MCP 配置在
   # headers.access-token 写上对应值（Bearer 前缀可有可无）；服务端据此确定用户，
-  # 再按 space-binding 查绑定空间。口令是固定字符串，无过期语义；未登记时按登录 JWT 校验。
+  # 空间可见范围按用户空间角色（user_space_role）确定。口令是固定字符串，无过期语义；未登记时按登录 JWT 校验。
   mcp-user-binding:
     users:
       hg: foundry-mcp-hg-7k3q9x
@@ -172,7 +168,7 @@ ontology:
       gfdly: foundry-mcp-gfdly-e51967
       ghbzly: foundry-mcp-ghbzly-54a11b
       zhfk: foundry-mcp-zhfk-9b64df
-      # admin 只登记口令、不在 space-binding 里：null 空间=不限空间，可看全部
+      # admin 只登记口令：平台管理员可看全部空间
       admin: foundry-mcp-admin-9r5t2w
 
 

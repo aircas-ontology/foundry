@@ -22,7 +22,6 @@ import com.aircas.ptr.foundry.ontology.model.dto.FunctionParamDTO;
 import com.aircas.ptr.foundry.ontology.model.vo.FunctionDetailVO;
 import com.aircas.ptr.foundry.ontology.model.vo.FunctionExecuteResultVO;
 import com.aircas.ptr.foundry.ontology.model.vo.FunctionInfoVO;
-import com.aircas.ptr.foundry.ontology.model.vo.FunctionResultVO;
 import com.aircas.ptr.foundry.ontology.model.vo.ScriptParseResultVO;
 import com.aircas.ptr.foundry.ontology.service.FunctionService;
 import com.aircas.ptr.foundry.ontology.service.ScriptParamParseService;
@@ -97,8 +96,8 @@ public class OntologyFunctionMcpTools implements McpTools {
     @Tool(description = """
             多条件分页查询函数列表（对应 REST 端点 GET /function/list）。只读操作。
             当用户要按空间、名称、类型、发布状态、创建日期筛选浏览函数算子时使用。
-            所有筛选参数均可选，不传即不过滤：
-            - ontologySpaceId：对象空间 id；
+            除 ontologySpaceId 外筛选参数均可选，不传即不过滤：
+            - ontologySpaceId：必填，对象空间 id（算子 api 只在空间内唯一）；
             - displayName：函数名称，模糊搜索；
             - types：函数类型多选，逗号分隔，可选值 CUSTOMIZE（自定义脚本）/ EXTERNAL（外部API）/
               BASIC_QUERY（基础查询）/ COMPOSITE（函数编排）/ CONTAINER（容器），不传查全部类型；
@@ -112,7 +111,7 @@ public class OntologyFunctionMcpTools implements McpTools {
             无匹配时 records 为空数组、total=0。
             """)
     public Page<FunctionInfoVO> pageGetFunctions(
-            @ToolParam(description = "对象空间 id，不传查全部空间", required = false) Integer ontologySpaceId,
+            @ToolParam(description = "对象空间 id（必传，算子 api 只在空间内唯一）") Integer ontologySpaceId,
             @ToolParam(description = "函数名称（模糊搜索），不传不过滤", required = false) String displayName,
             @ToolParam(description = "函数类型多选，逗号分隔：CUSTOMIZE/EXTERNAL/BASIC_QUERY/COMPOSITE/CONTAINER，不传查全部", required = false) String types,
             @ToolParam(description = "排除的函数类型，逗号分隔，取值同 types，不传不排除", required = false) String excludeTypes,
@@ -121,6 +120,7 @@ public class OntologyFunctionMcpTools implements McpTools {
             @ToolParam(description = "创建结束日期，格式 yyyy-MM-dd", required = false) String endDate,
             @ToolParam(description = "页号，从 1 开始，默认 1", required = false) Integer pageNum,
             @ToolParam(description = "每页条数，默认 10，最大 1000", required = false) Integer pageSize) {
+        requireSpaceId(ontologySpaceId);
         FunctionListQueryParam param = new FunctionListQueryParam();
         param.setOntologySpaceId(ontologySpaceId);
         param.setDisplayName(displayName);
@@ -370,6 +370,7 @@ public class OntologyFunctionMcpTools implements McpTools {
             message 解析提示（失败原因或动态写法提示）。
             """)
     public ScriptParseResultVO parseFunctionParams(
+            @ToolParam(description = "对象空间 id（spaceId），必传") Integer spaceId,
             @ToolParam(description = "脚本语言：GROOVY/JAVA/PYTHON/TYPESCRIPT") String language,
             @ToolParam(description = "脚本源码（最长 200000 字符）") String code) {
         requireText(language, "language");
@@ -384,29 +385,6 @@ public class OntologyFunctionMcpTools implements McpTools {
     }
 
     @Tool(description = """
-            异步函数执行结果回调（对应 REST 端点 POST /function/callback）。
-            供函数执行回调，一般不由对话直接调用：这是异步函数（如容器/runner 执行完毕后）由执行器机器回写结果的入口，
-            正常对话中查询异步结果请用 getFunctionExecuteResult。
-            参数 resultJson：必填，函数执行结果 JSON 对象字符串（FunctionResultVO 结构），字段：
-            - taskId：异步任务 id（必填，用于关联执行记录）；
-            - data：结果数据体（任意 JSON）；
-            - startTime / endTime：未来最近可见窗口起止时间（毫秒时间戳）；
-            - timeWindows：一段时间范围内所有可见窗口列表；
-            - description：描述；其余自定义键原样透传。
-            副作用：按 taskId 回写异步执行结果与任务状态。成功返回中文结果说明。
-            """)
-    public String functionCallback(
-            @ToolParam(description = "函数执行结果 JSON 对象字符串（FunctionResultVO 结构，taskId 必填）") String resultJson) {
-        requireText(resultJson, "resultJson");
-        FunctionResultVO result = parseJson(resultJson, FunctionResultVO.class, "resultJson");
-        if (result == null) {
-            throw new IllegalArgumentException("resultJson 不能为空，应为 FunctionResultVO 结构的 JSON 对象字符串");
-        }
-        functionService.callback(result);
-        return "函数执行结果回调处理成功，taskId=" + result.getTaskId();
-    }
-
-    @Tool(description = """
             根据 taskId 查询异步函数执行结果（对应 REST 端点 GET /function/callback_result）。只读操作。
             当 executeFunction 返回了 taskId（异步执行）、需要轮询/查看任务最终结果时使用。
             参数：taskId 必填，异步任务 id（executeFunction 返回的 FunctionResultVO.taskId）。
@@ -415,6 +393,7 @@ public class OntologyFunctionMcpTools implements McpTools {
             actionApi 关联行为 api、functionParam 执行入参、taskStatus 任务状态（PENDING 执行中 / COMPLETED 已完成 / FAILED 失败）。
             """)
     public FunctionExecuteResultVO getFunctionExecuteResult(
+            @ToolParam(description = "对象空间 id（spaceId），必传") Integer spaceId,
             @ToolParam(description = "异步任务 id（executeFunction 返回的 taskId）") String taskId) {
         requireText(taskId, "taskId");
         return functionService.getExecuteResult(taskId);
@@ -436,7 +415,7 @@ public class OntologyFunctionMcpTools implements McpTools {
     public Object testFunction(
             @ToolParam(description = "函数 api（已存库测试必填；草稿测试不传）", required = false) String functionApi,
             @ToolParam(description = "版本号，格式 x.y.z（已存库测试必填；草稿测试不传）", required = false) String version,
-            @ToolParam(description = "对象空间 id（已存库测试必传；草稿测试可不传）", required = false) Integer ontologySpaceId,
+            @ToolParam(description = "对象空间 id，必传") Integer ontologySpaceId,
             @ToolParam(description = "函数类型（草稿测试必填：CUSTOMIZE/EXTERNAL；已存库测试忽略）", required = false) String type,
             @ToolParam(description = "脚本源码（CUSTOMIZE 草稿测试必填）", required = false) String code,
             @ToolParam(description = "脚本语言（CUSTOMIZE 草稿测试）：GROOVY/JAVA/PYTHON/TYPESCRIPT，不传默认 GROOVY", required = false) String language,
@@ -449,6 +428,7 @@ public class OntologyFunctionMcpTools implements McpTools {
         if (StringUtils.isNotBlank(version) && !version.matches(VERSION_PATTERN)) {
             throw new IllegalArgumentException("版本号格式必须为 x.y.z（如 1.0.0）");
         }
+        requireSpaceId(ontologySpaceId);
         int num = pageNum == null ? 1 : pageNum;
         int size = pageSize == null ? 10 : pageSize;
         if (num < 1) {
@@ -491,7 +471,8 @@ public class OntologyFunctionMcpTools implements McpTools {
     public CompositeValidationBO validateCompositeFunction(
             @ToolParam(description = "编排函数 api，与 compositeConfigJson 至少传一个", required = false) String functionApi,
             @ToolParam(description = "待校验的编排定义 JSON 对象字符串，为空时取 functionApi 已落库的定义", required = false) String compositeConfigJson,
-            @ToolParam(description = "对象空间 id（按 functionApi 读库取定义时必传）", required = false) Integer ontologySpaceId) {
+            @ToolParam(description = "对象空间 id，必传") Integer ontologySpaceId) {
+        requireSpaceId(ontologySpaceId);
         CompositeValidateParam param = new CompositeValidateParam();
         param.setFunctionApi(functionApi);
         param.setCompositeConfig(parseJson(compositeConfigJson, CompositeConfig.class, "compositeConfigJson"));

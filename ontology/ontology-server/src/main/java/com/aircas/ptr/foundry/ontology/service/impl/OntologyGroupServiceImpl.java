@@ -53,9 +53,11 @@ public class OntologyGroupServiceImpl extends ServiceImpl<OntologyGroupMapper, O
     }
 
     @Override
-    public List<OntologyGroupInfoVO> searchByKeyword(String keyword) {
+    public List<OntologyGroupInfoVO> searchByKeyword(Integer spaceId, String keyword) {
         var groupName = StringUtils.isEmpty(keyword) ? "" : keyword;
-        var list = list(new LambdaQueryWrapper<OntologyGroup>().like(OntologyGroup::getGroupName, groupName));
+        var list = list(new LambdaQueryWrapper<OntologyGroup>()
+                .eq(OntologyGroup::getOntologySpaceId, spaceId)
+                .like(OntologyGroup::getGroupName, groupName));
         return list.stream().map(v -> OntologyGroupInfoVO.builder()
                         .groupId(v.getGroupId())
                         .groupName(v.getGroupName())

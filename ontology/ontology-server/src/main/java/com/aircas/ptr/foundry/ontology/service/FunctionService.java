@@ -44,8 +44,7 @@ public interface FunctionService extends IService<Function> {
 
     /**
      * 按 空间 + api + 版本号 查函数详情；version 为空时取该空间内该 api 的最新版本。
-     * <p>对外接口 spaceId 必传：算子 api 只在空间内唯一，不限空间按 api + version 取单条会命中多条同名函数。
-     * 仅早期无空间的行为绑定会以 null 进来，此时回退为不限空间。</p>
+     * <p>对外接口 spaceId 必传：算子 api 只在空间内唯一，只在该空间内查找，不跨空间回退。</p>
      */
     FunctionDetailVO getFunctionDetailByApi(Integer spaceId, String api, String version);
 
@@ -113,7 +112,7 @@ public interface FunctionService extends IService<Function> {
     /**
      * 编译已落库的函数编排定义，返回 LiteFlow 执行链 EL 与逐节点运行期定义（不注册执行链）。
      *
-     * @param spaceId     编排函数所属对象空间id，为空表示不限空间（早期无空间数据）
+     * @param spaceId     编排函数所属对象空间id（必传）
      * @param functionApi 编排函数 api
      * @return 编译结果
      */
@@ -125,7 +124,7 @@ public interface FunctionService extends IService<Function> {
      * 算子 api 只在空间内唯一，不带空间会命中其他空间的同名算子；一次查询完成，避免逐条查库。
      * api 不存在、空间不匹配或描述为空的不会出现在返回结果中。
      *
-     * @param spaceId      函数所属对象空间id，为空时只按 api 匹配（早期无空间的行为用）
+     * @param spaceId      函数所属对象空间id（必传）
      * @param functionApis 函数 api 列表，允许为空
      * @return {@code functionApi -> description} 映射；无数据时返回空 Map，不返回 null
      */
@@ -136,7 +135,7 @@ public interface FunctionService extends IService<Function> {
      * <p>
      * 与 {@link #mapDescriptionByApi} 同口径：算子 api 只在空间内唯一，不带空间会命中其他空间的同名算子。
      *
-     * @param spaceId      函数所属对象空间id，为空时只按 api 匹配（早期无空间的行为用）
+     * @param spaceId      函数所属对象空间id（必传）
      * @param functionApis 函数 api 列表，允许为空
      * @return {@code functionApi -> displayName} 映射；无数据时返回空 Map，不返回 null
      */

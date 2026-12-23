@@ -84,8 +84,10 @@ public class ActionSchedulingMcpTools implements McpTools {
             返回新建调度的 id（Long），后续启动/编辑/删除/查执行记录都用它。行为不存在、不绑算子、规则不合法或 xxl-job 创建失败时抛错。
             """)
     public Long createScheduling(
+            @ToolParam(description = "对象空间 id（spaceId），必传") Integer spaceId,
             @ToolParam(description = "ActionSchedulingCreateParam 的 JSON 对象字符串，字段见工具描述") String schedulingJson) {
         ActionSchedulingCreateParam param = parseParamJson(schedulingJson, ActionSchedulingCreateParam.class, "schedulingJson");
+        param.setSpaceId(spaceId);
         checkSchedulingBaseFields(param.getActionApi(), param.getName(), param.getType());
         if (param.getSpaceId() == null) {
             throw new IllegalArgumentException("spaceId 不能为空，应为行为所属空间 id（调度只能绑定本空间的行为）");
@@ -107,8 +109,10 @@ public class ActionSchedulingMcpTools implements McpTools {
             返回更新结果说明字符串。调度不存在、已启动或规则不合法时抛错。
             """)
     public String updateScheduling(
+            @ToolParam(description = "对象空间 id（spaceId），必传") Integer spaceId,
             @ToolParam(description = "ActionSchedulingUpdateParam 的 JSON 对象字符串，字段见工具描述（比创建多必填 id）") String schedulingJson) {
         ActionSchedulingUpdateParam param = parseParamJson(schedulingJson, ActionSchedulingUpdateParam.class, "schedulingJson");
+        param.setSpaceId(spaceId);
         if (param.getId() == null) {
             throw new IllegalArgumentException("id 不能为空，应为要编辑的调度 id");
         }
@@ -135,7 +139,7 @@ public class ActionSchedulingMcpTools implements McpTools {
             @ToolParam(description = "每页条数，默认 10", required = false) Integer pageSize,
             @ToolParam(description = "调度名称，模糊匹配，不传不过滤", required = false) String name,
             @ToolParam(description = "调度类型：TASK 定时 / RULE 规则，不传查全部", required = false) String type,
-            @ToolParam(description = "空间 id，按行为所属空间过滤，不传查全部", required = false) Integer ontologySpaceId) {
+            @ToolParam(description = "对象空间 id（ontologySpaceId），必传，按行为所属空间过滤") Integer ontologySpaceId) {
         ActionSchedulingTypeEnum typeEnum = StringUtils.isBlank(type) ? null : parseSchedulingType(type);
         return ontologyActionService.listScheduling(pageNum == null ? 1 : pageNum, pageSize == null ? 10 : pageSize,
                 name, typeEnum, ontologySpaceId);
@@ -152,6 +156,7 @@ public class ActionSchedulingMcpTools implements McpTools {
             调度不存在或其绑定的行为已被删除时抛错。
             """)
     public ActionSchedulingDetailVO getSchedulingDetailById(
+            @ToolParam(description = "对象空间 id（spaceId），必传") Integer spaceId,
             @ToolParam(description = "调度 id") Long id,
             @ToolParam(description = "调度类型：TASK 定时 / RULE 规则") String type) {
         if (id == null || StringUtils.isBlank(type)) {
@@ -168,6 +173,7 @@ public class ActionSchedulingMcpTools implements McpTools {
             返回删除结果说明字符串。调度不存在或 xxl-job 删除失败时抛错。
             """)
     public String deleteScheduling(
+            @ToolParam(description = "对象空间 id（spaceId），必传") Integer spaceId,
             @ToolParam(description = "调度类型：TASK 定时 / RULE 规则") String type,
             @ToolParam(description = "要删除的调度 id") Long id) {
         if (id == null || StringUtils.isBlank(type)) {
@@ -192,6 +198,7 @@ public class ActionSchedulingMcpTools implements McpTools {
             taskStatus 执行状态、executorIp 执行机 IP、executorHost 执行机主机名），total 总条数、current 当前页、size 页大小。
             """)
     public Page<SchedulingResultVO> getSchedulingResult(
+            @ToolParam(description = "对象空间 id（spaceId），必传") Integer spaceId,
             @ToolParam(description = "TASK/RULE 传调度 id，MANUAL 传行为 id") Long id,
             @ToolParam(description = "记录类型：TASK 定时 / RULE 规则 / MANUAL 手动执行") String type,
             @ToolParam(description = "执行状态过滤：PENDING/FAILED/COMPLETED，不传查全部", required = false) String taskStatus,
@@ -225,6 +232,7 @@ public class ActionSchedulingMcpTools implements McpTools {
             返回启动结果说明字符串。调度不存在或 xxl-job 启动失败时抛错。
             """)
     public String startScheduling(
+            @ToolParam(description = "对象空间 id（spaceId），必传") Integer spaceId,
             @ToolParam(description = "调度类型：TASK 定时 / RULE 规则") String type,
             @ToolParam(description = "要启动的调度 id") Long id) {
         if (id == null || StringUtils.isBlank(type)) {
@@ -246,6 +254,7 @@ public class ActionSchedulingMcpTools implements McpTools {
             返回暂停结果说明字符串。调度不存在或 xxl-job 暂停失败时抛错。
             """)
     public String stopScheduling(
+            @ToolParam(description = "对象空间 id（spaceId），必传") Integer spaceId,
             @ToolParam(description = "调度类型：TASK 定时 / RULE 规则") String type,
             @ToolParam(description = "要暂停的调度 id") Long id) {
         if (id == null || StringUtils.isBlank(type)) {

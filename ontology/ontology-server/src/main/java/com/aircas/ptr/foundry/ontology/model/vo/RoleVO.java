@@ -30,6 +30,9 @@ public class RoleVO {
     @Schema(description = "权限编码列表")
     private List<String> permissionCodes;
 
+    @Schema(description = "全部权限展示项（含 selected 点亮状态、分组与依赖信息）")
+    private List<RolePermissionVO> permissions;
+
     @Schema(description = "创建时间")
     private Date createTime;
 

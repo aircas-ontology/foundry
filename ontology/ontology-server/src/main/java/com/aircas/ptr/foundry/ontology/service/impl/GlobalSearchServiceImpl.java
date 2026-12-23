@@ -18,6 +18,7 @@ import com.aircas.ptr.foundry.ontology.model.dto.elasticsearch.EsOntologyPropert
 import com.aircas.ptr.foundry.ontology.model.dto.elasticsearch.EsOntologySpaceDTO;
 import com.aircas.ptr.foundry.ontology.model.param.GlobalSearchParam;
 import com.aircas.ptr.foundry.ontology.model.vo.GlobalSearchHitVO;
+import com.aircas.ptr.foundry.ontology.service.AuthorizationService;
 import com.aircas.ptr.foundry.ontology.service.GlobalSearchService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -103,6 +104,7 @@ public class GlobalSearchServiceImpl implements GlobalSearchService {
             indexNameOf(EsOntologyLinkGroupDTO.class),  "ontology_space_id");
 
     private final ElasticsearchClient elasticsearchClient;
+    private final AuthorizationService authorizationService;
 
     private static String indexNameOf(Class<?> clazz) {
         return clazz.getAnnotation(Document.class).indexName();
@@ -114,13 +116,17 @@ public class GlobalSearchServiceImpl implements GlobalSearchService {
                 : Math.min(param.getSize(), MAX_SIZE);
         List<String> indices = resolveIndices(param.getSearchType());
         String escapedKeyword = escapeQuery(param.getKeyword());
-        // 可见范围：未绑定空间的用户不限；绑定空间的用户 = 该空间 + 其本人创建的主题（及主题下内容）
+        // 可见范围：平台管理员不限；其余用户 = 角色绑定的空间 + 其本人创建的主题（及主题下内容）
         var userContext = UserContextHolder.get();
         String username = userContext == null ? null : userContext.getUsername();
-        Long bindSpaceId = userContext == null || userContext.getSpaceId() == null
-                ? null : userContext.getSpaceId().longValue();
-        List<FieldValue> scopeIds = bindSpaceId == null ? null
-                : resolveAccessibleSpaceIds(bindSpaceId, username).stream().map(FieldValue::of).toList();
+        List<Integer> visibleSpaceIds = authorizationService.visibleSpaceIds();
+        List<Long> accessibleIds = visibleSpaceIds == null ? null
+                : resolveAccessibleSpaceIds(visibleSpaceIds, username);
+        if (accessibleIds != null && accessibleIds.isEmpty()) {
+            return List.of();
+        }
+        List<FieldValue> scopeIds = accessibleIds == null ? null
+                : accessibleIds.stream().map(FieldValue::of).toList();
         SearchRequest request = SearchRequest.of(b -> b
                 .index(indices)
                 .size(size)
@@ -189,14 +195,18 @@ public class GlobalSearchServiceImpl implements GlobalSearchService {
     }
 
     /**
-     * 绑定空间用户的可见 space id 集合：绑定空间本身 + 该用户创建的全部主题。
+     * 有角色绑定空间的用户可见 space id 集合：绑定空间本身 + 该用户创建的全部主题。
      * <p>
      * 主题与空间同为 ontology_space 的行（type=1），无父子外键，只能按 username 圈定本人主题；
      * 主题下的对象/属性/实例/关系分组按其 space id 字段（= 主题 id）归属，故并入同一集合过滤。
      */
-    private List<Long> resolveAccessibleSpaceIds(long bindSpaceId, String username) {
+    private List<Long> resolveAccessibleSpaceIds(List<Integer> visibleSpaceIds, String username) {
         List<Long> ids = new ArrayList<>();
-        ids.add(bindSpaceId);
+        for (Integer spaceId : visibleSpaceIds) {
+            if (spaceId != null) {
+                ids.add(spaceId.longValue());
+            }
+        }
         if (username == null || username.isBlank()) {
             return ids;
         }

@@ -47,7 +47,7 @@ public class ContainerRuntimeMcpTools implements McpTools {
             无实例时返回空列表。
             """)
     public List<ContainerRuntimeVO> listContainerRuntimes(
-            @ToolParam(description = "对象空间 id，不传列全部空间", required = false) Integer spaceId) {
+            @ToolParam(description = "对象空间 id，必传") Integer spaceId) {
         List<FunctionContainerInstance> instances = containerLifecycleService.listBySpace(spaceId);
         return instances.stream().map(ContainerRuntimeVO::from).collect(Collectors.toList());
     }
@@ -62,6 +62,7 @@ public class ContainerRuntimeMcpTools implements McpTools {
             返回操作后的 ContainerRuntimeVO（字段见 listContainerRuntimes），phase 预期为 RUNNING。
             """)
     public ContainerRuntimeVO startContainer(
+            @ToolParam(description = "对象空间 id，必传") Integer spaceId,
             @ToolParam(description = "容器实例归组键 containerKey") String containerKey) {
         requireContainerKey(containerKey);
         return control(containerKey, "启动",
@@ -76,6 +77,7 @@ public class ContainerRuntimeMcpTools implements McpTools {
             返回操作后的 ContainerRuntimeVO（字段见 listContainerRuntimes），phase 预期为 STOPPED。
             """)
     public ContainerRuntimeVO stopContainer(
+            @ToolParam(description = "对象空间 id，必传") Integer spaceId,
             @ToolParam(description = "容器实例归组键 containerKey") String containerKey) {
         requireContainerKey(containerKey);
         return control(containerKey, "停止",
@@ -90,6 +92,7 @@ public class ContainerRuntimeMcpTools implements McpTools {
             返回操作后的 ContainerRuntimeVO（字段见 listContainerRuntimes），phase 预期为 RUNNING。
             """)
     public ContainerRuntimeVO restartContainer(
+            @ToolParam(description = "对象空间 id，必传") Integer spaceId,
             @ToolParam(description = "容器实例归组键 containerKey") String containerKey) {
         requireContainerKey(containerKey);
         return control(containerKey, "重启",
@@ -105,6 +108,7 @@ public class ContainerRuntimeMcpTools implements McpTools {
             返回刷新后的 ContainerRuntimeVO（字段见 listContainerRuntimes），phase/heartbeatStatus 为回查后的真实状态。
             """)
     public ContainerRuntimeVO refreshContainer(
+            @ToolParam(description = "对象空间 id，必传") Integer spaceId,
             @ToolParam(description = "容器实例归组键 containerKey") String containerKey) {
         requireContainerKey(containerKey);
         return control(containerKey, "状态刷新",
@@ -119,6 +123,7 @@ public class ContainerRuntimeMcpTools implements McpTools {
             副作用：删除归属节点上的容器磁盘文件与实例记录。成功返回中文结果说明。
             """)
     public String cleanupContainerFiles(
+            @ToolParam(description = "对象空间 id，必传") Integer spaceId,
             @ToolParam(description = "容器实例归组键 containerKey") String containerKey) {
         requireContainerKey(containerKey);
         functionService.cleanupContainerLocal(containerKey);

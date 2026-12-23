@@ -42,6 +42,7 @@ import com.aircas.ptr.foundry.ontology.repository.mainMapper.SysRoleMapper;
 import com.aircas.ptr.foundry.ontology.repository.mainMapper.SysRolePermissionMapper;
 import com.aircas.ptr.foundry.ontology.repository.mainMapper.UserMapper;
 import com.aircas.ptr.foundry.ontology.repository.mainMapper.UserSpaceRoleMapper;
+import com.aircas.ptr.foundry.ontology.utils.RequestPathUtil;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
@@ -282,7 +283,7 @@ public class AuthorizationService {
             }
         }
 
-        String uri = request == null ? "" : request.getRequestURI();
+        String uri = RequestPathUtil.currentPath(request);
         Long metaId = numericPathId(uri, "/meta/");
         if (metaId != null) {
             var meta = ontologyMetaMapper.selectById(metaId);
@@ -465,7 +466,7 @@ public class AuthorizationService {
         ResourceResolution objectResolution = resolveObjectSpaceIds(request, args, namedArguments);
         spaceIds.addAll(objectResolution.spaceIds());
         boolean hasIdentifier = !identifiers.isEmpty() || objectResolution.hasIdentifier();
-        String uri = request == null ? "" : request.getRequestURI();
+        String uri = RequestPathUtil.currentPath(request);
         if (uri.contains("/link/by_category")) {
             String categoryId = firstValue(readStringProperties(request, args, namedArguments, "categoryId"));
             if (categoryId != null) {
@@ -533,7 +534,7 @@ public class AuthorizationService {
 
     private ResourceResolution resolveScheduleSpaceIds(HttpServletRequest request, Object[] args,
                                                        Map<String, List<String>> namedArguments) {
-        String pathId = lastPathSegment(request == null ? "" : request.getRequestURI());
+        String pathId = lastPathSegment(RequestPathUtil.currentPath(request));
         if (pathId != null) {
             try {
                 Long.valueOf(pathId);

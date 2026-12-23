@@ -70,25 +70,24 @@ public class OntologyPropertyMcpTools implements McpTools {
             无匹配时返回空列表。
             """)
     public List<OntologyPropertyInfoVO> queryProperties(
-            @ToolParam(description = "空间名称（apiName 或 displayName）") String spaceName,
+            @ToolParam(description = "对象空间 id（spaceId），必传") Integer spaceId,
+            @ToolParam(description = "空间名称（apiName 或 displayName），可为空；传入时须与 spaceId 对应空间匹配", required = false) String spaceName,
             @ToolParam(description = "对象名称（apiName 或 displayName）") String objectName,
             @ToolParam(description = "属性名称（apiName 或 displayName），可为空；为空时返回该对象下全部属性", required = false) String propertyName) {
 
-        if (StringUtils.isEmpty(spaceName) || StringUtils.isEmpty(objectName)) {
+        if (StringUtils.isEmpty(objectName)) {
             return Collections.emptyList();
         }
-
-        var spaces = ontologySpaceService.list(new LambdaQueryWrapper<OntologySpace>()
-                .eq(OntologySpace::getApiName, spaceName)
-                .or().eq(OntologySpace::getDisplayName, spaceName));
-        if (CollectionUtils.isEmpty(spaces)) {
-            return Collections.emptyList();
+        if (StringUtils.isNotEmpty(spaceName)) {
+            OntologySpace space = ontologySpaceService.getById(spaceId);
+            if (space == null || (!spaceName.equals(space.getApiName()) && !spaceName.equals(space.getDisplayName()))) {
+                return Collections.emptyList();
+            }
         }
-        var spaceIds = spaces.stream().map(OntologySpace::getId).collect(Collectors.toList());
 
         var metas = ontologyMetaService.list(new LambdaQueryWrapper<OntologyMeta>()
                 .eq(OntologyMeta::getStatus, Status.ENABLE.getValue())
-                .in(OntologyMeta::getOntologySpaceId, spaceIds)
+                .eq(OntologyMeta::getOntologySpaceId, spaceId)
                 .and(w -> w.eq(OntologyMeta::getApiName, objectName)
                         .or().eq(OntologyMeta::getDisplayName, objectName)));
         if (CollectionUtils.isEmpty(metas)) {
@@ -119,6 +118,7 @@ public class OntologyPropertyMcpTools implements McpTools {
             返回分类 id、名称、父分类 id 等完整信息。
             """)
     public List<PropertyCategory> listPropertyCategories(
+            @ToolParam(description = "对象空间 id（spaceId），必传") Integer spaceId,
             @ToolParam(description = "对象唯一标识（ontologyUniqueIdentifier）") String ontologyUniqueIdentifier) {
         return ontologyPropertyService.getPropertyCategoryList(ontologyUniqueIdentifier);
     }
@@ -141,6 +141,7 @@ public class OntologyPropertyMcpTools implements McpTools {
             校验失败（重名、主键/标题键冲突、分类不存在等）抛业务异常，不落库。
             """)
     public void createProperty(
+            @ToolParam(description = "对象空间 id（spaceId），必传") Integer spaceId,
             @ToolParam(description = "对象唯一标识（ontologyUniqueIdentifier）") String ontologyUniqueIdentifier,
             @ToolParam(description = "属性显示名称") String displayName,
             @ToolParam(description = "属性 API 名称（代码中使用，格式：^[a-zA-Z_$][a-zA-Z0-9_$]{0,62}$）") String apiName,
@@ -196,6 +197,7 @@ public class OntologyPropertyMcpTools implements McpTools {
             副作用：写入属性表并重建对象实体节点；任一元素校验失败则整批失败、不落库。成功返回中文结果说明。
             """)
     public String batchCreateProperties(
+            @ToolParam(description = "对象空间 id（spaceId），必传") Integer spaceId,
             @ToolParam(description = "属性创建对象 JSON 数组字符串，元素字段见工具描述") String propertiesJson) {
         requireText(propertiesJson, "propertiesJson");
         List<OntologyPropertyCreateParam> properties = parseJson(propertiesJson,
@@ -218,6 +220,7 @@ public class OntologyPropertyMcpTools implements McpTools {
             副作用：更新属性表并重建对象实体节点。成功返回中文结果说明。
             """)
     public String updateProperty(
+            @ToolParam(description = "对象空间 id（spaceId），必传") Integer spaceId,
             @ToolParam(description = "属性唯一标识（uniqueIdentifier）") String uniqueIdentifier,
             @ToolParam(description = "属性显示名称") String displayName,
             @ToolParam(description = "数据类型，可选值：Bool、Int、Long、Float、Short、Byte、Double、Decimal、String、Date、Array、Map、Vector、Timestamp、MediaReference、TimeSeries、Attachment、Geohash、Geoshape、Cipher、Ontology") String dataType,
@@ -270,6 +273,7 @@ public class OntologyPropertyMcpTools implements McpTools {
             副作用：批量更新属性表并重建对象实体节点；任一元素校验失败则整批失败。成功返回中文结果说明。
             """)
     public String batchUpdateProperties(
+            @ToolParam(description = "对象空间 id（spaceId），必传") Integer spaceId,
             @ToolParam(description = "包含 properties 的 JSON 对象字符串，有子表时须传 storageGroupRelations") String propertiesJson) {
         requireText(propertiesJson, "propertiesJson");
         OntologyPropertyBatchUpdateParam param = parseJson(propertiesJson,
@@ -289,6 +293,7 @@ public class OntologyPropertyMcpTools implements McpTools {
             副作用：从属性表物理删除该属性。成功返回中文结果说明。
             """)
     public String deleteProperty(
+            @ToolParam(description = "对象空间 id（spaceId），必传") Integer spaceId,
             @ToolParam(description = "属性唯一标识（propertyUniqueIdentifier）") String propertyUniqueIdentifier) {
         requireText(propertyUniqueIdentifier, "propertyUniqueIdentifier");
         ontologyPropertyService.deleteProperty(propertyUniqueIdentifier);
@@ -303,6 +308,7 @@ public class OntologyPropertyMcpTools implements McpTools {
             对象不存在或没有属性时返回空列表。
             """)
     public List<OntologyPropertyInfoVO> getPropertyInfoByOntologyId(
+            @ToolParam(description = "对象空间 id（spaceId），必传") Integer spaceId,
             @ToolParam(description = "对象唯一标识（ontologyUniqueIdentifier）") String ontologyUniqueIdentifier) {
         if (StringUtils.isBlank(ontologyUniqueIdentifier)) {
             return Collections.emptyList();
@@ -316,6 +322,7 @@ public class OntologyPropertyMcpTools implements McpTools {
             返回 OntologyPropertyDetailVO 列表，包含属性详情和数据源绑定信息。
             """)
     public List<OntologyPropertyDetailVO> getPropertyDetailByOntologyId(
+            @ToolParam(description = "对象空间 id（spaceId），必传") Integer spaceId,
             @ToolParam(description = "对象唯一标识（ontologyUniqueIdentifier）") String ontologyUniqueIdentifier) {
         if (StringUtils.isBlank(ontologyUniqueIdentifier)) {
             return Collections.emptyList();
@@ -331,6 +338,7 @@ public class OntologyPropertyMcpTools implements McpTools {
             属性不存在时返回 null。
             """)
     public OntologyPropertyDetailVO getPropertyDetailById(
+            @ToolParam(description = "对象空间 id（spaceId），必传") Integer spaceId,
             @ToolParam(description = "属性唯一标识（uniqueIdentifier）") String uniqueIdentifier) {
         requireText(uniqueIdentifier, "uniqueIdentifier");
         return ontologyPropertyService.getPropertyDetailById(uniqueIdentifier);
@@ -343,6 +351,7 @@ public class OntologyPropertyMcpTools implements McpTools {
             返回 OntologyPropertyDetailVO 列表（字段同 getPropertyDetailById）；不存在的 id 会被忽略，全部不存在时返回空列表。
             """)
     public List<OntologyPropertyDetailVO> getPropertiesDetailById(
+            @ToolParam(description = "对象空间 id（spaceId），必传") Integer spaceId,
             @ToolParam(description = "属性唯一标识 JSON 字符串数组，如 [\"uid1\",\"uid2\"]") String uniqueIdentifiersJson) {
         requireText(uniqueIdentifiersJson, "uniqueIdentifiersJson");
         List<String> uniqueIdentifiers = parseJson(uniqueIdentifiersJson,
@@ -363,6 +372,7 @@ public class OntologyPropertyMcpTools implements McpTools {
             副作用：批量更新属性的可见性字段。成功返回中文结果说明。
             """)
     public String updatePropertyVisibility(
+            @ToolParam(description = "对象空间 id（spaceId），必传") Integer spaceId,
             @ToolParam(description = "对象唯一标识（ontologyUniqueIdentifier）") String ontologyUniqueIdentifier,
             @ToolParam(description = "属性可见性 JSON 数组字符串，元素形如 {\"propertyApiName\":\"name\",\"visibility\":1}，visibility：0 不可见 1 可见") String propertyVisibilityJson) {
         requireText(ontologyUniqueIdentifier, "ontologyUniqueIdentifier");
@@ -387,6 +397,7 @@ public class OntologyPropertyMcpTools implements McpTools {
             注意：只返回与主键属性同一数据源的属性；对象没有主键、或主键未绑定数据源列时返回空列表。
             """)
     public List<OntologyPropertyVisibilityVO> getPropertyVisibility(
+            @ToolParam(description = "对象空间 id（spaceId），必传") Integer spaceId,
             @ToolParam(description = "对象唯一标识（ontologyUniqueIdentifier）") String ontologyUniqueIdentifier) {
         if (StringUtils.isBlank(ontologyUniqueIdentifier)) {
             return Collections.emptyList();
@@ -406,6 +417,7 @@ public class OntologyPropertyMcpTools implements McpTools {
             副作用：为匹配成功的属性写入数据源绑定。
             """)
     public AutoBindDatasourceResultVO autoBindDatasource(
+            @ToolParam(description = "对象空间 id（spaceId），必传") Integer spaceId,
             @ToolParam(description = "对象唯一标识（ontologyUniqueIdentifier）") String ontologyUniqueIdentifier) {
         requireText(ontologyUniqueIdentifier, "ontologyUniqueIdentifier");
         return ontologyPropertyService.autoBindDatasource(ontologyUniqueIdentifier);
@@ -419,6 +431,7 @@ public class OntologyPropertyMcpTools implements McpTools {
             副作用：向数据组织层发送管道构建通知。成功返回中文结果说明。
             """)
     public String notifyBuildPipeline(
+            @ToolParam(description = "对象空间 id（spaceId），必传") Integer spaceId,
             @ToolParam(description = "对象唯一标识（ontologyUniqueIdentifier）") String ontologyUniqueIdentifier) {
         requireText(ontologyUniqueIdentifier, "ontologyUniqueIdentifier");
         ontologyPropertyService.notifyBuildPipeline(ontologyUniqueIdentifier);
@@ -431,6 +444,7 @@ public class OntologyPropertyMcpTools implements McpTools {
             返回去重后的逻辑存储分组名称字符串列表（不是数据湖物理表名）；对象没有属性时返回空列表。
             """)
     public List<String> getStorageGroup(
+            @ToolParam(description = "对象空间 id（spaceId），必传") Integer spaceId,
             @ToolParam(description = "对象唯一标识（ontologyUniqueIdentifier）") String ontologyUniqueIdentifier) {
         if (StringUtils.isBlank(ontologyUniqueIdentifier)) {
             return Collections.emptyList();
@@ -446,6 +460,7 @@ public class OntologyPropertyMcpTools implements McpTools {
             副作用：按层级批量写入属性分类表。成功返回中文结果说明。
             """)
     public String createPropertyCategory(
+            @ToolParam(description = "对象空间 id（spaceId），必传") Integer spaceId,
             @ToolParam(description = "对象唯一标识（ontologyUniqueIdentifier）") String ontologyUniqueIdentifier,
             @ToolParam(description = "父分类 id；0 表示创建根节点（仅当对象还没有属性分类时允许）") Integer parentId,
             @ToolParam(description = "属性分类名称") String name,
@@ -474,6 +489,7 @@ public class OntologyPropertyMcpTools implements McpTools {
             副作用：更新分类名称，并同步重写该分类及其全部子孙节点的路径。成功返回中文结果说明。
             """)
     public String updatePropertyCategory(
+            @ToolParam(description = "对象空间 id（spaceId），必传") Integer spaceId,
             @ToolParam(description = "对象唯一标识（ontologyUniqueIdentifier）") String ontologyUniqueIdentifier,
             @ToolParam(description = "要更新的属性分类 id") Integer categoryId,
             @ToolParam(description = "新的分类名称") String name,
@@ -499,6 +515,7 @@ public class OntologyPropertyMcpTools implements McpTools {
             副作用：物理删除该分类及其子孙分类。成功返回中文结果说明。
             """)
     public String deletePropertyCategory(
+            @ToolParam(description = "对象空间 id（spaceId），必传") Integer spaceId,
             @ToolParam(description = "对象唯一标识（ontologyUniqueIdentifier）") String ontologyUniqueIdentifier,
             @ToolParam(description = "要删除的属性分类 id") Integer categoryId) {
         requireText(ontologyUniqueIdentifier, "ontologyUniqueIdentifier");
@@ -519,6 +536,7 @@ public class OntologyPropertyMcpTools implements McpTools {
             对象还没有属性分类时返回 null。
             """)
     public PropertyCategoryVO getPropertyCategoryTree(
+            @ToolParam(description = "对象空间 id（spaceId），必传") Integer spaceId,
             @ToolParam(description = "对象唯一标识（ontologyUniqueIdentifier）") String ontologyUniqueIdentifier) {
         if (StringUtils.isBlank(ontologyUniqueIdentifier)) {
             return null;
@@ -538,6 +556,7 @@ public class OntologyPropertyMcpTools implements McpTools {
             副作用：按层级批量写入元数据 schema 表。成功返回中文结果说明。
             """)
     public String createMetadataSchema(
+            @ToolParam(description = "对象空间 id（spaceId），必传") Integer spaceId,
             @ToolParam(description = "对象唯一标识（ontologyUniqueIdentifier）") String ontologyUniqueIdentifier,
             @ToolParam(description = "父节点 id；0 表示创建根节点（仅当对象还没有元数据 schema 时允许）") Integer parentId,
             @ToolParam(description = "元数据 schema 节点名称") String name,
@@ -575,6 +594,7 @@ public class OntologyPropertyMcpTools implements McpTools {
             副作用：更新节点名称、取值配置与父级，并同步重写其全部子孙节点的路径。成功返回中文结果说明。
             """)
     public String updateMetadataSchema(
+            @ToolParam(description = "对象空间 id（spaceId），必传") Integer spaceId,
             @ToolParam(description = "对象唯一标识（ontologyUniqueIdentifier）") String ontologyUniqueIdentifier,
             @ToolParam(description = "要修改的元数据 schema 节点 id（metadataSchemaId）") Integer metadataSchemaId,
             @ToolParam(description = "新的节点名称") String name,
@@ -605,6 +625,7 @@ public class OntologyPropertyMcpTools implements McpTools {
             副作用：物理删除该节点及其子孙节点。成功返回中文结果说明。
             """)
     public String deleteMetadataSchema(
+            @ToolParam(description = "对象空间 id（spaceId），必传") Integer spaceId,
             @ToolParam(description = "对象唯一标识（ontologyUniqueIdentifier）") String ontologyUniqueIdentifier,
             @ToolParam(description = "要删除的元数据 schema 节点 id（metadataSchemaId）") Integer metadataSchemaId) {
         requireText(ontologyUniqueIdentifier, "ontologyUniqueIdentifier");
@@ -627,6 +648,7 @@ public class OntologyPropertyMcpTools implements McpTools {
             对象未定义元数据 schema 时返回 null。需要带节点 id 的树结构时用 getMetadataSchemaTree。
             """)
     public JsonNode getMetadataSchema(
+            @ToolParam(description = "对象空间 id（spaceId），必传") Integer spaceId,
             @ToolParam(description = "对象唯一标识（ontologyUniqueIdentifier）") String ontologyUniqueIdentifier) {
         requireText(ontologyUniqueIdentifier, "ontologyUniqueIdentifier");
         requireOntologyExists(ontologyUniqueIdentifier);
@@ -641,6 +663,7 @@ public class OntologyPropertyMcpTools implements McpTools {
             对象未定义元数据 schema 时返回 null。只需取值结构时用 getMetadataSchema。
             """)
     public PropertyMetadataSchemaVO getMetadataSchemaTree(
+            @ToolParam(description = "对象空间 id（spaceId），必传") Integer spaceId,
             @ToolParam(description = "对象唯一标识（ontologyUniqueIdentifier）") String ontologyUniqueIdentifier) {
         requireText(ontologyUniqueIdentifier, "ontologyUniqueIdentifier");
         requireOntologyExists(ontologyUniqueIdentifier);
@@ -650,12 +673,13 @@ public class OntologyPropertyMcpTools implements McpTools {
     @Tool(description = """
             根据属性分类 id 查询属性列表（对应 REST 端点 GET /property/by_category）。
             当需要查看某个属性分类下挂了哪些属性时使用。
-            categoryId 不传则查询全部属性（注意：不传时跨所有对象返回全库属性，数据量可能很大，建议尽量传分类 id）。
+            categoryId 不传则查询当前 spaceId 内全部对象的属性。
             返回 OntologyPropertyInfoVO 列表（字段同 getPropertyInfoByOntologyId），按属性 id 升序；无匹配时返回空列表。
             """)
     public List<OntologyPropertyInfoVO> getPropertiesByCategory(
-            @ToolParam(description = "属性分类 id，不传则查询全部属性（跨对象）", required = false) Integer categoryId) {
-        return ontologyPropertyService.getByCategoryId(categoryId);
+            @ToolParam(description = "对象空间 id（spaceId），必传") Integer spaceId,
+            @ToolParam(description = "属性分类 id，不传则查询当前 spaceId 内全部对象的属性", required = false) Integer categoryId) {
+        return ontologyPropertyService.getByCategoryId(spaceId, categoryId);
     }
 
     private void requireText(String value, String paramName) {

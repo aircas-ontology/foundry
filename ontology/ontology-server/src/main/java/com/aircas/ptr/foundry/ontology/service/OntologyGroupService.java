@@ -17,7 +17,7 @@ public interface OntologyGroupService extends IService<OntologyGroup> {
 
     void deleteGroupById(String groupId);
 
-    List<OntologyGroupInfoVO> searchByKeyword(String keyword);
+    List<OntologyGroupInfoVO> searchByKeyword(Integer spaceId, String keyword);
 
     void updateGroup(OntologyGroupUpdatedParam param);
 

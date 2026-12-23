@@ -145,7 +145,6 @@ public class OntologyFunctionController {
         return RestResult.ofData(scriptParamParseService.parseParams(param));
     }
 
-    @RequireSpacePermission(value = AuthorizationService.ResourceType.FUNCTION, operation = AuthorizationService.Operation.WRITE)
     @PostMapping("/callback")
     @Operation(summary = "异步函数执行结果回调")
     public RestResult functionCallback(@RequestBody @Valid FunctionCallbackParam param) {

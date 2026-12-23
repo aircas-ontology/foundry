@@ -1,6 +1,7 @@
 package com.aircas.ptr.foundry.ontology.model.param;
 
 import com.aircas.ptr.foundry.ontology.controller.validator.FunctionApiVerify;
+import com.aircas.ptr.foundry.ontology.controller.validator.SpaceIdVerify;
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -8,6 +9,7 @@ import lombok.Data;
 import lombok.NoArgsConstructor;
 
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import java.util.List;
 
@@ -34,6 +36,8 @@ public class FunctionExecuteParam {
     private List<FunctionParameter> parameters;
 
     @Schema(name = "ontologySpaceId", description = "对象空间id（必传，算子 api 只在空间内唯一）", required = true)
+    @NotNull(message = "ontologySpaceId is null")
+    @SpaceIdVerify
     private Integer ontologySpaceId;
 
 

@@ -10,6 +10,7 @@ import com.aircas.ptr.foundry.ontology.model.po.OntologyProperty;
 import com.aircas.ptr.foundry.ontology.model.po.OntologySpace;
 import com.aircas.ptr.foundry.ontology.model.po.PropertyCategory;
 import com.aircas.ptr.foundry.ontology.service.ActionCategoryService;
+import com.aircas.ptr.foundry.ontology.service.AuthorizationService;
 import com.aircas.ptr.foundry.ontology.service.OntologyActionService;
 import com.aircas.ptr.foundry.ontology.service.OntologyCategoryInitService;
 import com.aircas.ptr.foundry.ontology.service.OntologyCategoryService;
@@ -57,10 +58,12 @@ public class OntologyCategoryInitServiceImpl implements OntologyCategoryInitServ
     private final OntologyMetaService ontologyMetaService;
     private final OntologyLinkGroupService ontologyLinkGroupService;
     private final OntologyPropertyService ontologyPropertyService;
+    private final AuthorizationService authorizationService;
 
     @Transactional(transactionManager = "mainTransactionManager")
     @Override
     public Map<String, Integer> initAllCategoryRoots() {
+        authorizationService.requireAdmin();
         int spaceCount = 0;
         int metaUpdated = 0;
         int linkUpdated = 0;

@@ -30,7 +30,7 @@ public interface OntologyPropertyService extends IService<OntologyProperty> {
 
     List<OntologyPropertyInfoVO> getPropertyInfoByOntologyId(String ontologyUniqueIdentifier);
 
-    List<OntologyPropertyInfoVO> getByCategoryId(Integer categoryId);
+    List<OntologyPropertyInfoVO> getByCategoryId(Integer spaceId, Integer categoryId);
 
     OntologyPropertyDetailVO getPropertyDetailById(String uniqueIdentifier);
 

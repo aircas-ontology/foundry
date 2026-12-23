@@ -1,6 +1,5 @@
 package com.aircas.ptr.foundry.ontology.service;
 
-import com.aircas.ptr.foundry.ontology.model.param.SpaceOwnerUpdateParam;
 import com.aircas.ptr.foundry.ontology.model.param.SpacePermissionUpdateParam;
 import com.aircas.ptr.foundry.ontology.model.vo.PermissionSpaceVO;
 import com.aircas.ptr.foundry.ontology.model.vo.CurrentSpacePermissionVO;
@@ -21,8 +20,4 @@ public interface SpacePermissionService {
     void updatePermission(Integer spaceId, Integer userId, SpacePermissionUpdateParam param);
 
     void deletePermission(Integer spaceId, Integer userId);
-
-    List<Integer> listOwners(Integer spaceId);
-
-    void replaceOwners(Integer spaceId, SpaceOwnerUpdateParam param);
 }

@@ -30,6 +30,7 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.spring.service.impl.ServiceImpl;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.apache.commons.lang3.StringUtils;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -52,6 +53,7 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
     private final SysRoleMapper sysRoleMapper;
     private final OntologySpaceMapper ontologySpaceMapper;
     private final JwtUtil jwtUtil;
+    private final AuthorizationService authorizationService;
     private final BCryptPasswordEncoder passwordEncoder = new BCryptPasswordEncoder();
     private final SecureRandom secureRandom = new SecureRandom();
 
@@ -77,6 +79,7 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
     @Transactional(transactionManager = "mainTransactionManager")
     @Override
     public void create(UserCreateParam param) {
+        authorizationService.requireAdmin();
         var existUser = userMapper.selectOne(new LambdaQueryWrapper<User>()
                 .eq(User::getUsername, param.getUsername()));
         PreconditionUtils.checkIsNull(existUser, "用户名已存在", HttpStatus.CONFLICT);
@@ -104,9 +107,6 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
     @Transactional(transactionManager = "mainTransactionManager")
     @Override
     public AdminUserVO adminCreate(AdminUserCreateParam param) {
-        var existUser = userMapper.selectOne(new LambdaQueryWrapper<User>()
-                .eq(User::getUsername, param.getUsername()));
-        PreconditionUtils.checkIsNull(existUser, "用户名已存在", HttpStatus.CONFLICT);
         String userType = param.getUserType() == null || param.getUserType().isBlank()
                 ? UserTypeEnum.SYSTEM_USER.getValue()
                 : param.getUserType().trim().toUpperCase();
@@ -114,13 +114,23 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
                         || UserTypeEnum.OPENAPI_USER.getValue().equals(userType),
                 "用户类型只能是 SYSTEM_USER 或 OPENAPI_USER", HttpStatus.BAD_REQUEST);
         boolean openApi = UserTypeEnum.OPENAPI_USER.getValue().equals(userType);
+        String username = param.getUsername();
+        if (openApi && StringUtils.isBlank(username)) {
+            username = generateOpenApiUsername();
+        } else {
+            PreconditionUtils.checkArgument(StringUtils.isNotBlank(username),
+                    "系统用户必须设置用户名", HttpStatus.BAD_REQUEST);
+            var existUser = userMapper.selectOne(new LambdaQueryWrapper<User>()
+                    .eq(User::getUsername, username));
+            PreconditionUtils.checkIsNull(existUser, "用户名已存在", HttpStatus.CONFLICT);
+        }
         if (!openApi) {
             PreconditionUtils.checkArgument(param.getPassword() != null && !param.getPassword().isBlank(),
                     "系统用户必须设置密码", HttpStatus.BAD_REQUEST);
         }
         String openapiKey = openApi ? generateOpenApiKey() : null;
         User user = User.builder()
-                .username(param.getUsername())
+                .username(username)
                 .password(openApi ? null : passwordEncoder.encode(param.getPassword()))
                 .userType(userType)
                 .openapiKey(openapiKey)
@@ -269,6 +279,24 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
             }
         }
         throw new BusinessException("生成 OpenAPI Key 失败", HttpStatus.INTERNAL_SERVER_ERROR);
+    }
+
+    private String generateOpenApiUsername() {
+        for (int i = 0; i < 5; i++) {
+            byte[] bytes = new byte[6];
+            secureRandom.nextBytes(bytes);
+            StringBuilder name = new StringBuilder("openapi_");
+            for (byte b : bytes) {
+                name.append(String.format("%02x", b));
+            }
+            String value = name.toString();
+            boolean exists = userMapper.selectCount(new LambdaQueryWrapper<User>()
+                    .eq(User::getUsername, value)) > 0;
+            if (!exists) {
+                return value;
+            }
+        }
+        throw new BusinessException("生成 OpenAPI 用户名失败", HttpStatus.INTERNAL_SERVER_ERROR);
     }
 
     private Integer currentUserId() {

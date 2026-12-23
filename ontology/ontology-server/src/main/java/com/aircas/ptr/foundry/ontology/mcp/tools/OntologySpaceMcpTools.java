@@ -197,9 +197,11 @@ public class OntologySpaceMcpTools implements McpTools {
             注意：committed=false 时本次未写入任何数据，须根据 conflicts 修正后重试；删除对象/属性/关系不可逆，调用前务必向用户确认。
             """)
     public OntologySpaceCanvasCreateVO saveSpaceCanvas(
+            @ToolParam(description = "对象空间 id（ontology_space 主键），必传") Integer spaceId,
             @ToolParam(description = "画布内容 JSON 字符串（spaceId + base 快照 + ontologies + links），字段见工具描述") String canvasJson) {
         requireText(canvasJson, "canvasJson");
         OntologySpaceCanvasCreateParam param = parseJson(canvasJson, OntologySpaceCanvasCreateParam.class, "canvasJson");
+        param.setSpaceId(spaceId);
         validateCanvasParam(param);
         try {
             return ontologySpaceService.createSpaceWithCanvasContent(param);
@@ -259,9 +261,11 @@ public class OntologySpaceMcpTools implements McpTools {
             linkMapping（源关系→新关系 uniqueIdentifier 映射）。
             """)
     public OntologySubspaceCreateVO createSubspace(
+            @ToolParam(description = "父空间 id（ontology_space 主键），必传") Integer spaceId,
             @ToolParam(description = "子空间创建参数 JSON 字符串（父空间 + 名称 + 选中对象/属性/实例筛选/关系），字段见工具描述") String paramJson) {
         requireText(paramJson, "paramJson");
         OntologySubspaceCreateParam param = parseJson(paramJson, OntologySubspaceCreateParam.class, "paramJson");
+        param.setParentSpaceId(spaceId);
         validateSubspaceParam(param);
         return ontologySpaceService.createSubspace(param);
     }

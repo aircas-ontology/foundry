@@ -63,24 +63,19 @@ public class OntologyActionMcpTools implements McpTools {
             无匹配时返回空列表。
             """)
     public List<OntologyActionInfoVO> queryActions(
-            @ToolParam(description = "空间名称（apiName 或 displayName）") String spaceName,
+            @ToolParam(description = "对象空间 id（spaceId），必传") Integer spaceId,
+            @ToolParam(description = "空间名称（apiName 或 displayName），可为空；传入时须与 spaceId 对应空间匹配", required = false) String spaceName,
             @ToolParam(description = "行为名称（displayName 或 api），可为空；为空时返回该空间下全部行为", required = false) String actionName) {
-
-        if (StringUtils.isEmpty(spaceName)) {
-            return Collections.emptyList();
-        }
-
-        var spaces = ontologySpaceService.list(new LambdaQueryWrapper<OntologySpace>()
-                .eq(OntologySpace::getApiName, spaceName)
-                .or().eq(OntologySpace::getDisplayName, spaceName));
-        if (CollectionUtils.isEmpty(spaces)) {
-            return Collections.emptyList();
-        }
-        var spaceIds = spaces.stream().map(OntologySpace::getId).collect(Collectors.toList());
 
         var queryWrapper = new LambdaQueryWrapper<OntologyAction>()
                 .eq(OntologyAction::getStatus, ActionStatusEnum.PUBLISHED.getValue())
-                .in(OntologyAction::getOntologySpaceId, spaceIds);
+                .eq(OntologyAction::getOntologySpaceId, spaceId);
+        if (StringUtils.isNotEmpty(spaceName)) {
+            OntologySpace space = ontologySpaceService.getById(spaceId);
+            if (space == null || (!spaceName.equals(space.getApiName()) && !spaceName.equals(space.getDisplayName()))) {
+                return Collections.emptyList();
+            }
+        }
         // 行为树不是单个可调用的动作，也没有绑定算子，暴露给 Agent 只会拿到一个无法执行的空工具。
         // 类别为空的存量行为要保留，所以只排掉 TREE，不能写成 ne（SQL 里 NULL 不参与比较）
         queryWrapper.and(w -> w.isNull(OntologyAction::getActionKind)
@@ -139,8 +134,10 @@ public class OntologyActionMcpTools implements McpTools {
             返回创建结果说明字符串；参数缺失或定义不合法时抛错，不落库。
             """)
     public String createAction(
+            @ToolParam(description = "对象空间 id（spaceId），必传") Integer spaceId,
             @ToolParam(description = "ActionCreateOrUpdateParam 的 JSON 对象字符串，字段见工具描述") String actionJson) {
         ActionCreateOrUpdateParam param = parseParamJson(actionJson, ActionCreateOrUpdateParam.class, "actionJson");
+        param.setOntologySpaceId(spaceId);
         ontologyActionService.createAction(param);
         return "行为创建成功（草稿状态，需发布后生效）：actionApi=" + param.getActionApi() + "，displayName=" + param.getDisplayName();
     }
@@ -155,8 +152,10 @@ public class OntologyActionMcpTools implements McpTools {
             返回更新结果说明字符串。
             """)
     public String updateAction(
+            @ToolParam(description = "对象空间 id（spaceId），必传") Integer spaceId,
             @ToolParam(description = "ActionCreateOrUpdateParam 的 JSON 对象字符串，字段见工具描述") String actionJson) {
         ActionCreateOrUpdateParam param = parseParamJson(actionJson, ActionCreateOrUpdateParam.class, "actionJson");
+        param.setOntologySpaceId(spaceId);
         ontologyActionService.updateAction(param);
         return "行为更新成功：actionApi=" + param.getActionApi() + "，displayName=" + param.getDisplayName();
     }
@@ -227,7 +226,7 @@ public class OntologyActionMcpTools implements McpTools {
             无匹配时 records 为空数组、total=0。结果按创建时间倒序（最新在前）。
             """)
     public Page<OntologyActionInfoVO> pageGetActionByOntologyId(
-            @ToolParam(description = "对象空间 id，不传查全部空间", required = false) Integer ontologySpaceId,
+            @ToolParam(description = "对象空间 id（ontologySpaceId），必传") Integer ontologySpaceId,
             @ToolParam(description = "对象唯一标识，不传不过滤", required = false) String ontologyId,
             @ToolParam(description = "行为分类 id，不传不过滤", required = false) Integer categoryId,
             @ToolParam(description = "关键词：模糊匹配行为名称、算子 api 或描述", required = false) String keyword,
@@ -282,6 +281,7 @@ public class OntologyActionMcpTools implements McpTools {
             返回本次执行/落库动作的中文说明字符串。执行记录可用 getSchedulingResult（type=MANUAL，id 传行为 id）查询。
             """)
     public String executeAction(
+            @ToolParam(description = "对象空间 id（spaceId），必传") Integer spaceId,
             @ToolParam(description = "OntologyActionExecuteParam 的 JSON 对象字符串，字段见工具描述") String executeParamJson) {
         OntologyActionExecuteParam param = parseParamJson(executeParamJson, OntologyActionExecuteParam.class, "executeParamJson");
         return ontologyActionService.executeAction(param);
@@ -310,8 +310,10 @@ public class OntologyActionMcpTools implements McpTools {
             不需要再解析字符串）、cases 批量测试时逐组的执行结果与失败原因。
             """)
     public ActionTestResultVO testAction(
+            @ToolParam(description = "对象空间 id（spaceId），必传") Integer spaceId,
             @ToolParam(description = "ActionTestParam 的 JSON 对象字符串，字段见工具描述") String testParamJson) {
         ActionTestParam param = parseParamJson(testParamJson, ActionTestParam.class, "testParamJson");
+        param.setOntologySpaceId(spaceId);
         return ontologyActionService.testAction(param);
     }
 
@@ -335,8 +337,10 @@ public class OntologyActionMcpTools implements McpTools {
             返回 TreeExecuteResultVO：treeApi、state 整树状态（SUCCESS/FAILURE）、blackboard 结束时黑板快照、nodes 逐节点结果。
             """)
     public TreeExecuteResultVO executeTree(
+            @ToolParam(description = "对象空间 id（spaceId），必传") Integer spaceId,
             @ToolParam(description = "TreeExecuteParam 的 JSON 对象字符串，字段见工具描述") String treeExecuteParamJson) {
         TreeExecuteParam param = parseParamJson(treeExecuteParamJson, TreeExecuteParam.class, "treeExecuteParamJson");
+        param.setOntologySpaceId(spaceId);
         return ontologyActionService.executeTree(param);
     }
 
@@ -349,8 +353,10 @@ public class OntologyActionMcpTools implements McpTools {
             返回 TreeExecuteResultVO：treeApi、state 整树状态（SUCCESS/FAILURE）、blackboard 结束时黑板快照、nodes 逐节点结果。
             """)
     public TreeExecuteResultVO testTree(
+            @ToolParam(description = "对象空间 id（spaceId），必传") Integer spaceId,
             @ToolParam(description = "TreeExecuteParam 的 JSON 对象字符串，字段见工具描述") String treeExecuteParamJson) {
         TreeExecuteParam param = parseParamJson(treeExecuteParamJson, TreeExecuteParam.class, "treeExecuteParamJson");
+        param.setOntologySpaceId(spaceId);
         return ontologyActionService.testTree(param);
     }
 
@@ -373,8 +379,10 @@ public class OntologyActionMcpTools implements McpTools {
             results 实例明细（默认仅失败实例，含失败原因）。
             """)
     public TreeBatchExecuteResultVO executeTreeBatch(
+            @ToolParam(description = "对象空间 id（spaceId），必传") Integer spaceId,
             @ToolParam(description = "TreeBatchExecuteParam 的 JSON 对象字符串，字段见工具描述") String treeBatchExecuteParamJson) {
         TreeBatchExecuteParam param = parseParamJson(treeBatchExecuteParamJson, TreeBatchExecuteParam.class, "treeBatchExecuteParamJson");
+        param.setOntologySpaceId(spaceId);
         return ontologyActionService.executeTreeBatch(param);
     }
 

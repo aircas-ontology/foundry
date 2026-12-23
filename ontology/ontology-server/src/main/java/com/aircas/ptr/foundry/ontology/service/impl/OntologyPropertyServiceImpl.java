@@ -511,9 +511,19 @@ public class OntologyPropertyServiceImpl extends ServiceImpl<OntologyPropertyMap
     }
 
     @Override
-    public List<OntologyPropertyInfoVO> getByCategoryId(Integer categoryId) {
+    public List<OntologyPropertyInfoVO> getByCategoryId(Integer spaceId, Integer categoryId) {
         log.info("[getByCategoryId] received categoryId={}", categoryId);
+        var ontologyIdentifiers = metaMapper.selectList(new LambdaQueryWrapper<OntologyMeta>()
+                        .eq(OntologyMeta::getOntologySpaceId, spaceId))
+                .stream()
+                .map(OntologyMeta::getUniqueIdentifier)
+                .filter(StringUtils::isNotEmpty)
+                .collect(Collectors.toList());
+        if (ontologyIdentifiers.isEmpty()) {
+            return Lists.newArrayList();
+        }
         var queryWrapper = new LambdaQueryWrapper<OntologyProperty>();
+        queryWrapper.in(OntologyProperty::getOntologyUniqueIdentifier, ontologyIdentifiers);
         if (categoryId != null) {
             queryWrapper.eq(OntologyProperty::getPropertyCategoryId, categoryId);
         }

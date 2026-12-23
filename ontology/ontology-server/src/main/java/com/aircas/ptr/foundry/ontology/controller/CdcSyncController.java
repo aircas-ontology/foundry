@@ -5,6 +5,7 @@ import com.aircas.ptr.foundry.ontology.model.param.CdcFullSyncParam;
 import com.aircas.ptr.foundry.ontology.model.vo.CdcFullSyncResultVO;
 import com.aircas.ptr.foundry.ontology.service.CdcFullSyncService;
 import com.aircas.ptr.foundry.ontology.service.CdcIncrementalSyncService;
+import com.aircas.ptr.foundry.ontology.service.AuthorizationService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
@@ -23,6 +24,7 @@ public class CdcSyncController {
 
     private final CdcFullSyncService cdcFullSyncService;
     private final CdcIncrementalSyncService cdcIncrementalSyncService;
+    private final AuthorizationService authorizationService;
 
     /**
      * CDC 初始化全量同步：以数据库当前内容为准，将主库（空间/对象/属性）与数据湖实例
@@ -35,6 +37,7 @@ public class CdcSyncController {
     @PostMapping("/sync/full")
     @Operation(summary = "CDC初始化全量同步（幂等，含 ArangoDB 节点与候选关系边）")
     public RestResult<CdcFullSyncResultVO> fullSync(@RequestBody(required = false) CdcFullSyncParam param) {
+        authorizationService.requireAdmin();
         return RestResult.ofData(cdcFullSyncService.fullSync(param));
     }
 
@@ -47,6 +50,7 @@ public class CdcSyncController {
     @PostMapping("/sync/incremental")
     @Operation(summary = "CDC增量同步（仅 upsert，不清理孤儿）")
     public RestResult<CdcFullSyncResultVO> incrementalSync(@RequestBody(required = false) CdcFullSyncParam param) {
+        authorizationService.requireAdmin();
         return RestResult.ofData(cdcIncrementalSyncService.incrementalSync(param));
     }
 }

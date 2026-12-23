@@ -9,6 +9,7 @@ import com.aircas.ptr.foundry.common.base.RestResult;
 import com.aircas.ptr.foundry.common.base.ResultCode;
 import com.aircas.ptr.foundry.common.util.DownloadUtil;
 import com.aircas.ptr.foundry.ontology.controller.validator.OntologyIdVerify;
+import com.aircas.ptr.foundry.ontology.controller.validator.SpaceIdVerify;
 import com.aircas.ptr.foundry.ontology.model.enums.OntologyExportTypeEnum;
 import com.aircas.ptr.foundry.ontology.model.enums.OntologyOrderByEnum;
 import com.aircas.ptr.foundry.ontology.model.enums.QuerySortEnum;
@@ -189,26 +190,31 @@ public class OntologyMetaController {
 
     @RequireSpacePermission(value = AuthorizationService.ResourceType.OBJECT, operation = AuthorizationService.Operation.READ)
     @GetMapping("/category")
-    @Operation(summary = "根据categoryId查询对象列表")
-    public RestResult<List<OntologyMetaInfoVO>> getByCategoryId(@RequestParam(name = "categoryId", required = false) @Parameter(description = "分类id，不传则查询全部对象") Integer categoryId) {
-        return RestResult.ofData(ontologyMetaService.getByCategoryId(categoryId));
+    @Operation(summary = "按分类查询指定空间内的对象列表")
+    public RestResult<List<OntologyMetaInfoVO>> getByCategoryId(
+            @RequestParam(name = "spaceId") @SpaceIdVerify @Parameter(description = "对象空间id") Integer spaceId,
+            @RequestParam(name = "categoryId", required = false) @Parameter(description = "分类id，不传则查询当前空间全部对象") Integer categoryId) {
+        return RestResult.ofData(ontologyMetaService.getByCategoryId(spaceId, categoryId));
     }
 
     @RequireSpacePermission(value = AuthorizationService.ResourceType.OBJECT, operation = AuthorizationService.Operation.READ)
     @GetMapping("/group")
-    @Operation(summary = "根据groupId查询组内对象")
-    public RestResult<List<OntologyGroupMetaVO>> getByGroupId(@RequestParam(name = "groupId", required = false) @Parameter(description = "groupId") String groupId,
+    @Operation(summary = "按分组查询指定空间内的对象")
+    public RestResult<List<OntologyGroupMetaVO>> getByGroupId(@RequestParam(name = "spaceId") @SpaceIdVerify @Parameter(description = "对象空间id") Integer spaceId,
+                                                             @RequestParam(name = "groupId", required = false) @Parameter(description = "分组id，不传则查询当前空间全部对象") String groupId,
                                                               @RequestParam(name = "orderBy", required = false) @Parameter(description = "orderBy") OntologyOrderByEnum orderBy,
                                                               @RequestParam(name = "sort", required = false) @Parameter(description = "sort") QuerySortEnum sort) {
-        return RestResult.ofData(ontologyMetaService.getByGroupId(groupId, orderBy, sort));
+        return RestResult.ofData(ontologyMetaService.getByGroupId(spaceId, groupId, orderBy, sort));
     }
 
 
     @RequireSpacePermission(value = AuthorizationService.ResourceType.OBJECT, operation = AuthorizationService.Operation.READ)
     @GetMapping("/group/tree")
-    @Operation(summary = "根据groupId查询组内对象树")
-    public RestResult<List<OntologyMetaNodeVO>> getOntologyTreeByByGroupId(@RequestParam(name = "groupId", required = false) @Parameter(description = "groupId") String groupId) {
-        return RestResult.ofData(ontologyMetaService.getOntologyTreeByByGroupId(groupId));
+    @Operation(summary = "按分组查询指定空间内的对象树")
+    public RestResult<List<OntologyMetaNodeVO>> getOntologyTreeByByGroupId(
+            @RequestParam(name = "spaceId") @SpaceIdVerify @Parameter(description = "对象空间id") Integer spaceId,
+            @RequestParam(name = "groupId", required = false) @Parameter(description = "分组id，不传则返回当前空间全部对象的树") String groupId) {
+        return RestResult.ofData(ontologyMetaService.getOntologyTreeByByGroupId(spaceId, groupId));
     }
 
     @RequireSpacePermission(value = AuthorizationService.ResourceType.OBJECT, operation = AuthorizationService.Operation.READ)

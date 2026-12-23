@@ -239,19 +239,17 @@ public class FunctionServiceImpl extends ServiceImpl<FunctionMapper, Function> i
 
     /** 批量取函数，只查列表要用的列；api 去重，空列表不查库 */
     private List<Function> listByApis(Integer spaceId, List<String> functionApis) {
+        PreconditionUtils.checkNotNull(spaceId, "ontologySpaceId is null", HttpStatus.BAD_REQUEST);
         List<String> apis = functionApis == null ? Collections.emptyList()
                 : functionApis.stream().filter(StringUtils::isNotBlank).distinct().collect(Collectors.toList());
         if (apis.isEmpty()) {
             return Collections.emptyList();
         }
-        var wrapper = new LambdaQueryWrapper<Function>()
+        // 算子 api 只在空间内唯一，必须限定空间查询，禁止跨空间匹配
+        return list(new LambdaQueryWrapper<Function>()
                 .select(Function::getApi, Function::getVersion, Function::getDescription, Function::getDisplayName)
-                .in(Function::getApi, apis);
-        // 算子 api 只在空间内唯一：限定了空间就只在该空间里取，无空间的早期行为退回只按 api 匹配
-        if (spaceId != null) {
-            wrapper.eq(Function::getOntologySpaceId, spaceId);
-        }
-        return list(wrapper);
+                .eq(Function::getOntologySpaceId, spaceId)
+                .in(Function::getApi, apis));
     }
 
 
@@ -349,6 +347,7 @@ public class FunctionServiceImpl extends ServiceImpl<FunctionMapper, Function> i
 
     @Override
     public List<String> listVersionsByApi(Integer spaceId, String api) {
+        PreconditionUtils.checkNotNull(spaceId, "ontologySpaceId is null", HttpStatus.BAD_REQUEST);
         if (StringUtils.isEmpty(api)) {
             return new ArrayList<>();
         }
@@ -361,14 +360,13 @@ public class FunctionServiceImpl extends ServiceImpl<FunctionMapper, Function> i
 
     /**
      * 查引用了该函数 api 的行为，供删除/修改/下线的关联校验使用。
-     * <p>函数 api 只在所属空间内唯一，别的空间可以有同名 api 并被那边的行为引用；
-     * 不带空间条件就会让别的空间的行为锁住本空间函数。
-     * 历史数据里存在没有空间的函数，这类函数保持原口径只按 api 查。</p>
+     * <p>函数 api 只在所属空间内唯一，必须限定在同一空间内查，避免别的空间同名行为造成误判。</p>
      */
     private List<OntologyAction> listActionsBoundToApi(String api, Integer spaceId) {
+        PreconditionUtils.checkNotNull(spaceId, "ontologySpaceId is null", HttpStatus.BAD_REQUEST);
         return ontologyActionMapper.selectList(new LambdaQueryWrapper<OntologyAction>()
                 .eq(OntologyAction::getFunctionApi, api)
-                .eq(spaceId != null, OntologyAction::getOntologySpaceId, spaceId));
+                .eq(OntologyAction::getOntologySpaceId, spaceId));
     }
 
     @Override
@@ -534,6 +532,7 @@ public class FunctionServiceImpl extends ServiceImpl<FunctionMapper, Function> i
                 "functionApi is empty", HttpStatus.BAD_REQUEST);
         PreconditionUtils.checkArgument(StringUtils.isNotEmpty(param.getDisplayName()),
                 "displayName is empty", HttpStatus.BAD_REQUEST);
+        PreconditionUtils.checkNotNull(param.getOntologySpaceId(), "ontologySpaceId is null", HttpStatus.BAD_REQUEST);
         // 限流模板：所有算子类型通用，创建时选定；同一 api 的所有版本共用同一个模板
         FunctionRateLimitTemplate rateLimitTemplate = resolveRateLimitTemplate(param.getRateLimitTemplateId());
         // 容器算子：统一创建入口按类型分发——委托容器注册服务（1 请求 → N 条派生算子 + 1 运行实例），
@@ -596,10 +595,8 @@ public class FunctionServiceImpl extends ServiceImpl<FunctionMapper, Function> i
         if (basedOnOldVersion == null || !basedOnOldVersion) {
             // 全新创建：api 不能与同一空间内已存在的函数重复（即使版本不同），跨空间允许重名
             LambdaQueryWrapper<Function> apiQuery = new LambdaQueryWrapper<Function>()
+                    .eq(Function::getOntologySpaceId, spaceId)
                     .eq(Function::getApi, param.getFunctionApi());
-            if (spaceId != null) {
-                apiQuery.eq(Function::getOntologySpaceId, spaceId);
-            }
             boolean apiExists = count(apiQuery) > 0;
             PreconditionUtils.checkArgument(!apiExists,
                     "函数 api 已存在:" + param.getFunctionApi() + "，全新创建请使用不同的 api 名称", HttpStatus.BAD_REQUEST);
@@ -715,28 +712,15 @@ public class FunctionServiceImpl extends ServiceImpl<FunctionMapper, Function> i
     }
 
     /**
-     * 读取指定 api+version 的限流参数（tpsLimit, maxConcurrency）。
-     * 返回 [tpsLimit, maxConcurrency]，未启用或解析失败返回 [0, 0]。
+     * 读取同空间内指定 api+version 的限流参数（tpsLimit, maxConcurrency）。
+     * 返回 [tpsLimit, maxConcurrency]，未启用、函数不存在或解析失败返回 [0, 0]。
      */
     private int[] resolveRateLimit(Integer spaceId, String functionApi, String version) {
-        if (spaceId != null) {
-            // MP 3.5.18 selectOne 内部走分页会追加 LIMIT，不能再 last("LIMIT 1")，否则拼成 LIMIT 1 LIMIT ? 非法 SQL
-            var scoped = getOne(new LambdaQueryWrapper<Function>()
-                    .select(Function::getRateLimitConfig)
-                    .eq(Function::getOntologySpaceId, spaceId)
-                    .eq(Function::getApi, functionApi)
-                    .eq(Function::getVersion, version), false);
-            if (scoped != null) {
-                return parseRateLimitConfig(scoped, functionApi);
-            }
-        }
-        return resolveRateLimit(functionApi, version);
-    }
-
-    /** 兼容旧调用：不限空间 */
-    private int[] resolveRateLimit(String functionApi, String version) {
+        PreconditionUtils.checkNotNull(spaceId, "ontologySpaceId is null", HttpStatus.BAD_REQUEST);
+        // MP 3.5.18 selectOne 内部走分页会追加 LIMIT，不能再 last("LIMIT 1")，否则拼成 LIMIT 1 LIMIT ? 非法 SQL
         var function = getOne(new LambdaQueryWrapper<Function>()
                 .select(Function::getRateLimitConfig)
+                .eq(Function::getOntologySpaceId, spaceId)
                 .eq(Function::getApi, functionApi)
                 .eq(Function::getVersion, version), false);
         return parseRateLimitConfig(function, functionApi);
@@ -947,6 +931,8 @@ public class FunctionServiceImpl extends ServiceImpl<FunctionMapper, Function> i
 
     @Override
     public Page<FunctionInfoVO> getFunctions(FunctionListQueryParam param) {
+        PreconditionUtils.checkNotNull(param, "query param is null", HttpStatus.BAD_REQUEST);
+        PreconditionUtils.checkNotNull(param.getOntologySpaceId(), "ontologySpaceId is null", HttpStatus.BAD_REQUEST);
         var pageInfo = new Page<Function>(param.getPageNum(), param.getPageSize());
         // 类型按传入值过滤：传什么查什么，不传就是全部类型（含函数编排），不再隐式排除任何类型
         // 版本分组分页：按 api 分组，每组仅展示版本号最大的一条（XML 内按 x.y.z 语义化比较）
@@ -986,9 +972,10 @@ public class FunctionServiceImpl extends ServiceImpl<FunctionMapper, Function> i
     @Override
     @SneakyThrows
     public String executeFunction(FunctionExecuteParam param, boolean keepVoShell) {
+        PreconditionUtils.checkNotNull(param.getOntologySpaceId(), "ontologySpaceId is null", HttpStatus.BAD_REQUEST);
         // ---- 分布式限流检查（跨实例，Redis） ----
         // 同空间同 api 才唯一，key 带上 spaceId，避免不同空间的同名算子共用一个限流桶
-        String rateLimitKey = (param.getOntologySpaceId() == null ? "" : param.getOntologySpaceId() + ":")
+        String rateLimitKey = param.getOntologySpaceId() + ":"
                 + param.getFunctionApi() + ":" + param.getVersion();
         int[] limits = resolveRateLimit(param.getOntologySpaceId(), param.getFunctionApi(), param.getVersion());
         int tpsLimit = limits[0], maxConcurrency = limits[1];
@@ -1014,7 +1001,7 @@ public class FunctionServiceImpl extends ServiceImpl<FunctionMapper, Function> i
 
     @SneakyThrows
     private String doExecuteFunction(FunctionExecuteParam param, boolean keepVoShell) {
-        //查询函数（指定版本，缺省取最新版本；同空间优先，未命中回退全局）
+        //查询函数（指定版本，缺省取同空间内最新版本）
         var function = resolveVersion(param.getOntologySpaceId(), param.getFunctionApi(), param.getVersion());
         PreconditionUtils.checkArgument(function != null,
                 "函数版本不存在：" + param.getFunctionApi() + " " + param.getVersion(), HttpStatus.BAD_REQUEST);
@@ -1862,61 +1849,29 @@ public class FunctionServiceImpl extends ServiceImpl<FunctionMapper, Function> i
 // ==================== 版本管理私有方法 ====================
 
     /**
-     * 解析目标版本：version 为空时按 x.y.z 语义化比较取最大版本。
-     * <p>对外接口的 spaceId 一律必传（算子 api 只在空间内唯一）；为空表示调用方拿不到空间，
-     * 先在该空间内查找，未命中再回退到不限空间（兼容早期无空间的函数与行为）。</p>
+     * 解析目标版本：必须指定空间，只在该空间内查找；version 为空时按 x.y.z 语义化比较取最大版本。
      */
     private Function resolveVersion(Integer spaceId, String api, String version) {
-        if (spaceId != null) {
-            LambdaQueryWrapper<Function> scoped = new LambdaQueryWrapper<Function>()
-                    .eq(Function::getOntologySpaceId, spaceId)
-                    .eq(Function::getApi, api);
-            if (StringUtils.isNotEmpty(version)) {
-                return getOne(scoped.eq(Function::getVersion, version));
-            }
-            List<Function> scopedVersions = list(scoped);
-            if (!scopedVersions.isEmpty()) {
-                return scopedVersions.stream()
-                        .max(Comparator.comparing(Function::getVersion, FunctionServiceImpl::compareVersion))
-                        .orElse(null);
-            }
-        }
-        return resolveVersion(api, version);
-    }
-
-    /**
-     * 兼容旧调用：不限空间。仅在调用方拿不到空间（早期无空间的函数/行为）时才会走到这里。
-     * <p>同 api + version 在多个空间同时存在时无法判断该取哪一个，显式报错，不再让 selectOne 抛多条异常。</p>
-     */
-    private Function resolveVersion(String api, String version) {
+        PreconditionUtils.checkNotNull(spaceId, "ontologySpaceId is null", HttpStatus.BAD_REQUEST);
+        LambdaQueryWrapper<Function> scoped = new LambdaQueryWrapper<Function>()
+                .eq(Function::getOntologySpaceId, spaceId)
+                .eq(Function::getApi, api);
         if (StringUtils.isNotEmpty(version)) {
-            var matched = list(new LambdaQueryWrapper<Function>()
-                    .eq(Function::getApi, api)
-                    .eq(Function::getVersion, version));
-            PreconditionUtils.checkArgument(matched.size() <= 1,
-                    "函数 " + api + " " + version + " 在多个对象空间同时存在，请传 spaceId 定位", HttpStatus.BAD_REQUEST);
-            return matched.isEmpty() ? null : matched.get(0);
+            return getOne(scoped.eq(Function::getVersion, version));
         }
-        return listVersions(api).stream()
+        return list(scoped).stream()
                 .max(Comparator.comparing(Function::getVersion, FunctionServiceImpl::compareVersion))
                 .orElse(null);
     }
 
     /**
-     * 查询指定 api 的全部版本，spaceId 非空时限定在该空间内
+     * 查询指定空间内指定 api 的全部版本
      */
     private List<Function> listVersions(Integer spaceId, String api) {
-        if (spaceId == null) {
-            return listVersions(api);
-        }
+        PreconditionUtils.checkNotNull(spaceId, "ontologySpaceId is null", HttpStatus.BAD_REQUEST);
         return list(new LambdaQueryWrapper<Function>()
                 .eq(Function::getOntologySpaceId, spaceId)
                 .eq(Function::getApi, api));
-    }
-
-    /** 兼容旧调用：不限空间 */
-    private List<Function> listVersions(String api) {
-        return list(new LambdaQueryWrapper<Function>().eq(Function::getApi, api));
     }
 
     /**

@@ -70,6 +70,7 @@ public class OntologyEntityMcpTools implements McpTools {
             不做可见性过滤，返回该对象下的全部实体。无数据时返回空分页。
             """)
     public Page<EntityInfoVO> listEntities(
+            @ToolParam(description = "对象空间 id（spaceId），必传") Integer spaceId,
             @ToolParam(description = "对象唯一标识（ontologyUniqueIdentifier）") String ontologyUniqueIdentifier,
             @ToolParam(description = "页码，从 1 开始；不传默认 1", required = false) Integer pageNum,
             @ToolParam(description = "每页数量；不传默认 10", required = false) Integer pageSize) {
@@ -87,6 +88,7 @@ public class OntologyEntityMcpTools implements McpTools {
             sort 控制排序方向：ASC 升序 / DESC 降序，不传默认 DESC。
             """)
     public EntityPropertyRowDetailVO getEntityPropertyRowDetail(
+            @ToolParam(description = "对象空间 id（spaceId），必传") Integer spaceId,
             @ToolParam(description = "对象唯一标识（ontologyUniqueIdentifier）") String ontologyUniqueIdentifier,
             @ToolParam(description = "实体主键值（entityPrimaryKey）；数字主键传数字字符串如 \"1\"，文本主键直接传文本") String entityPrimaryKey,
             @ToolParam(description = "排序方向，可选值：ASC（升序）、DESC（降序）；不传默认 DESC", required = false) String sort) {
@@ -117,6 +119,7 @@ public class OntologyEntityMcpTools implements McpTools {
             含 primaryKey、displayName、properties 主属性列表、ontologyName）。无匹配时对应对象的 entityList 为空。
             """)
     public List<EntityIdsQueryVO> getEntitiesByIds(
+            @ToolParam(description = "对象空间 id（spaceId），必传") Integer spaceId,
             @ToolParam(description = "查询条件 JSON 数组字符串，元素形如 {\"ontologyUniqueIdentifier\":\"obj_a\",\"entityPrimaryKeys\":[1,2]}") String queriesJson) {
         requireText(queriesJson, "queriesJson");
         List<EntityIdsQueryParam> params = parseJson(queriesJson,
@@ -143,6 +146,7 @@ public class OntologyEntityMcpTools implements McpTools {
             返回 Page<EntityInfoVO>：primaryKey、displayName、properties（可见主属性列表）、ontologyName。
             """)
     public Page<EntityInfoVO> searchEntities(
+            @ToolParam(description = "对象空间 id（spaceId），必传") Integer spaceId,
             @ToolParam(description = "对象唯一标识（ontologyUniqueIdentifier）") String ontologyUniqueIdentifier,
             @ToolParam(description = "属性显示名称（displayName），须已关联数据源；不传则不按属性过滤", required = false) String propertyName,
             @ToolParam(description = "属性值（按属性类型自动转换，数字属性传数字字符串如 \"18\"）；不传则不按属性过滤", required = false) String propertyValue,
@@ -164,6 +168,7 @@ public class OntologyEntityMcpTools implements McpTools {
             对象没有主键属性或主键未绑定数据源时返回空列表。
             """)
     public List<EntityPropertyDetailVO> getEntityDetail(
+            @ToolParam(description = "对象空间 id（spaceId），必传") Integer spaceId,
             @ToolParam(description = "对象唯一标识（ontologyUniqueIdentifier）") String ontologyUniqueIdentifier,
             @ToolParam(description = "实体主键值；数字主键传数字字符串如 \"1\"，文本主键直接传文本") String entityPrimaryKey) {
         requireText(ontologyUniqueIdentifier, "ontologyUniqueIdentifier");
@@ -182,6 +187,7 @@ public class OntologyEntityMcpTools implements McpTools {
             props（propertyUniqIdentifier、propertyApiName、propertyDisplayName、propertyValue、categoryId 等）。
             """)
     public Page<EntityPropertyRowDetailVO.PropertyGroupData> getEntityPropertyRowDetailPage(
+            @ToolParam(description = "对象空间 id（spaceId），必传") Integer spaceId,
             @ToolParam(description = "对象唯一标识（ontologyUniqueIdentifier）") String ontologyUniqueIdentifier,
             @ToolParam(description = "实体主键值；数字主键传数字字符串如 \"1\"，文本主键直接传文本") String entityPrimaryKey,
             @ToolParam(description = "属性存储分组名称，与 row_detail 返回的 propertyGroups[].storageGroup 一致，如 main") String storageGroup,
@@ -225,6 +231,7 @@ public class OntologyEntityMcpTools implements McpTools {
             实体无图节点或没有关系时返回空列表。
             """)
     public List<EntityLinkPropertyVO> getEntityLinksByPrimaryKey(
+            @ToolParam(description = "对象空间 id（spaceId），必传") Integer spaceId,
             @ToolParam(description = "对象唯一标识（ontologyUniqueIdentifier）") String ontologyUniqueIdentifier,
             @ToolParam(description = "实体主键值；数字主键传数字字符串如 \"1\"，文本主键直接传文本") String entityPrimaryKey) {
         requireText(ontologyUniqueIdentifier, "ontologyUniqueIdentifier");
@@ -242,6 +249,7 @@ public class OntologyEntityMcpTools implements McpTools {
             字段同 getEntityLinksByPrimaryKey）。没有关系的实体不出现在结果中。
             """)
     public List<EntityLinksVO> getAllLinksByEntityIds(
+            @ToolParam(description = "对象空间 id（spaceId），必传") Integer spaceId,
             @ToolParam(description = "查询条件 JSON 数组字符串，元素形如 {\"ontologyUniqueIdentifier\":\"obj_a\",\"entityPrimaryKeys\":[1,2]}；entityPrimaryKeys 为空时查该对象全部实体") String queriesJson) {
         requireText(queriesJson, "queriesJson");
         List<EntityIdsQueryParam> params = parseJson(queriesJson,
@@ -265,6 +273,7 @@ public class OntologyEntityMcpTools implements McpTools {
             返回 EntityLinkPropertyVO 列表（字段同 getEntityLinksByPrimaryKey）；任一实例无图节点或两者间无边时返回空列表。
             """)
     public List<EntityLinkPropertyVO> getEntityLinksBetween(
+            @ToolParam(description = "对象空间 id（spaceId），必传") Integer spaceId,
             @ToolParam(description = "起点对象唯一标识（ontologyUniqueIdentifierFrom）") String ontologyUniqueIdentifierFrom,
             @ToolParam(description = "起点实体主键值；数字主键传数字字符串如 \"1\"，文本主键直接传文本") String entityPrimaryKeyFrom,
             @ToolParam(description = "终点对象唯一标识（ontologyUniqueIdentifierTo）") String ontologyUniqueIdentifierTo,
@@ -362,6 +371,7 @@ public class OntologyEntityMcpTools implements McpTools {
             返回 List<Object>：按传入顺序的新实体主键列表。注意：只写数据湖实体表，不自动创建图节点（需要时用 createEntityNodes/completeEntityNode 同步）。
             """)
     public List<Object> createEntities(
+            @ToolParam(description = "对象空间 id（spaceId），必传") Integer spaceId,
             @ToolParam(description = "对象唯一标识（ontologyIdentifier）") String ontologyIdentifier,
             @ToolParam(description = "实体列表 JSON 数组字符串，元素结构见工具描述（entityProperties -> storageGroup + props 二维数组）") String entityListJson) {
         requireText(ontologyIdentifier, "ontologyIdentifier");
@@ -400,6 +410,7 @@ public class OntologyEntityMcpTools implements McpTools {
             副作用：向各分组对应的关联表批量插入行。成功返回中文结果说明。
             """)
     public String insertEntityProperty(
+            @ToolParam(description = "对象空间 id（spaceId），必传") Integer spaceId,
             @ToolParam(description = "对象唯一标识（ontologyIdentifier）") String ontologyIdentifier,
             @ToolParam(description = "实体主键值；数字主键传数字字符串如 \"1\"，文本主键直接传文本") String entityPrimaryKey,
             @ToolParam(description = "存储分组列表 JSON 数组字符串，元素形如 {\"storageGroup\":\"分组名\",\"props\":[[{\"propertyApiName\":\"name\",\"propertyValue\":\"值\"}]]}") String entityPropertiesJson) {
@@ -432,6 +443,7 @@ public class OntologyEntityMcpTools implements McpTools {
             成功返回中文结果说明。
             """)
     public String updateEntityProperty(
+            @ToolParam(description = "对象空间 id（spaceId），必传") Integer spaceId,
             @ToolParam(description = "对象唯一标识（ontologyIdentifier）") String ontologyIdentifier,
             @ToolParam(description = "实体主键值；数字主键传数字字符串如 \"1\"，文本主键直接传文本") String entityPrimaryKey,
             @ToolParam(description = "属性存储分组名称，主属性为 main") String storageGroup,
@@ -465,6 +477,7 @@ public class OntologyEntityMcpTools implements McpTools {
             本工具不删除图节点和关系，需要一并清理时用 deleteEntityNodeAndRelations。成功返回中文结果说明。
             """)
     public String deleteEntityProperty(
+            @ToolParam(description = "对象空间 id（spaceId），必传") Integer spaceId,
             @ToolParam(description = "对象唯一标识（ontologyIdentifier）") String ontologyIdentifier,
             @ToolParam(description = "实体主键值；数字主键传数字字符串如 \"1\"，文本主键直接传文本") String entityPrimaryKey,
             @ToolParam(description = "属性存储分组名称；main 表示删除整个实体及其全部关联属性行，扩展分组名表示只删该分组一行") String storageGroup,
@@ -491,6 +504,7 @@ public class OntologyEntityMcpTools implements McpTools {
             对象未绑定主键数据源时不做处理。副作用：批量写入图库节点。成功返回中文结果说明。
             """)
     public String createEntityNodes(
+            @ToolParam(description = "对象空间 id（spaceId），必传") Integer spaceId,
             @ToolParam(description = "对象唯一标识（ontologyIdentifier）") String ontologyIdentifier) {
         requireText(ontologyIdentifier, "ontologyIdentifier");
         entityService.createEntityNodes(ontologyIdentifier);
@@ -506,6 +520,7 @@ public class OntologyEntityMcpTools implements McpTools {
             对象未绑定主键数据源时静默不处理。成功返回中文结果说明。
             """)
     public String completeEntityNode(
+            @ToolParam(description = "对象空间 id（spaceId），必传") Integer spaceId,
             @ToolParam(description = "对象唯一标识（ontologyUniqueIdentifier）") String ontologyUniqueIdentifier,
             @ToolParam(description = "实体单行数据 JSON 对象字符串：数据源列名 -> 列值，须包含主键列，如 {\"id\":1,\"name\":\"实例A\"}") String entityPropertyMapJson) {
         requireText(ontologyUniqueIdentifier, "ontologyUniqueIdentifier");
@@ -528,6 +543,7 @@ public class OntologyEntityMcpTools implements McpTools {
             （删实体表数据用 deleteEntityProperty）。成功返回中文结果说明。
             """)
     public String deleteEntityNodeAndRelations(
+            @ToolParam(description = "对象空间 id（spaceId），必传") Integer spaceId,
             @ToolParam(description = "对象唯一标识（ontologyUniqueIdentifier）") String ontologyUniqueIdentifier,
             @ToolParam(description = "实体主键值；数字主键传数字字符串如 \"1\"，文本主键直接传文本") String entityPrimaryKey) {
         requireText(ontologyUniqueIdentifier, "ontologyUniqueIdentifier");
@@ -550,6 +566,7 @@ public class OntologyEntityMcpTools implements McpTools {
             副作用：写入/更新图库关系边。成功返回中文结果说明。
             """)
     public String updateEntityRelation(
+            @ToolParam(description = "对象空间 id（spaceId），必传") Integer spaceId,
             @ToolParam(description = "关系定义唯一标识（linkUniqIdentifier）") String linkUniqIdentifier,
             @ToolParam(description = "起点实体主键值；数字主键传数字字符串如 \"1\"，文本主键直接传文本") String entityPrimaryKeyFrom,
             @ToolParam(description = "终点实体主键值；数字主键传数字字符串如 \"2\"，文本主键直接传文本") String entityPrimaryKeyTo,
@@ -595,6 +612,7 @@ public class OntologyEntityMcpTools implements McpTools {
             对象主键不存在或未绑定数据源时静默不处理。副作用：清空并重建数据湖实体主表数据。成功返回中文结果说明。
             """)
     public String generateEntities(
+            @ToolParam(description = "对象空间 id（spaceId），必传") Integer spaceId,
             @ToolParam(description = "对象唯一标识（ontologyIdentifier）") String ontologyIdentifier,
             @ToolParam(description = "生成数量，1 到 100 之间") Integer count,
             @ToolParam(description = "属性初始值 JSON 数组字符串，元素形如 {\"propertyApiName\":\"name\",\"propertyValue\":\"初始值\"}") String propertyValuesJson) {
@@ -648,6 +666,7 @@ public class OntologyEntityMcpTools implements McpTools {
             aggFunc、alias、value（返回值）。
             """)
     public Page<List<EntityPropertyGenericQueryVO>> genericQueryEntityProperties(
+            @ToolParam(description = "对象空间 id（spaceId），必传") Integer spaceId,
             @ToolParam(description = "对象唯一标识（ontologyIdentifier）") String ontologyIdentifier,
             @ToolParam(description = "返回属性 JSON 数组字符串，元素形如 {\"propertyApiName\":\"id\",\"aggFunc\":\"COUNT\",\"alias\":\"cnt\"}；aggFunc 可选：SUM/COUNT/AVG/MAX/MIN/DISTINCT") String selectPropertiesJson,
             @ToolParam(description = "实例主键值，非空时限定到该实例；数字主键传数字字符串", required = false) String entityPrimaryKey,

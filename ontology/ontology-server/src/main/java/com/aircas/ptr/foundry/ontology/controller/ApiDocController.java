@@ -1,8 +1,10 @@
 package com.aircas.ptr.foundry.ontology.controller;
 
 import com.aircas.ptr.foundry.common.util.DownloadUtil;
+import com.aircas.ptr.foundry.ontology.controller.validator.RequireSpacePermission;
 import com.aircas.ptr.foundry.ontology.controller.validator.SpaceIdVerify;
 import com.aircas.ptr.foundry.ontology.service.ApiDocService;
+import com.aircas.ptr.foundry.ontology.service.AuthorizationService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -29,6 +31,7 @@ public class ApiDocController {
 
     @GetMapping("/export")
     @Operation(summary = "导出接口文档（HTML 文件），包含查询对象、查询属性、查询关系、查询实例")
+    @RequireSpacePermission(value = AuthorizationService.ResourceType.OBJECT, operation = AuthorizationService.Operation.READ)
     public void exportApiDoc(@RequestParam(name = "spaceId", required = true)
                              @Parameter(description = "对象空间id，导出后写入文档示例参数")
                              @SpaceIdVerify Integer spaceId,

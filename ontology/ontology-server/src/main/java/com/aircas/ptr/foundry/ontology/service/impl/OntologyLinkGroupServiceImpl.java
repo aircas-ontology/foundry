@@ -8,6 +8,7 @@ import com.aircas.ptr.foundry.ontology.converter.DataConverter;
 import com.aircas.ptr.foundry.ontology.model.param.OntologyLinkCreateParam;
 import com.aircas.ptr.foundry.ontology.model.param.OntologyLinkUpdateParam;
 import com.aircas.ptr.foundry.ontology.model.po.OntologyActionLink;
+import com.aircas.ptr.foundry.ontology.model.po.OntologyLinkCategory;
 import com.aircas.ptr.foundry.ontology.model.po.OntologyLinkGroup;
 import com.aircas.ptr.foundry.ontology.model.po.OntologyMeta;
 import com.aircas.ptr.foundry.ontology.model.vo.OntologyLinkGraphVO;
@@ -59,16 +60,28 @@ public class OntologyLinkGroupServiceImpl extends ServiceImpl<OntologyLinkGroupM
     @Override
     @Transactional(value = "mainTransactionManager")
     public String createLink(OntologyLinkCreateParam linkCreateParam) {
-        // 关系分类选填：提供了才校验其存在，未提供则不入库
-        var categoryId = linkCreateParam.getCategoryId();
-        if (categoryId != null) {
-            var category = ontologyLinkCategoryMapper.selectById(categoryId);
-            PreconditionUtils.checkArgument(category != null, "关系分类不存在：" + categoryId, HttpStatus.BAD_REQUEST);
-        }
-
-        // 空间id由调用方直接传入，不再反查对象归属
         var spaceId = linkCreateParam.getSpaceId();
         PreconditionUtils.checkArgument(spaceId != null, "spaceId is empty", HttpStatus.BAD_REQUEST);
+
+        var fromMeta = ontologyMetaMapper.selectOne(new LambdaQueryWrapper<OntologyMeta>()
+                .eq(OntologyMeta::getUniqueIdentifier, linkCreateParam.getOntologyUniqueIdentifierFrom())
+                .eq(OntologyMeta::getOntologySpaceId, spaceId)
+                .eq(OntologyMeta::getStatus, Status.ENABLE.getValue()));
+        PreconditionUtils.checkArgument(fromMeta != null, "起点对象不存在或不属于指定空间", HttpStatus.BAD_REQUEST);
+        var toMeta = ontologyMetaMapper.selectOne(new LambdaQueryWrapper<OntologyMeta>()
+                .eq(OntologyMeta::getUniqueIdentifier, linkCreateParam.getOntologyUniqueIdentifierTo())
+                .eq(OntologyMeta::getOntologySpaceId, spaceId)
+                .eq(OntologyMeta::getStatus, Status.ENABLE.getValue()));
+        PreconditionUtils.checkArgument(toMeta != null, "终点对象不存在或不属于指定空间", HttpStatus.BAD_REQUEST);
+
+        // 关系分类选填：提供时必须属于同一空间
+        var categoryId = linkCreateParam.getCategoryId();
+        if (categoryId != null) {
+            var category = ontologyLinkCategoryMapper.selectOne(new LambdaQueryWrapper<OntologyLinkCategory>()
+                    .eq(OntologyLinkCategory::getId, categoryId)
+                    .eq(OntologyLinkCategory::getOntologySpaceId, spaceId));
+            PreconditionUtils.checkArgument(category != null, "关系分类不存在或不属于指定空间：" + categoryId, HttpStatus.BAD_REQUEST);
+        }
 
 
         var link = OntologyLinkGroup.builder()
@@ -94,10 +107,16 @@ public class OntologyLinkGroupServiceImpl extends ServiceImpl<OntologyLinkGroupM
         var link = getOne(new LambdaQueryWrapper<OntologyLinkGroup>()
                 .eq(OntologyLinkGroup::getUniqueIdentifier, param.getUniqueIdentifier()));
         PreconditionUtils.checkArgument(link != null, "关系不存在：" + param.getUniqueIdentifier(), HttpStatus.BAD_REQUEST);
+        PreconditionUtils.checkArgument(link.getOntologySpaceId() != null, "关系未绑定空间", HttpStatus.BAD_REQUEST);
         if (StringUtils.isNotEmpty(param.getName())) {
             link.setName(param.getName());
         }
         if (param.getCategoryId() != null) {
+            var category = ontologyLinkCategoryMapper.selectOne(new LambdaQueryWrapper<OntologyLinkCategory>()
+                    .eq(OntologyLinkCategory::getId, param.getCategoryId())
+                    .eq(OntologyLinkCategory::getOntologySpaceId, link.getOntologySpaceId()));
+            PreconditionUtils.checkArgument(category != null,
+                    "关系分类不存在或不属于关系所在空间：" + param.getCategoryId(), HttpStatus.BAD_REQUEST);
             link.setCategoryId(param.getCategoryId());
         }
         if (param.getDescription() != null) {
@@ -199,22 +218,30 @@ public class OntologyLinkGroupServiceImpl extends ServiceImpl<OntologyLinkGroupM
     }
 
     @Override
-    public List<OntologyLinkInfoVO> getLinksByGroupId(String groupId) {
+    public List<OntologyLinkInfoVO> getLinksByGroupId(Integer spaceId, String groupId) {
         if (StringUtils.isEmpty(groupId)) {
-            var links = list(new LambdaQueryWrapper<>());
+            var links = list(new LambdaQueryWrapper<OntologyLinkGroup>()
+                    .eq(OntologyLinkGroup::getOntologySpaceId, spaceId)
+                    .eq(OntologyLinkGroup::getStatus, Status.ENABLE.getValue()));
             if (CollectionUtils.isEmpty(links)) {
                 return Lists.newArrayList();
             }
             return buildLinkInfo(links);
         }
 
-        var ids = ontologyMetaMapper.selectList(new LambdaQueryWrapper<OntologyMeta>().like(OntologyMeta::getMetaGroupId, groupId).eq(OntologyMeta::getStatus, Status.ENABLE.getValue()))
+        var ids = ontologyMetaMapper.selectList(new LambdaQueryWrapper<OntologyMeta>()
+                        .like(OntologyMeta::getMetaGroupId, groupId)
+                        .eq(OntologyMeta::getOntologySpaceId, spaceId)
+                        .eq(OntologyMeta::getStatus, Status.ENABLE.getValue()))
                 .stream().map(v -> v.getUniqueIdentifier()).collect(Collectors.toList());
 
         if (CollectionUtils.isEmpty(ids)) {
             return Lists.newArrayList();
         }
-        var links = list(new LambdaQueryWrapper<OntologyLinkGroup>().in(OntologyLinkGroup::getOntologyUniqueIdentifierFrom, ids)
+        var links = list(new LambdaQueryWrapper<OntologyLinkGroup>()
+                .eq(OntologyLinkGroup::getOntologySpaceId, spaceId)
+                .eq(OntologyLinkGroup::getStatus, Status.ENABLE.getValue())
+                .in(OntologyLinkGroup::getOntologyUniqueIdentifierFrom, ids)
                 .in(OntologyLinkGroup::getOntologyUniqueIdentifierTo, ids));
 
         if (CollectionUtils.isEmpty(links)) {
@@ -224,10 +251,11 @@ public class OntologyLinkGroupServiceImpl extends ServiceImpl<OntologyLinkGroupM
     }
 
     @Override
-    public List<OntologyLinkInfoVO> getByCategoryId(Integer categoryId) {
+    public List<OntologyLinkInfoVO> getByCategoryId(Integer spaceId, Integer categoryId) {
         log.info("[getByCategoryId] received categoryId={}", categoryId);
         var queryWrapper = new LambdaQueryWrapper<OntologyLinkGroup>()
-                .eq(OntologyLinkGroup::getStatus, Status.ENABLE.getValue());
+                .eq(OntologyLinkGroup::getStatus, Status.ENABLE.getValue())
+                .eq(OntologyLinkGroup::getOntologySpaceId, spaceId);
         if (categoryId != null) {
             queryWrapper.eq(OntologyLinkGroup::getCategoryId, categoryId);
         }

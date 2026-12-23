@@ -66,7 +66,7 @@ public interface OntologyMetaService extends IService<OntologyMeta> {
      */
     String createOntologyWithProperties(OntologyAssetBuildParam param, OntologySourceEnum source);
 
-    List<OntologyGroupMetaVO> getByGroupId(String groupId, OntologyOrderByEnum orderBy, QuerySortEnum sort);
+    List<OntologyGroupMetaVO> getByGroupId(Integer spaceId, String groupId, OntologyOrderByEnum orderBy, QuerySortEnum sort);
 
     OntologyMetaInfoVO getMetaByUniqueIdentifier(String uniqueIdentifier);
 
@@ -118,9 +118,9 @@ public interface OntologyMetaService extends IService<OntologyMeta> {
 
     List<TableFieldMapping> getTableFieldMappings(String ontologyUniqueIdentifier);
 
-    List<OntologyMetaInfoVO> getByCategoryId(Integer categoryId);
+    List<OntologyMetaInfoVO> getByCategoryId(Integer spaceId, Integer categoryId);
 
-    List<OntologyMetaNodeVO> getOntologyTreeByByGroupId(String groupId);
+    List<OntologyMetaNodeVO> getOntologyTreeByByGroupId(Integer spaceId, String groupId);
 
     /**
      * 查询指定空间的对象继承层级树。

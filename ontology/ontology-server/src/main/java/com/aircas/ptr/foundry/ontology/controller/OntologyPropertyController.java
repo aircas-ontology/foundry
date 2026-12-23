@@ -5,6 +5,7 @@ import com.aircas.ptr.foundry.ontology.service.AuthorizationService;
 
 import com.aircas.ptr.foundry.common.base.RestResult;
 import com.aircas.ptr.foundry.ontology.controller.validator.OntologyIdVerify;
+import com.aircas.ptr.foundry.ontology.controller.validator.SpaceIdVerify;
 import com.aircas.ptr.foundry.ontology.model.param.*;
 import com.aircas.ptr.foundry.ontology.model.po.PropertyCategory;
 import com.aircas.ptr.foundry.ontology.model.vo.*;
@@ -202,7 +203,7 @@ public class OntologyPropertyController {
         return RestResult.ofData(res);
     }
 
-    @RequireSpacePermission(value = AuthorizationService.ResourceType.OBJECT, operation = AuthorizationService.Operation.READ)
+    @RequireSpacePermission(value = AuthorizationService.ResourceType.OBJECT, operation = AuthorizationService.Operation.WRITE)
     @PostMapping("/metadata_schema")
     @Operation(summary = "创建属性元数据schema")
     public RestResult createMetadataSchema(@RequestBody @Valid PropertyMetadataSchemaCreateParam param) {
@@ -249,9 +250,10 @@ public class OntologyPropertyController {
 
     @RequireSpacePermission(value = AuthorizationService.ResourceType.OBJECT, operation = AuthorizationService.Operation.READ)
     @GetMapping("/by_category")
-    @Operation(summary = "根据categoryId查询属性列表")
-    public RestResult<List<OntologyPropertyInfoVO>> getByCategoryId(@RequestParam(name = "categoryId", required = false) @Parameter(description = "属性分类id，不传则查询全部属性") Integer categoryId) {
-        return RestResult.ofData(ontologyPropertyService.getByCategoryId(categoryId));
+    @Operation(summary = "按属性分类查询指定空间内的属性列表")
+    public RestResult<List<OntologyPropertyInfoVO>> getByCategoryId(@RequestParam(name = "spaceId") @SpaceIdVerify @Parameter(description = "对象空间id") Integer spaceId,
+                                                                    @RequestParam(name = "categoryId", required = false) @Parameter(description = "属性分类id，不传则查询当前空间全部属性") Integer categoryId) {
+        return RestResult.ofData(ontologyPropertyService.getByCategoryId(spaceId, categoryId));
     }
 
     @RequireSpacePermission(value = AuthorizationService.ResourceType.OBJECT, operation = AuthorizationService.Operation.READ)

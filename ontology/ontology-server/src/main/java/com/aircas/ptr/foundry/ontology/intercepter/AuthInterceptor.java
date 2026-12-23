@@ -3,7 +3,6 @@ package com.aircas.ptr.foundry.ontology.intercepter;
 import com.aircas.ptr.foundry.common.base.ResultCode;
 import com.aircas.ptr.foundry.common.exception.BusinessException;
 import com.aircas.ptr.foundry.common.util.PreconditionUtils;
-import com.aircas.ptr.foundry.ontology.config.SpaceBindingProperties;
 import com.aircas.ptr.foundry.ontology.context.UserContextHolder;
 import com.aircas.ptr.foundry.ontology.model.common.Constants;
 import com.aircas.ptr.foundry.ontology.model.dto.UserContextDTO;
@@ -11,6 +10,7 @@ import com.aircas.ptr.foundry.ontology.model.enums.UserTypeEnum;
 import com.aircas.ptr.foundry.ontology.model.po.User;
 import com.aircas.ptr.foundry.ontology.repository.mainMapper.UserMapper;
 import com.aircas.ptr.foundry.ontology.utils.JwtUtil;
+import com.aircas.ptr.foundry.ontology.utils.RequestPathUtil;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -27,8 +27,6 @@ public class AuthInterceptor implements HandlerInterceptor {
     private final JwtUtil jwtUtil;
 
     private final UserMapper userMapper;
-
-    private final SpaceBindingProperties spaceBindingProperties;
 
     @Override
     public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) {
@@ -48,7 +46,7 @@ public class AuthInterceptor implements HandlerInterceptor {
         if (accessToken == null || accessToken.isBlank()) {
             String apiKey = request.getHeader(Constants.OPEN_API_KEY_HEADER);
             if (apiKey != null && !apiKey.isBlank()) {
-                if (!request.getRequestURI().startsWith("/openapi/")) {
+                if (!RequestPathUtil.currentPath(request).startsWith("/openapi/")) {
                     throw new BusinessException("OpenAPI Key 只能访问 /openapi/** 接口",
                             ResultCode.NO_PERMISSION, HttpStatus.FORBIDDEN);
                 }
@@ -68,8 +66,6 @@ public class AuthInterceptor implements HandlerInterceptor {
                 "OpenAPI 用户不能使用 JWT 登录", ResultCode.UNAUTHORIZED, HttpStatus.UNAUTHORIZED);
         userContext.setUserId(user.getId());
         userContext.setOpenApi(false);
-        // 回填配置中的绑定空间：配置了的用户只能访问该空间，未配置则不限制
-        userContext.setSpaceId(spaceBindingProperties.resolveSpaceId(user.getUsername()));
         UserContextHolder.set(userContext);
         return true;
     }
@@ -84,7 +80,6 @@ public class AuthInterceptor implements HandlerInterceptor {
                 .userId(user.getId())
                 .username(user.getUsername())
                 .openApi(true)
-                .spaceId(spaceBindingProperties.resolveSpaceId(user.getUsername()))
                 .build();
         UserContextHolder.set(context);
     }

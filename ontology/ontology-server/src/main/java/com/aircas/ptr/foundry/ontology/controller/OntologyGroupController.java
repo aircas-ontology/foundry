@@ -5,12 +5,14 @@ import com.aircas.ptr.foundry.ontology.service.AuthorizationService;
 
 import com.aircas.ptr.foundry.common.base.RestResult;
 import com.aircas.ptr.foundry.ontology.controller.validator.GroupIdVerify;
+import com.aircas.ptr.foundry.ontology.controller.validator.SpaceIdVerify;
 import com.aircas.ptr.foundry.ontology.model.param.OntologyGroupCreateParam;
 import com.aircas.ptr.foundry.ontology.model.param.OntologyGroupUpdatedParam;
 import com.aircas.ptr.foundry.ontology.model.vo.OntologyGroupInfoVO;
 import com.aircas.ptr.foundry.ontology.service.OntologyGroupService;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
 
@@ -57,9 +59,11 @@ public class OntologyGroupController {
 
     @RequireSpacePermission(value = AuthorizationService.ResourceType.OBJECT, operation = AuthorizationService.Operation.READ)
     @GetMapping("/search")
-    @Operation(summary = "关键字检索对象分组")
-    public RestResult<List<OntologyGroupInfoVO>> searchOntologyGroups(@RequestParam(required = false, name = "keyword") String keyword) {
-        return RestResult.ofData(ontologyGroupService.searchByKeyword(keyword));
+    @Operation(summary = "在指定空间内按关键字检索对象分组")
+    public RestResult<List<OntologyGroupInfoVO>> searchOntologyGroups(
+            @RequestParam(name = "spaceId") @SpaceIdVerify @Parameter(description = "对象空间id") Integer spaceId,
+            @RequestParam(required = false, name = "keyword") String keyword) {
+        return RestResult.ofData(ontologyGroupService.searchByKeyword(spaceId, keyword));
     }
 
     @RequireSpacePermission(value = AuthorizationService.ResourceType.OBJECT, operation = AuthorizationService.Operation.READ)

@@ -36,7 +36,9 @@ public class AgentOntologyBuildMcpTools implements McpTools {
             返回新对象的 uniqueIdentifier 及属性、关系落库数量统计。
             """)
     public AgentOntologyBuildResultVO persistOntologyBuild(
+            @ToolParam(description = "对象空间 id（spaceId），必传") Integer spaceId,
             @ToolParam(description = "对象构建落库入参（对象定义 + 属性列表 + 关系列表）") AgentOntologyBuildParam param) {
+        param.setSpaceId(spaceId);
         return agentOntologyBuildService.buildOntology(param);
     }
 }

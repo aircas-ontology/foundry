@@ -1,7 +1,10 @@
 package com.aircas.ptr.foundry.ontology.intercepter;
 
+import com.aircas.ptr.foundry.common.base.ResultCode;
+import com.aircas.ptr.foundry.common.exception.BusinessException;
 import com.aircas.ptr.foundry.ontology.controller.validator.RequireSpacePermission;
 import com.aircas.ptr.foundry.ontology.service.AuthorizationService;
+import com.aircas.ptr.foundry.ontology.utils.RequestPathUtil;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
 import org.aspectj.lang.ProceedingJoinPoint;
@@ -10,6 +13,7 @@ import org.aspectj.lang.annotation.Aspect;
 import org.aspectj.lang.reflect.MethodSignature;
 import org.springframework.core.annotation.AnnotationUtils;
 import org.springframework.http.HttpMethod;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
@@ -22,8 +26,10 @@ import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * 控制器层空间权限切面。优先使用请求显式携带的 spaceId；
@@ -34,6 +40,9 @@ import java.util.Map;
 @Component
 @RequiredArgsConstructor
 public class SpacePermissionAspect {
+
+    private static final List<String> SPACE_ID_PROPERTIES =
+            List.of("spaceId", "ontologySpaceId", "targetSpaceId", "parentSpaceId");
 
     private final AuthorizationService authorizationService;
 
@@ -52,9 +61,10 @@ public class SpacePermissionAspect {
                 ? (isRead(request.getMethod())
                 ? AuthorizationService.Operation.READ : AuthorizationService.Operation.WRITE)
                 : annotation.operation();
-        AuthorizationService.ResourceType resourceType = resolveResourceType(annotation.value(), request.getRequestURI());
+        AuthorizationService.ResourceType resourceType = resolveResourceType(annotation.value(), RequestPathUtil.currentPath(request));
         Map<String, List<String>> namedArguments = buildNamedArguments(joinPoint);
-        Integer spaceId = resolveSpaceId(request, joinPoint);
+        Set<Integer> spaceIds = resolveSpaceIds(request, joinPoint);
+        Integer spaceId = spaceIds.isEmpty() ? null : spaceIds.iterator().next();
         if (spaceId != null) {
             authorizationService.requireSpacePermission(spaceId, resourceType, operation);
             authorizationService.requireResourceBelongsToSpace(
@@ -64,10 +74,7 @@ public class SpacePermissionAspect {
         var resolvedSpaceIds = authorizationService.resolveResourceSpaceIds(
                 resourceType, request, joinPoint.getArgs(), namedArguments);
         if (resolvedSpaceIds.isEmpty()) {
-            throw new com.aircas.ptr.foundry.common.exception.BusinessException(
-                    "无法确定请求空间，拒绝访问",
-                    com.aircas.ptr.foundry.common.base.ResultCode.NO_PERMISSION,
-                    org.springframework.http.HttpStatus.FORBIDDEN);
+            throw new BusinessException("无法确定请求空间，拒绝访问", ResultCode.NO_PERMISSION, HttpStatus.FORBIDDEN);
         }
         for (Integer resolvedSpaceId : resolvedSpaceIds) {
             authorizationService.requireSpacePermission(resolvedSpaceId, resourceType, operation);
@@ -90,31 +97,30 @@ public class SpacePermissionAspect {
                 ? servletAttributes.getRequest() : null;
     }
 
-    private Integer resolveSpaceId(HttpServletRequest request, ProceedingJoinPoint joinPoint) {
-        String value = firstNonBlank(request.getParameter("spaceId"),
-                request.getParameter("ontologySpaceId"), request.getParameter("targetSpaceId"),
-                request.getParameter("parentSpaceId"));
-        if (value != null) {
-            try {
-                return Integer.valueOf(value);
-            } catch (NumberFormatException ignored) {
-                return null;
+    private Set<Integer> resolveSpaceIds(HttpServletRequest request, ProceedingJoinPoint joinPoint) {
+        Set<Integer> spaceIds = new LinkedHashSet<>();
+        if (request != null) {
+            for (String name : SPACE_ID_PROPERTIES) {
+                String[] values = request.getParameterValues(name);
+                if (values == null) {
+                    continue;
+                }
+                for (String value : values) {
+                    addSpaceId(spaceIds, value);
+                }
             }
         }
-        Integer explicitPathSpaceId = readExplicitPathSpaceId(joinPoint);
-        if (explicitPathSpaceId != null) {
-            return explicitPathSpaceId;
-        }
+        collectExplicitParameterSpaceIds(joinPoint, spaceIds);
         for (Object arg : joinPoint.getArgs()) {
-            Integer id = readSpaceId(arg);
-            if (id != null) {
-                return id;
-            }
+            collectSpaceIdProperties(arg, spaceIds);
         }
-        return null;
+        if (spaceIds.size() > 1) {
+            throw new BusinessException("请求参数中的空间 ID 不一致", ResultCode.PARAM_ERROR, HttpStatus.BAD_REQUEST);
+        }
+        return spaceIds;
     }
 
-    private Integer readExplicitPathSpaceId(ProceedingJoinPoint joinPoint) {
+    private void collectExplicitParameterSpaceIds(ProceedingJoinPoint joinPoint, Set<Integer> spaceIds) {
         Method method = ((MethodSignature) joinPoint.getSignature()).getMethod();
         var parameters = method.getParameters();
         Object[] args = joinPoint.getArgs();
@@ -128,37 +134,44 @@ public class SpacePermissionAspect {
             if (name == null && requestParam != null) {
                 name = firstNonBlank(requestParam.name(), requestParam.value(), parameters[i].getName());
             }
-            if (name != null && ("spaceId".equals(name)
-                    || "ontologySpaceId".equals(name)
-                    || "targetSpaceId".equals(name)
-                    || "parentSpaceId".equals(name))
-                    && args[i] instanceof Number number) {
-                return number.intValue();
+            if (name != null && SPACE_ID_PROPERTIES.contains(name) && args[i] instanceof Number number) {
+                spaceIds.add(number.intValue());
             }
         }
-        return null;
     }
 
-    private Integer readSpaceId(Object arg) {
-        if (arg == null) {
-            return null;
+    private void collectSpaceIdProperties(Object arg, Set<Integer> spaceIds) {
+        if (arg == null || arg instanceof CharSequence || arg instanceof Number
+                || arg instanceof Boolean || arg instanceof Enum<?>
+                || arg instanceof Collection<?> || arg.getClass().isArray()) {
+            return;
         }
-        for (String property : new String[]{"spaceId", "ontologySpaceId", "targetSpaceId", "parentSpaceId"}) {
-            try {
-                var descriptor = Introspector.getBeanInfo(arg.getClass()).getPropertyDescriptors();
-                for (var item : descriptor) {
-                    if (property.equals(item.getName()) && item.getReadMethod() != null) {
-                        Object value = item.getReadMethod().invoke(arg);
-                        if (value instanceof Number number) {
-                            return number.intValue();
-                        }
-                    }
+        try {
+            for (var descriptor : Introspector.getBeanInfo(arg.getClass()).getPropertyDescriptors()) {
+                if (descriptor.getReadMethod() == null || !SPACE_ID_PROPERTIES.contains(descriptor.getName())) {
+                    continue;
                 }
-            } catch (Exception ignored) {
-                return null;
+                Object value = descriptor.getReadMethod().invoke(arg);
+                if (value instanceof Number number) {
+                    spaceIds.add(number.intValue());
+                } else if (value instanceof CharSequence text) {
+                    addSpaceId(spaceIds, text.toString());
+                }
             }
+        } catch (Exception ignored) {
+            // 参数对象无法读取时由后续空间解析/拒绝逻辑处理
         }
-        return null;
+    }
+
+    private void addSpaceId(Set<Integer> spaceIds, String value) {
+        if (value == null || value.isBlank()) {
+            return;
+        }
+        try {
+            spaceIds.add(Integer.valueOf(value.trim()));
+        } catch (NumberFormatException ignored) {
+            // 非数字的 space 参数交给 Spring 参数绑定处理
+        }
     }
 
     private Map<String, List<String>> buildNamedArguments(ProceedingJoinPoint joinPoint) {

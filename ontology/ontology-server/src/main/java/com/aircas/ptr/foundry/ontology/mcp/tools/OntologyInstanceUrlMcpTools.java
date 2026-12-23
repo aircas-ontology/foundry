@@ -1,6 +1,7 @@
 package com.aircas.ptr.foundry.ontology.mcp.tools;
 
 import com.aircas.ptr.foundry.ontology.mcp.McpTools;
+import com.aircas.ptr.foundry.ontology.mcp.SpaceAccessGuard;
 import com.aircas.ptr.foundry.ontology.model.param.OntologyInstanceUrlSaveParam;
 import com.aircas.ptr.foundry.ontology.model.vo.OntologyInstanceUrlVO;
 import com.aircas.ptr.foundry.ontology.service.OntologyInstanceUrlService;
@@ -23,6 +24,7 @@ import java.util.List;
 public class OntologyInstanceUrlMcpTools implements McpTools {
 
     private final OntologyInstanceUrlService ontologyInstanceUrlService;
+    private final SpaceAccessGuard spaceAccessGuard;
 
     @Tool(description = """
             保存实例 URL（对应 REST 端点 POST /instance/url）。
@@ -56,6 +58,7 @@ public class OntologyInstanceUrlMcpTools implements McpTools {
         if (url.length() > 1024) {
             throw new IllegalArgumentException("URL 最长 1024 字");
         }
+        spaceAccessGuard.requireIdentifierInSpace(objectId, spaceId);
         OntologyInstanceUrlSaveParam param = new OntologyInstanceUrlSaveParam();
         param.setSpaceId(spaceId);
         param.setObjectId(objectId);
@@ -81,6 +84,9 @@ public class OntologyInstanceUrlMcpTools implements McpTools {
             @ToolParam(description = "实例 id，不传不过滤", required = false) String instanceId) {
         if (spaceId == null) {
             throw new IllegalArgumentException("spaceId（对象空间 id）不能为空");
+        }
+        if (StringUtils.isNotBlank(objectId)) {
+            spaceAccessGuard.requireIdentifierInSpace(objectId, spaceId);
         }
         return ontologyInstanceUrlService.listInstanceUrls(spaceId, objectId, instanceId);
     }

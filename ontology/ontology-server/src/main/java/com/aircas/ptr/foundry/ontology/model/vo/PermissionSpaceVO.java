@@ -5,7 +5,6 @@ import lombok.Builder;
 import lombok.Data;
 
 import java.util.Date;
-import java.util.List;
 
 @Data
 @Builder
@@ -32,9 +31,6 @@ public class PermissionSpaceVO {
 
     @Schema(description = "创建人用户名")
     private String creatorUsername;
-
-    @Schema(description = "空间管理员用户 ID 列表")
-    private List<Integer> ownerUserIds;
 
     @Schema(description = "创建时间")
     private Date createTime;

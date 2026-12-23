@@ -208,6 +208,7 @@ public class OntologySpaceServiceImpl extends ServiceImpl<OntologySpaceMapper, O
     @Transactional(transactionManager = "chainedTransactionManager")
     @Override
     public Integer createSpace(OntologySpaceCreateParam param) {
+        authorizationService.requireAdmin();
         return doCreateSpace(param, SpaceTypeEnum.SPACE.getValue());
     }
 
@@ -1817,6 +1818,7 @@ public class OntologySpaceServiceImpl extends ServiceImpl<OntologySpaceMapper, O
     @Override
     @SneakyThrows
     public List<String> importOntologySpace(MultipartFile file) {
+        authorizationService.requireAdmin();
         InputStream inputStream = file.getInputStream();
         var spaceCreateDTO = jsonMapper.readValue(inputStream, new TypeReference<OntologySpaceCreateDTO>() {
         });
@@ -3307,6 +3309,7 @@ public class OntologySpaceServiceImpl extends ServiceImpl<OntologySpaceMapper, O
         // 1. 校验父空间
         var parentSpace = spaceMapper.selectById(param.getParentSpaceId());
         PreconditionUtils.checkNotNull(parentSpace, "父空间不存在", HttpStatus.BAD_REQUEST);
+        authorizationService.requireSpaceManager(param.getParentSpaceId());
 
         // 2. 校验子空间名称/apiName 不重复
         checkSpaceNameConflict(param.getDisplayName(), param.getApiName());

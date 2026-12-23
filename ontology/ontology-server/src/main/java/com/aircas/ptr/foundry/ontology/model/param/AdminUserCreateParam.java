@@ -2,7 +2,6 @@ package com.aircas.ptr.foundry.ontology.model.param;
 
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.Valid;
-import jakarta.validation.constraints.NotBlank;
 import lombok.Data;
 
 import java.util.List;
@@ -11,8 +10,7 @@ import java.util.List;
 @Schema(description = "管理员创建用户参数")
 public class AdminUserCreateParam {
 
-    @NotBlank
-    @Schema(description = "用户名", required = true)
+    @Schema(description = "用户名；SYSTEM_USER 必填，OPENAPI_USER 可不传，由后端生成")
     private String username;
 
     @Schema(description = "密码；SYSTEM_USER 必填，OPENAPI_USER 不填")

@@ -1,6 +1,7 @@
 package com.aircas.ptr.foundry.ontology.mcp.tools;
 
 import com.aircas.ptr.foundry.ontology.mcp.McpTools;
+import com.aircas.ptr.foundry.ontology.mcp.SpaceAccessGuard;
 import com.aircas.ptr.foundry.ontology.model.dto.OntologyCreateDTO;
 import com.aircas.ptr.foundry.ontology.model.enums.OntologyExportTypeEnum;
 import com.aircas.ptr.foundry.ontology.model.enums.OntologyOrderByEnum;
@@ -48,6 +49,7 @@ public class OntologyMetaMcpTools implements McpTools {
 
     private final OntologyMetaService ontologyMetaService;
     private final OntologySpaceService ontologySpaceService;
+    private final SpaceAccessGuard spaceAccessGuard;
 
     private final ObjectMapper jsonMapper = new ObjectMapper()
             .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
@@ -59,8 +61,8 @@ public class OntologyMetaMcpTools implements McpTools {
             关键词为空时返回全部对象。
             """)
     public List<OntologyMetaInfoVO> searchOntologyMeta(
-            @ToolParam(description = "搜索关键词，可为空；为空时返回全部对象", required = false) String keyword,
-            @ToolParam(description = "空间 ID，用于过滤搜索结果", required = false) Integer spaceId) {
+            @ToolParam(description = "搜索关键词，可为空；为空时返回空间内全部对象", required = false) String keyword,
+            @ToolParam(description = "对象空间 id（spaceId），必传") Integer spaceId) {
         return ontologyMetaService.searchByKeyword(keyword, spaceId);
     }
 
@@ -70,6 +72,7 @@ public class OntologyMetaMcpTools implements McpTools {
             返回该对象的名称、描述、所属空间及各类数量统计。
             """)
     public OntologyMetaInfoVO getOntologyMetaDetail(
+            @ToolParam(description = "对象空间 id（spaceId），必传") Integer spaceId,
             @ToolParam(description = "对象唯一标识 uniqueIdentifier") String uniqueIdentifier) {
         var meta = ontologyMetaService.getOne(new LambdaQueryWrapper<OntologyMeta>()
                 .eq(OntologyMeta::getUniqueIdentifier, uniqueIdentifier));
@@ -97,9 +100,25 @@ public class OntologyMetaMcpTools implements McpTools {
             无匹配时返回空列表。
             """)
     public List<OntologyMetaInfoVO> queryOntologyMetaBySpace(
-            @ToolParam(description = "空间名称（apiName 或 displayName）") String spaceName,
+            @ToolParam(description = "对象空间 id（spaceId），必传") Integer spaceId,
+            @ToolParam(description = "空间名称（apiName 或 displayName），可为空；传入时须与 spaceId 对应空间匹配", required = false) String spaceName,
             @ToolParam(description = "对象名称（apiName 或 displayName）") String objectName) {
-        return ontologyMetaService.queryMetaBySpaceAndName(spaceName, objectName);
+        com.aircas.ptr.foundry.ontology.model.po.OntologySpace space = ontologySpaceService.getById(spaceId);
+        if (space == null) {
+            return List.of();
+        }
+        if (StringUtils.isNotEmpty(spaceName)
+                && !spaceName.equals(space.getApiName()) && !spaceName.equals(space.getDisplayName())) {
+            return List.of();
+        }
+        return ontologyMetaService.list(new LambdaQueryWrapper<OntologyMeta>()
+                        .eq(OntologyMeta::getStatus, com.aircas.ptr.foundry.ontology.model.enums.Status.ENABLE.getValue())
+                        .eq(OntologyMeta::getOntologySpaceId, spaceId)
+                        .and(w -> w.eq(OntologyMeta::getApiName, objectName)
+                                .or().eq(OntologyMeta::getDisplayName, objectName)))
+                .stream()
+                .map(com.aircas.ptr.foundry.ontology.converter.DataConverter::convert)
+                .toList();
     }
 
     @Tool(description = """
@@ -133,8 +152,9 @@ public class OntologyMetaMcpTools implements McpTools {
             返回导入失败的对象显示名称列表；空列表表示全部成功。
             """)
     public List<String> importOntologiesFromJson(
+            @ToolParam(description = "目标对象空间 id（spaceId），必传") Integer spaceId,
             @ToolParam(description = "对象导入 JSON 字符串（数组格式）") String jsonContent) {
-        return ontologyMetaService.importOntologiesFromJson(jsonContent, OntologySourceEnum.LLM_BUILD);
+        return ontologyMetaService.importOntologiesToSpaceFromJson(spaceId, jsonContent, OntologySourceEnum.LLM_BUILD);
     }
 
     @Tool(description = """
@@ -163,6 +183,7 @@ public class OntologyMetaMcpTools implements McpTools {
             导出的 JSON 可直接作为 importOntologiesFromJson / importOntologiesToSpaceFromJson 的入参。
             """)
     public List<OntologyCreateDTO> exportOntology(
+            @ToolParam(description = "对象空间 id（spaceId），必传") Integer spaceId,
             @ToolParam(description = "对象唯一标识 uniqueIdentifier，多个用英文逗号分隔，须属于同一空间") String uniqueIdentifier,
             @ToolParam(description = "导出类型：SCHEMA=仅结构，INSTANCE=含实例数据；不传默认 INSTANCE", required = false) String exportType) {
         requireText(uniqueIdentifier, "uniqueIdentifier");
@@ -233,6 +254,7 @@ public class OntologyMetaMcpTools implements McpTools {
             如需保留定义请先用 exportOntology 导出备份。成功返回中文结果说明。
             """)
     public String deleteOntology(
+            @ToolParam(description = "对象空间 id（spaceId），必传") Integer spaceId,
             @ToolParam(description = "对象唯一标识 uniqueIdentifier") String ontologyIdentifier) {
         requireText(ontologyIdentifier, "ontologyIdentifier");
         ontologyMetaService.deleteOntology(ontologyIdentifier);
@@ -286,6 +308,7 @@ public class OntologyMetaMcpTools implements McpTools {
             成功返回中文结果说明。
             """)
     public String updateOntology(
+            @ToolParam(description = "对象空间 id（spaceId），必传") Integer spaceId,
             @ToolParam(description = "对象唯一标识 uniqueIdentifier") String ontologyIdentifier,
             @ToolParam(description = "对象显示名称") String displayName,
             @ToolParam(description = "分组 id JSON 数组字符串，如 [\"123\",\"456\"]，不能为空，整体覆盖原有分组") String groupIdsJson,
@@ -321,6 +344,7 @@ public class OntologyMetaMcpTools implements McpTools {
             如需完整元数据详情，请改用 getOntologyMetaDetail（按 uniqueIdentifier 查询）。
             """)
     public OntologyMetaBriefVO getOntologyMetaById(
+            @ToolParam(description = "对象空间 id（spaceId），必传") Integer spaceId,
             @ToolParam(description = "本地对象 id（ontology_meta 主键），数字字符串") String id) {
         requireText(id, "id");
         long metaId;
@@ -329,6 +353,7 @@ public class OntologyMetaMcpTools implements McpTools {
         } catch (NumberFormatException e) {
             throw new IllegalArgumentException("id 必须是数字（ontology_meta 主键），实际传入：" + id);
         }
+        spaceAccessGuard.requireMetaIdInSpace(metaId, spaceId);
         return ontologyMetaService.getMetaById(metaId);
     }
 
@@ -339,6 +364,7 @@ public class OntologyMetaMcpTools implements McpTools {
             返回 OntologyMetaStatisticVO：实例数、属性数、关系数（按对象所属空间裁剪的有效关系）、行为数等统计。
             """)
     public OntologyMetaStatisticVO getOntologyStatistic(
+            @ToolParam(description = "对象空间 id（spaceId），必传") Integer spaceId,
             @ToolParam(description = "对象唯一标识 uniqueIdentifier") String uniqueIdentifier) {
         requireText(uniqueIdentifier, "uniqueIdentifier");
         return ontologyMetaService.getStatistic(uniqueIdentifier);
@@ -347,25 +373,27 @@ public class OntologyMetaMcpTools implements McpTools {
     @Tool(description = """
             根据对象分类 id 查询该分类下的对象列表（对应 REST 端点 GET /meta/category）。
             当用户按分类浏览对象，或询问"某分类下有哪些对象"时使用。
-            参数 categoryId：可选，对象分类 id（ontology_category 主键）；不传则查询全部对象（跨空间，数据量可能很大，建议尽量传分类 id）。
+            参数 categoryId：可选，对象分类 id（ontology_category 主键）；不传则查询当前 spaceId 内的全部对象。
             返回 OntologyMetaInfoVO 列表：含对象名称、描述、uniqueIdentifier、所属空间及实例/关系/属性数量统计；无匹配时返回空列表。
             """)
     public List<OntologyMetaInfoVO> listOntologyMetaByCategory(
-            @ToolParam(description = "对象分类 id，不传则查询全部对象（跨空间）", required = false) Integer categoryId) {
-        return ontologyMetaService.getByCategoryId(categoryId);
+            @ToolParam(description = "对象空间 id（spaceId），必传") Integer spaceId,
+            @ToolParam(description = "对象分类 id，不传则查询空间内全部对象", required = false) Integer categoryId) {
+        return ontologyMetaService.getByCategoryId(spaceId, categoryId);
     }
 
     @Tool(description = """
             根据分组 id 查询组内对象（对应 REST 端点 GET /meta/group），支持排序。
             当用户按分组浏览对象，或询问"某分组下有哪些对象"时使用。
             参数说明：
-            - groupId：可选，分组 id；不传则查询全部对象。
+            - groupId：可选，分组 id；不传则查询当前 spaceId 内的全部对象。
             - orderBy：可选，排序字段枚举，取值 NAME（按显示名称）、UPDATE_TIME（按更新时间）、QUERY_TIME（按最近查询时间）。
             - sort：可选，排序方向枚举，取值 ASC（升序）、DESC（降序）。
             返回 OntologyGroupMetaVO 列表（含对象元数据及分组信息）；无匹配时返回空列表。
             """)
     public List<OntologyGroupMetaVO> listOntologyMetaByGroup(
-            @ToolParam(description = "分组 id，不传则查询全部对象", required = false) String groupId,
+            @ToolParam(description = "对象空间 id（spaceId），必传") Integer spaceId,
+            @ToolParam(description = "分组 id，不传则查询空间内全部对象", required = false) String groupId,
             @ToolParam(description = "排序字段：NAME=显示名称，UPDATE_TIME=更新时间，QUERY_TIME=最近查询时间", required = false) String orderBy,
             @ToolParam(description = "排序方向：ASC=升序，DESC=降序", required = false) String sort) {
         OntologyOrderByEnum orderByEnum = null;
@@ -384,7 +412,7 @@ public class OntologyMetaMcpTools implements McpTools {
                 throw new IllegalArgumentException("无效的 sort：" + sort + "，可选值：ASC、DESC");
             }
         }
-        return ontologyMetaService.getByGroupId(groupId, orderByEnum, sortEnum);
+        return ontologyMetaService.getByGroupId(spaceId, groupId, orderByEnum, sortEnum);
     }
 
     @Tool(description = """
@@ -395,8 +423,9 @@ public class OntologyMetaMcpTools implements McpTools {
             如需空间内按继承关系组织的层级树，请改用 getOntologyInheritanceTree。
             """)
     public List<OntologyMetaNodeVO> getOntologyTreeByGroup(
-            @ToolParam(description = "分组 id，不传则返回全部对象的树", required = false) String groupId) {
-        return ontologyMetaService.getOntologyTreeByByGroupId(groupId);
+            @ToolParam(description = "对象空间 id（spaceId），必传") Integer spaceId,
+            @ToolParam(description = "分组 id，不传则返回空间内全部对象的树", required = false) String groupId) {
+        return ontologyMetaService.getOntologyTreeByByGroupId(spaceId, groupId);
     }
 
     @Tool(description = """
