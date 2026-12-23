@@ -1494,7 +1494,10 @@ public class OntologySpaceServiceImpl extends ServiceImpl<OntologySpaceMapper, O
 
     @Override
     public List<OntologySpaceVO> querySpace(Integer type) {
-        List<OntologySpace> spaces = listVisibleSpaces(SpaceTypeEnum.normalize(type));
+        // 0=空间，1=主题，2=全部；未传或非法类型仍按空间处理，保持原有兼容行为。
+        List<OntologySpace> spaces = Integer.valueOf(2).equals(type)
+                ? listVisibleSpaces(null)
+                : listVisibleSpaces(SpaceTypeEnum.normalize(type));
         if (CollectionUtils.isEmpty(spaces)) {
             return Lists.newArrayList();
         }
@@ -1633,9 +1636,11 @@ public class OntologySpaceServiceImpl extends ServiceImpl<OntologySpaceMapper, O
 
     private List<OntologySpace> listVisibleSpaces(Integer type) {
         var visibleSpaceIds = authorizationService.visibleSpaceIds();
-        var wrapper = new LambdaQueryWrapper<OntologySpace>()
-                .eq(OntologySpace::getType, SpaceTypeEnum.normalize(type))
-                .orderByDesc(OntologySpace::getId);
+        var wrapper = new LambdaQueryWrapper<OntologySpace>();
+        if (type != null) {
+            wrapper.eq(OntologySpace::getType, SpaceTypeEnum.normalize(type));
+        }
+        wrapper.orderByDesc(OntologySpace::getId);
         if (visibleSpaceIds != null) {
             if (visibleSpaceIds.isEmpty()) {
                 return Lists.newArrayList();

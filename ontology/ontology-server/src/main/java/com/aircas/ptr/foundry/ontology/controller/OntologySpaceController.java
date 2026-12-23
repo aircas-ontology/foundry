@@ -167,7 +167,7 @@ public class OntologySpaceController {
     @Operation(summary = "查询对象空间列表")
     public RestResult<List<OntologySpaceVO>> querySpace(
             @RequestParam(required = false, defaultValue = "0")
-            @Parameter(description = "类型：0=空间（默认），1=主题") Integer type) {
+            @Parameter(description = "类型：0=空间（默认），1=主题，2=全部") Integer type) {
         List<OntologySpaceVO> res = ontologySpaceService.querySpace(type);
         return RestResult.ofData(res);
     }
