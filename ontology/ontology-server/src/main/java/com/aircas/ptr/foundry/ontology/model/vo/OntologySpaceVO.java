@@ -39,6 +39,9 @@ public class OntologySpaceVO {
     @Schema(name = "type", description = "类型：0=空间，1=主题", example = "0")
     private Integer type;
 
+    @Schema(name = "parentSpaceId", description = "父空间id；普通空间为空，子空间为创建时选择的源空间id", example = "1")
+    private Integer parentSpaceId;
+
     @Schema(name = "username", description = "创建用户名", example = "admin")
     private String username;
 

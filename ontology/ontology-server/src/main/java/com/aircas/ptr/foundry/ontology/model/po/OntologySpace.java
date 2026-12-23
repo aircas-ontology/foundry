@@ -59,6 +59,11 @@ public class OntologySpace {
      */
     private Integer type;
 
+    /**
+     * 父空间 ID；普通空间为空，子空间记录创建时选择的源空间 ID。
+     */
+    private Integer parentSpaceId;
+
 
     /**
      * 记录创建时间

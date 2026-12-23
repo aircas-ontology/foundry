@@ -209,13 +209,13 @@ public class OntologySpaceServiceImpl extends ServiceImpl<OntologySpaceMapper, O
     @Override
     public Integer createSpace(OntologySpaceCreateParam param) {
         authorizationService.requireAdmin();
-        return doCreateSpace(param, SpaceTypeEnum.SPACE.getValue());
+        return doCreateSpace(param, SpaceTypeEnum.SPACE.getValue(), null);
     }
 
     /**
      * 创建空间/子空间公共流程：根据 type 写入类型（0=空间，1=主题/子空间），并记录创建用户名。
      */
-    private Integer doCreateSpace(OntologySpaceCreateParam param, Integer type) {
+    private Integer doCreateSpace(OntologySpaceCreateParam param, Integer type, Integer parentSpaceId) {
         //check param
         var space = spaceMapper.selectOne(new LambdaQueryWrapper<OntologySpace>()
                 .eq(OntologySpace::getDisplayName, param.getDisplayName())
@@ -230,6 +230,7 @@ public class OntologySpaceServiceImpl extends ServiceImpl<OntologySpaceMapper, O
                 .apiName(param.getApiName())
                 .username(userContext == null ? null : userContext.getUsername())
                 .type(type)
+                .parentSpaceId(parentSpaceId)
                 .build();
         spaceMapper.insert(ontologySpace);
         grantCreatorAsOwner(ontologySpace.getId());
@@ -1545,6 +1546,7 @@ public class OntologySpaceServiceImpl extends ServiceImpl<OntologySpaceMapper, O
                     vo.setApiName(space.getApiName());
                     vo.setSpaceId(space.getId());
                     vo.setType(space.getType());
+                    vo.setParentSpaceId(space.getParentSpaceId());
                     vo.setUsername(space.getUsername());
                     vo.setDisplayName(space.getDisplayName());
                     vo.setDescription(space.getDescription());
@@ -1607,6 +1609,7 @@ public class OntologySpaceServiceImpl extends ServiceImpl<OntologySpaceMapper, O
                             .iconUrl(space.getIcon())
                             .apiName(space.getApiName())
                             .spaceId(space.getId())
+                            .parentSpaceId(space.getParentSpaceId())
                             .displayName(space.getDisplayName())
                             .description(space.getDescription())
                             .ontologyCount(ontologyCnt)
@@ -3339,7 +3342,7 @@ public class OntologySpaceServiceImpl extends ServiceImpl<OntologySpaceMapper, O
                 .apiName(param.getApiName())
                 .description(param.getDescription())
                 .iconUrl(param.getIconUrl())
-                .build(), SpaceTypeEnum.TOPIC.getValue());
+                .build(), SpaceTypeEnum.TOPIC.getValue(), param.getParentSpaceId());
 
         // 4.1 拷贝父空间的对象分类树与关系分类树（含多级）到子空间，并记录  映射
         Integer newOntologyCatRoot = getOntologyCategoryRoot(spaceId);

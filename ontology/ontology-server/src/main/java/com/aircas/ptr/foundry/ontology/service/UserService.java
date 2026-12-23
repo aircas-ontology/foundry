@@ -8,6 +8,7 @@ import com.aircas.ptr.foundry.ontology.model.param.UserCreateParam;
 import com.aircas.ptr.foundry.ontology.model.param.UserLoginParam;
 import com.aircas.ptr.foundry.ontology.model.po.User;
 import com.aircas.ptr.foundry.ontology.model.vo.AdminUserVO;
+import com.aircas.ptr.foundry.ontology.model.vo.UserLoginDataVO;
 import com.baomidou.mybatisplus.spring.service.IService;
 
 import jakarta.validation.Valid;
@@ -16,6 +17,8 @@ import java.util.List;
 public interface UserService extends IService<User> {
 
     JwtDTO login(@Valid UserLoginParam param);
+
+    UserLoginDataVO loginData(String username);
 
     void create(@Valid UserCreateParam param);
 

@@ -34,7 +34,7 @@ public class UserController {
     public RestResult userLogin(@RequestBody @Valid UserLoginParam param, HttpServletResponse response) {
         var token = userService.login(param);
         writeTokenHeaders(response, token);
-        return RestResult.success();
+        return RestResult.ofData(userService.loginData(param.getUsername()));
     }
 
 

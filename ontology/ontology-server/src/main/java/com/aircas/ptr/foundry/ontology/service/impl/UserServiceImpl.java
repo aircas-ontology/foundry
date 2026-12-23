@@ -19,6 +19,8 @@ import com.aircas.ptr.foundry.ontology.model.po.User;
 import com.aircas.ptr.foundry.ontology.model.po.UserSpaceRole;
 import com.aircas.ptr.foundry.ontology.model.vo.AdminUserVO;
 import com.aircas.ptr.foundry.ontology.model.vo.UserSpaceRoleVO;
+import com.aircas.ptr.foundry.ontology.model.vo.SpaceLoginPermissionVO;
+import com.aircas.ptr.foundry.ontology.model.vo.UserLoginDataVO;
 import com.aircas.ptr.foundry.ontology.repository.mainMapper.OntologySpaceMapper;
 import com.aircas.ptr.foundry.ontology.repository.mainMapper.SysRoleMapper;
 import com.aircas.ptr.foundry.ontology.repository.mainMapper.UserMapper;
@@ -38,6 +40,8 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.security.SecureRandom;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -74,6 +78,86 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
                 .openApi(false)
                 .build();
         return jwtUtil.generateTokens(userContext);
+    }
+
+    @Override
+    public UserLoginDataVO loginData(String username) {
+        var user = userMapper.selectOne(new LambdaQueryWrapper<User>()
+                .eq(User::getUsername, username));
+        PreconditionUtils.checkNotNull(user, "用户不存在", HttpStatus.UNAUTHORIZED);
+
+        List<UserSpaceRole> bindings = userSpaceRoleMapper.selectList(new LambdaQueryWrapper<UserSpaceRole>()
+                .eq(UserSpaceRole::getUserId, user.getId())
+                .orderByAsc(UserSpaceRole::getId));
+        Map<Long, SysRole> roles = bindings.stream()
+                .map(UserSpaceRole::getRoleId)
+                .filter(java.util.Objects::nonNull)
+                .distinct()
+                .map(sysRoleMapper::selectById)
+                .filter(java.util.Objects::nonNull)
+                .collect(Collectors.toMap(SysRole::getId, role -> role));
+
+        boolean platformAdmin = bindings.stream()
+                .map(binding -> roles.get(binding.getRoleId()))
+                .anyMatch(role -> role != null
+                        && AuthorizationService.ROLE_PLATFORM_ADMIN.equalsIgnoreCase(role.getRoleCode()));
+        if (platformAdmin) {
+            return UserLoginDataVO.builder()
+                    .role(AuthorizationService.ROLE_PLATFORM_ADMIN)
+                    .spacePermissions(List.of())
+                    .build();
+        }
+
+        Map<Integer, SpaceLoginPermissionVO> permissionBySpace = new LinkedHashMap<>();
+        Set<Integer> spaceAdminIds = new LinkedHashSet<>();
+        for (UserSpaceRole binding : bindings) {
+            if (binding.getSpaceId() == null) {
+                continue;
+            }
+            SysRole role = roles.get(binding.getRoleId());
+            String roleCode = role == null ? null : role.getRoleCode();
+            boolean spaceAdmin = AuthorizationService.ROLE_SPACE_ADMIN.equalsIgnoreCase(roleCode);
+            permissionBySpace.put(binding.getSpaceId(), SpaceLoginPermissionVO.builder()
+                    .spaceId(binding.getSpaceId())
+                    .role(roleCode)
+                    .permissions(spaceAdmin
+                            ? List.of()
+                            : List.copyOf(authorizationService.permissionCodesForRole(binding.getRoleId())))
+                    .build());
+            if (spaceAdmin) {
+                spaceAdminIds.add(binding.getSpaceId());
+            }
+        }
+
+        // 空间管理员对子空间同样拥有空间管理员权限。parent_space_id 支持多级子空间，
+        // 因此沿父子关系向下展开，并用空间 ID 去重。
+        if (!spaceAdminIds.isEmpty()) {
+            List<OntologySpace> childSpaces = ontologySpaceMapper.selectList(new LambdaQueryWrapper<OntologySpace>()
+                    .isNotNull(OntologySpace::getParentSpaceId));
+            boolean changed;
+            do {
+                changed = false;
+                for (OntologySpace child : childSpaces) {
+                    if (child.getId() != null
+                            && spaceAdminIds.contains(child.getParentSpaceId())
+                            && spaceAdminIds.add(child.getId())) {
+                        changed = true;
+                    }
+                }
+            } while (changed);
+            spaceAdminIds.forEach(spaceId -> permissionBySpace.put(spaceId,
+                    SpaceLoginPermissionVO.builder()
+                            .spaceId(spaceId)
+                            .role(AuthorizationService.ROLE_SPACE_ADMIN)
+                            .permissions(List.of())
+                            .build()));
+        }
+
+        List<SpaceLoginPermissionVO> spacePermissions = List.copyOf(permissionBySpace.values());
+        return UserLoginDataVO.builder()
+                .role(null)
+                .spacePermissions(spacePermissions)
+                .build();
     }
 
     @Transactional(transactionManager = "mainTransactionManager")

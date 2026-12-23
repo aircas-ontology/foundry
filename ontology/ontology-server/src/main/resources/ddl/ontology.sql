@@ -807,7 +807,8 @@ create table if not exists ontology_space
     update_time  timestamp(6)  default CURRENT_TIMESTAMP not null,
     description  varchar(255),
     username     varchar(255) default NULL::character varying,
-    type         integer      default 0                  not null
+    type         integer      default 0                  not null,
+    parent_space_id integer
     );
 
 comment on table ontology_space is '对象空间';
@@ -829,6 +830,11 @@ comment on column ontology_space.description is '空间描述';
 comment on column ontology_space.username is '创建该空间/主题的用户名';
 
 comment on column ontology_space.type is '类型：0=空间，1=主题';
+
+comment on column ontology_space.parent_space_id is '父空间ID；普通空间为空，子空间记录源空间ID';
+
+create index if not exists idx_ontology_space_parent_space_id
+    on ontology_space (parent_space_id);
 
 create unique index if not exists ontology_space_uk_apiname
     on ontology_space (api_name);
