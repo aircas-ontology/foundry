@@ -141,6 +141,7 @@ rabbitmq:
 
 
 
+
 ontology:
   swagger:
     enable: true
