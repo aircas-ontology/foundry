@@ -55,7 +55,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
-import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -143,6 +142,9 @@ public class OntologyMetaServiceImpl extends ServiceImpl<OntologyMetaMapper, Ont
 
 
     private final ObjectMapper objectMapper = new ObjectMapper();
+
+    @Resource
+    private OntologyOwlCodec ontologyOwlCodec;
 
 
     @Override
@@ -1102,9 +1104,9 @@ public class OntologyMetaServiceImpl extends ServiceImpl<OntologyMetaMapper, Ont
     @SneakyThrows
     @Override
     public OntologyImportResultVO importOntologies(MultipartFile file, Integer targetSpaceId) {
-        InputStream inputStream = file.getInputStream();
-        List<OntologyCreateDTO> ontologyList = objectMapper.readValue(inputStream, new TypeReference<List<OntologyCreateDTO>>() {
-        });
+        List<OntologyCreateDTO> ontologyList = ontologyOwlCodec.supports(file)
+                ? ontologyOwlCodec.decode(file, targetSpaceId)
+                : objectMapper.readValue(file.getInputStream(), new TypeReference<List<OntologyCreateDTO>>() {});
         List<String> failedOntology = Lists.newArrayList();
         List<OntologyImportResultVO.RenamedItem> renamed = Lists.newArrayList();
         var importedOntologyCount = 0;
@@ -1301,87 +1303,6 @@ public class OntologyMetaServiceImpl extends ServiceImpl<OntologyMetaMapper, Ont
         }
         var uid = uidByJsonName.get(endpointName);
         return uid != null ? uid : uidBySpaceName.get(endpointName);
-    }
-
-    @SneakyThrows
-    @Override
-    public List<String> importOntologiesToSpace(Integer targetSpaceId, MultipartFile file) {
-        InputStream inputStream = file.getInputStream();
-        
-        // 尝试读取为完整空间结构，如果失败则按对象列表处理
-        List<OntologyCreateDTO> ontologyList;
-        try {
-            var spaceData = objectMapper.readValue(inputStream, new TypeReference<com.aircas.ptr.foundry.ontology.model.dto.OntologySpaceCreateDTO>() {});
-            ontologyList = spaceData.getOntologies();
-            if (ontologyList == null) {
-                ontologyList = Lists.newArrayList();
-            }
-        } catch (Exception e) {
-            // 如果不是完整空间结构，重新读取为对象列表
-            inputStream = file.getInputStream();
-            ontologyList = objectMapper.readValue(inputStream, new TypeReference<List<OntologyCreateDTO>>() {});
-        }
-        
-        List<String> failedOntology = Lists.newArrayList();
-        // 记录导入结果：displayName -> uniqueIdentifier，用于后续处理继承关系
-        Map<String, String> displayNameToUid = new HashMap<>();
-        // 记录有父对象的对象：displayName -> parentDisplayName
-        Map<String, String> parentRelations = new HashMap<>();
-
-        // 第一遍：删除冲突对象并导入
-        for (OntologyCreateDTO dto : ontologyList) {
-            try {
-                var metaData = dto.getMetadata();
-                if (metaData == null) {
-                    continue;
-                }
-                // 检查并删除冲突对象（按 displayName 或 apiName 匹配）
-                deleteConflictingOntology(targetSpaceId, metaData.getDisplayName(), metaData.getApiName());
-
-                var result = proxyService.importOntology(dto, targetSpaceId);
-                if (result != null) {
-                    // 查询新创建的对象 uniqueIdentifier
-                    var meta = getOne(new LambdaQueryWrapper<OntologyMeta>()
-                            .eq(OntologyMeta::getOntologySpaceId, targetSpaceId)
-                            .eq(OntologyMeta::getDisplayName, metaData.getDisplayName())
-                            .eq(OntologyMeta::getStatus, Status.ENABLE.getValue())
-                            .orderByDesc(OntologyMeta::getId), false);
-                    if (meta != null) {
-                        displayNameToUid.put(metaData.getDisplayName(), meta.getUniqueIdentifier());
-                    }
-                    // 记录继承关系
-                    if (StringUtils.isNotEmpty(metaData.getParentOntologyDisplayName())) {
-                        parentRelations.put(metaData.getDisplayName(), metaData.getParentOntologyDisplayName());
-                    }
-                }
-            } catch (Exception e) {
-                log.error("对象 {} 导入失败", dto.getMetadata().getDisplayName(), e);
-                failedOntology.add(dto.getMetadata().getDisplayName());
-            }
-        }
-
-        // 第二遍：处理继承关系
-        for (var entry : parentRelations.entrySet()) {
-            var childDisplayName = entry.getKey();
-            var parentDisplayName = entry.getValue();
-            var childUid = displayNameToUid.get(childDisplayName);
-            var parentUid = displayNameToUid.get(parentDisplayName);
-            if (childUid == null) {
-                log.warn("继承关系跳过：子对象 {} 不存在", childDisplayName);
-                continue;
-            }
-            if (parentUid == null) {
-                log.warn("继承关系跳过：父对象 {} 不存在", parentDisplayName);
-                continue;
-            }
-            // 更新 parentUniqueIdentifier
-            update(new LambdaUpdateWrapper<OntologyMeta>()
-                    .eq(OntologyMeta::getUniqueIdentifier, childUid)
-                    .set(OntologyMeta::getParentUniqueIdentifier, parentUid));
-            log.info("继承关系设置成功：{} -> {}", childDisplayName, parentDisplayName);
-        }
-
-        return failedOntology;
     }
 
     @SneakyThrows

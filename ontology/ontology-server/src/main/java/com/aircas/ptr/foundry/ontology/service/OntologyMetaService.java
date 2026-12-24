@@ -166,15 +166,6 @@ public interface OntologyMetaService extends IService<OntologyMeta> {
     List<String> importOntologiesFromJson(String jsonContent, OntologySourceEnum source);
 
     /**
-     * 导入对象到指定空间（不验证 displayName 唯一性，自动使用目标空间 ID）。
-     *
-     * @param targetSpaceId 目标空间 ID
-     * @param file          导出的 JSON 文件
-     * @return 导入失败的对象 displayName 列表
-     */
-    List<String> importOntologiesToSpace(Integer targetSpaceId, MultipartFile file);
-
-    /**
      * 从 JSON 字符串导入对象到指定空间。
      *
      * @param targetSpaceId 目标空间 ID

@@ -25,12 +25,16 @@ import com.aircas.ptr.foundry.ontology.model.vo.OntologyMetaInfoVO;
 import com.aircas.ptr.foundry.ontology.model.vo.OntologyMetaNodeVO;
 import com.aircas.ptr.foundry.ontology.model.vo.OntologyMetaStatisticVO;
 import com.aircas.ptr.foundry.ontology.service.OntologyMetaService;
+import com.aircas.ptr.foundry.ontology.service.OntologyOwlCodec;
+import com.aircas.ptr.foundry.ontology.model.enums.OntologyFileFormat;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import org.apache.commons.collections4.CollectionUtils;
 import org.springframework.validation.annotation.Validated;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -38,6 +42,7 @@ import jakarta.annotation.Resource;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import java.util.List;
+import java.nio.charset.StandardCharsets;
 import java.util.stream.Collectors;
 
 
@@ -53,6 +58,8 @@ public class OntologyMetaController {
     @Resource
     private ObjectMapper jacksonObjectMapper;
 
+    @Resource
+    private OntologyOwlCodec ontologyOwlCodec;
 
     @RequireSpacePermission(value = AuthorizationService.ResourceType.OBJECT, operation = AuthorizationService.Operation.READ)
     @GetMapping("/export")
@@ -62,6 +69,9 @@ public class OntologyMetaController {
                                @RequestParam(name = "exportType", defaultValue = "INSTANCE")
                                @Parameter(description = "导出类型：SCHEMA=仅结构, INSTANCE=含实例数据（默认）")
                                OntologyExportTypeEnum exportType,
+                               @RequestParam(name = "format", defaultValue = "JSON")
+                               @Parameter(description = "文件格式：JSON（默认）或 OWL（RDF/XML）")
+                               OntologyFileFormat format,
                                HttpServletResponse response) throws Exception {
         var dtos = ontologyMetaService.exportOntology(uniqueIdentifier, exportType);
         var apiName = dtos.size() == 1 && dtos.get(0).getMetadata() != null
@@ -73,6 +83,14 @@ public class OntologyMetaController {
             fileName = apiName == null || apiName.isEmpty() ? "ontology_" + uniqueIdentifier : apiName;
         }
         var suffix = exportType == OntologyExportTypeEnum.SCHEMA ? "_schema" : "";
+        if (format == OntologyFileFormat.OWL) {
+            var ontology = ontologyOwlCodec.encode(dtos);
+            response.setContentType("application/rdf+xml");
+            response.setHeader(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment()
+                    .filename(fileName + suffix + ".owl", StandardCharsets.UTF_8).build().toString());
+            ontologyOwlCodec.write(ontology, response.getOutputStream());
+            return;
+        }
         DownloadUtil.writeJsonAttachment(response, jacksonObjectMapper, fileName + suffix + ".json", dtos);
     }
 
@@ -82,24 +100,14 @@ public class OntologyMetaController {
     @Operation(summary = "对象批量导入创建，目标空间重名时自动加 _1 后缀另建新对象")
     public RestResult importOntologies(
             @RequestParam(required = false, name = "spaceId")
-            @Parameter(description = "目标空间 ID，不传则按 JSON 中的 ontologySpaceName 落位") Integer spaceId,
-            @RequestParam(required = true, name = "file") MultipartFile file) {
+            @Parameter(description = "目标空间 ID，第三方 OWL 文件必须指定") Integer spaceId,
+            @RequestParam(required = true, name = "file")
+            @Parameter(description = "JSON 或 RDF/XML 格式的 .owl 文件") MultipartFile file) {
         var result = ontologyMetaService.importOntologies(file, spaceId);
         var message = buildImportMessage(result);
         return CollectionUtils.isNotEmpty(result.getFailedOntologies())
                 ? new RestResult(ResultCode.ERROR, message, result)
                 : new RestResult(ResultCode.SUCCESS, message, result);
-    }
-
-
-    @RequireSpacePermission(value = AuthorizationService.ResourceType.OBJECT, operation = AuthorizationService.Operation.WRITE)
-    @PostMapping("/import_to_space")
-    @Operation(summary = "导入对象到指定空间（不验证 displayName 唯一性，自动使用目标空间 ID）")
-    public RestResult importOntologiesToSpace(
-            @RequestParam(required = true, name = "spaceId") @Parameter(description = "目标空间 ID") Integer spaceId,
-            @RequestParam(required = true, name = "file") MultipartFile file) {
-        var failedOntology = ontologyMetaService.importOntologiesToSpace(spaceId, file);
-        return CollectionUtils.isNotEmpty(failedOntology) ? new RestResult(ResultCode.ERROR, "对象导入失败", failedOntology) : RestResult.success();
     }
 
 
