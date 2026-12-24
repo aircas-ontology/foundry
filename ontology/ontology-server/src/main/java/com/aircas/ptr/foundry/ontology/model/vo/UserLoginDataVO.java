@@ -13,6 +13,9 @@ import java.util.List;
 @Schema(description = "登录权限信息")
 public class UserLoginDataVO {
 
+    @Schema(description = "登录用户的头像地址")
+    private String picture;
+
     @Schema(description = "平台角色；平台管理员为 PLATFORM_ADMIN，普通用户为空")
     @JsonInclude(JsonInclude.Include.NON_NULL)
     private String role;

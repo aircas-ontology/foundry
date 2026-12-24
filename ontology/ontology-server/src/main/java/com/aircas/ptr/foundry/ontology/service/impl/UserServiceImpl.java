@@ -108,6 +108,7 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
                         && AuthorizationService.ROLE_PLATFORM_ADMIN.equalsIgnoreCase(role.getRoleCode()));
         if (platformAdmin) {
             return UserLoginDataVO.builder()
+                    .picture(user.getPicture())
                     .role(AuthorizationService.ROLE_PLATFORM_ADMIN)
                     .spacePermissions(List.of())
                     .build();
@@ -160,6 +161,7 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
 
         List<SpaceLoginPermissionVO> spacePermissions = List.copyOf(permissionBySpace.values());
         return UserLoginDataVO.builder()
+                .picture(user.getPicture())
                 .role(null)
                 .spacePermissions(spacePermissions)
                 .build();

@@ -16,6 +16,7 @@ import com.aircas.ptr.foundry.ontology.model.po.OntologyLinkCategory;
 import com.aircas.ptr.foundry.ontology.model.po.OntologyLinkGroup;
 import com.aircas.ptr.foundry.ontology.model.po.OntologyMeta;
 import com.aircas.ptr.foundry.ontology.model.po.OntologyProperty;
+import com.aircas.ptr.foundry.ontology.model.po.OntologySpace;
 import com.aircas.ptr.foundry.ontology.model.po.PropertyCategory;
 import com.aircas.ptr.foundry.ontology.model.po.SysPermission;
 import com.aircas.ptr.foundry.ontology.model.po.SysRole;
@@ -192,11 +193,11 @@ public class AuthorizationService {
         if (isOpenApiKeyRequest()) {
             deny("OpenAPI Key 不能管理空间成员权限");
         }
-        User user = currentUser();
-        if (isAdmin(user.getId())) {
+        List<Integer> managedIds = managedSpaceIds();
+        if (managedIds == null) {
             return;
         }
-        if (!hasRoleInSpace(user.getId(), spaceId, ROLE_SPACE_ADMIN)) {
+        if (!managedIds.contains(spaceId)) {
             deny("只有平台管理员或空间管理员可以管理空间权限");
         }
     }
@@ -782,7 +783,7 @@ public class AuthorizationService {
                 .toList();
     }
 
-    /** 返回当前用户作为空间管理员的空间 ID；平台管理员返回 null 表示全部。 */
+    /** 返回当前用户管理的空间及其下级主题 ID；平台管理员返回 null 表示全部。 */
     public List<Integer> managedSpaceIds() {
         User user = currentUser();
         if (isAdmin(user.getId())) {
@@ -792,14 +793,29 @@ public class AuthorizationService {
         if (adminRole == null) {
             return List.of();
         }
-        return userSpaceRoleMapper.selectList(new LambdaQueryWrapper<UserSpaceRole>()
+        Set<Integer> managedIds = userSpaceRoleMapper.selectList(new LambdaQueryWrapper<UserSpaceRole>()
                         .eq(UserSpaceRole::getUserId, user.getId())
                         .eq(UserSpaceRole::getRoleId, adminRole.getId())
                         .isNotNull(UserSpaceRole::getSpaceId))
                 .stream()
                 .map(UserSpaceRole::getSpaceId)
-                .distinct()
-                .collect(java.util.stream.Collectors.toList());
+                .collect(java.util.stream.Collectors.toCollection(LinkedHashSet::new));
+        if (managedIds.isEmpty()) {
+            return List.of();
+        }
+        List<OntologySpace> childSpaces = spaceMapper.selectList(new LambdaQueryWrapper<OntologySpace>()
+                .isNotNull(OntologySpace::getParentSpaceId));
+        boolean changed;
+        do {
+            changed = false;
+            for (OntologySpace child : childSpaces) {
+                if (child.getId() != null && managedIds.contains(child.getParentSpaceId())
+                        && managedIds.add(child.getId())) {
+                    changed = true;
+                }
+            }
+        } while (changed);
+        return List.copyOf(managedIds);
     }
 
     public boolean hasRoleInSpace(Integer userId, Integer spaceId, String roleCode) {

@@ -189,6 +189,50 @@ class UserManagementScopeTest {
     }
 
     @Test
+    void ownerCanCreateUserInManagedTopic() {
+        UserContextHolder.set(UserContextDTO.builder().userId(1).username("owner1").build());
+        when(authorization.managedSpaceIds()).thenReturn(List.of(12, 13));
+        when(userMapper.insert(any(User.class))).thenAnswer(invocation -> {
+            User created = invocation.getArgument(0);
+            created.setId(9);
+            return 1;
+        });
+        when(roleMapper.selectOne(any())).thenReturn(SysRole.builder().id(11L)
+                .roleCode(AuthorizationService.ROLE_SPACE_VIEWER).roleType("USER").build());
+        when(spaceMapper.selectById(13)).thenReturn(OntologySpace.builder().id(13)
+                .parentSpaceId(12).type(1).build());
+        when(bindingMapper.selectList(any())).thenReturn(List.of());
+
+        service.adminCreate(userCreation(13, AuthorizationService.ROLE_SPACE_VIEWER));
+
+        ArgumentCaptor<UserSpaceRole> createdRole = ArgumentCaptor.forClass(UserSpaceRole.class);
+        verify(bindingMapper).insert(createdRole.capture());
+        assertEquals(13, createdRole.getValue().getSpaceId());
+    }
+
+    @Test
+    void loginDataIncludesPictureForRegularUser() {
+        when(userMapper.selectOne(any())).thenReturn(user(7, "member")
+                .setPicture("https://example.com/member.png"));
+        when(bindingMapper.selectList(any())).thenReturn(List.of());
+
+        assertEquals("https://example.com/member.png", service.loginData("member").getPicture());
+    }
+
+    @Test
+    void loginDataIncludesPictureForPlatformAdmin() {
+        when(userMapper.selectOne(any())).thenReturn(user(7, "platformAdmin")
+                .setPicture("https://example.com/admin.png"));
+        when(bindingMapper.selectList(any())).thenReturn(List.of(
+                UserSpaceRole.builder().userId(7).roleId(10L).build()));
+        when(roleMapper.selectById(10L)).thenReturn(SysRole.builder().id(10L)
+                .roleCode(AuthorizationService.ROLE_PLATFORM_ADMIN).build());
+
+        assertEquals("https://example.com/admin.png",
+                service.loginData("platformAdmin").getPicture());
+    }
+
+    @Test
     void assignableRolesUsesSharedRoleListForBothUserTypes() {
         when(roleService.list("USER", null, null)).thenReturn(List.of(RoleVO.builder()
                 .roleCode(AuthorizationService.ROLE_SPACE_VIEWER)
