@@ -18,6 +18,7 @@ import org.mockito.ArgumentCaptor;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
@@ -55,6 +56,19 @@ class RoleListAccessTest {
         assertTrue(sql.contains("role_type ="), sql);
         assertTrue(sql.contains("role_code like"), sql);
         assertTrue(sql.contains("role_name like"), sql);
+        var values = query.getValue().getParamNameValuePairs().values();
+        assertTrue(values.contains("USER"));
+        assertTrue(values.contains(AuthorizationService.ROLE_SPACE_VIEWER));
+        assertTrue(values.contains(AuthorizationService.ROLE_SPACE_EDITOR));
+        assertFalse(values.contains(AuthorizationService.ROLE_SPACE_ALL_READ));
+        assertFalse(values.contains(AuthorizationService.ROLE_SPACE_ALL_WRITE));
+    }
+
+    @Test
+    void spaceOwnerCannotRequestOpenApiRoleList() {
+        when(authorization.managedSpaceIds()).thenReturn(List.of(12));
+
+        assertTrue(service.list("OPENAPI", null, null).isEmpty());
     }
 
     @Test

@@ -71,6 +71,21 @@ public class OntologyOpenApiController {
         return openApiService.listFunctions(param, api, pageNum, pageSize);
     }
 
+    @GetMapping("/functions/detail")
+    @Operation(summary = "查询函数安全详情及执行参数")
+    public RestResult<?> functionDetail(@RequestParam Integer spaceId,
+                                        @RequestParam @NotBlank String functionApi,
+                                        @RequestParam @NotBlank String version) {
+        return openApiService.functionDetail(spaceId, functionApi, version);
+    }
+
+    @GetMapping("/functions/versions")
+    @Operation(summary = "查询函数版本")
+    public RestResult<?> functionVersions(@RequestParam Integer spaceId,
+                                          @RequestParam @NotBlank String functionApi) {
+        return openApiService.functionVersions(spaceId, functionApi);
+    }
+
     @PostMapping("/functions/execute")
     @Operation(summary = "执行函数")
     public RestResult<?> executeFunction(@RequestBody @Valid OpenApiFunctionExecuteParam param) {
@@ -84,6 +99,13 @@ public class OntologyOpenApiController {
                                      @RequestParam(defaultValue = "1") @Min(1) Integer pageNum,
                                      @RequestParam(defaultValue = "20") @Min(1) @Max(100) Integer pageSize) {
         return openApiService.listActions(param, api, pageNum, pageSize);
+    }
+
+    @GetMapping("/actions/detail")
+    @Operation(summary = "查询行为安全详情")
+    public RestResult<?> actionDetail(@RequestParam Integer spaceId,
+                                      @RequestParam @NotBlank String actionApi) {
+        return openApiService.actionDetail(spaceId, actionApi);
     }
 
     @PostMapping("/actions/execute")
@@ -146,12 +168,36 @@ public class OntologyOpenApiController {
                 propertyName, propertyValue, pageNum, pageSize);
     }
 
+    @GetMapping("/instances/detail")
+    @Operation(summary = "按主键查询实例可见属性详情")
+    public RestResult<?> instanceDetail(@RequestParam Integer spaceId,
+                                        @RequestParam @NotBlank String ontologyUniqueIdentifier,
+                                        @RequestParam @NotBlank String entityPrimaryKey) {
+        return openApiService.instanceDetail(spaceId, ontologyUniqueIdentifier, entityPrimaryKey);
+    }
+
     @GetMapping("/links")
     @Operation(summary = "查询对象参与的关系")
     public RestResult<?> links(@RequestParam Integer spaceId,
                                @RequestParam @NotBlank String ontologyUniqueIdentifier,
                                @RequestParam(defaultValue = "ALL") String direction) {
         return openApiService.links(spaceId, ontologyUniqueIdentifier, direction);
+    }
+
+    @GetMapping("/links/detail")
+    @Operation(summary = "按唯一标识查询关系详情")
+    public RestResult<?> linkDetail(@RequestParam Integer spaceId,
+                                    @RequestParam @NotBlank String uniqueIdentifier) {
+        return openApiService.linkDetail(spaceId, uniqueIdentifier);
+    }
+
+    @GetMapping("/links/page")
+    @Operation(summary = "分页查询空间内的关系")
+    public RestResult<?> pageLinks(@RequestParam Integer spaceId,
+                                   @RequestParam(required = false) String relationName,
+                                   @RequestParam(defaultValue = "1") @Min(1) Integer pageNum,
+                                   @RequestParam(defaultValue = "20") @Min(1) @Max(100) Integer pageSize) {
+        return openApiService.pageLinks(spaceId, relationName, pageNum, pageSize);
     }
 
     @GetMapping("/search")

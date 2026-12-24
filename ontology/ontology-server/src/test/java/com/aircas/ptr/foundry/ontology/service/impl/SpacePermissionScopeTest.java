@@ -91,6 +91,35 @@ class SpacePermissionScopeTest {
     }
 
     @Test
+    void ownerCannotSeeOrChangeOpenApiUserThroughSpacePermissions() {
+        User apiUser = User.builder().id(9).username("api-user").userType("OPENAPI_USER").build();
+        UserSpaceRole binding = UserSpaceRole.builder().id(19L).userId(9).spaceId(12).roleId(13L).build();
+        when(bindingMapper.selectList(any())).thenReturn(List.of(binding));
+        when(userMapper.selectList(any())).thenReturn(List.of(apiUser));
+        when(userMapper.selectById(9)).thenReturn(apiUser);
+        when(roleMapper.selectBatchIds(any())).thenReturn(List.of(SysRole.builder().id(13L)
+                .roleCode(AuthorizationService.ROLE_SPACE_ALL_READ).roleType("OPENAPI").build()));
+
+        assertTrue(service.listSpaceUsers(12, null, null, null).isEmpty());
+        assertTrue(service.listSpaceUsers(12, null, "OPENAPI_USER", null).isEmpty());
+        assertThrows(BusinessException.class, () -> service.getPermission(12, 9));
+        SpacePermissionUpdateParam update = new SpacePermissionUpdateParam();
+        update.setRoleCode(AuthorizationService.ROLE_SPACE_ALL_WRITE);
+        assertThrows(BusinessException.class, () -> service.updatePermission(12, 9, update));
+        assertThrows(BusinessException.class, () -> service.deletePermission(12, 9));
+        verify(bindingMapper, never()).updateById(any(UserSpaceRole.class));
+        verify(bindingMapper, never()).deleteById(19L);
+
+        when(authorization.isAdmin()).thenReturn(true);
+        when(bindingMapper.selectOne(any())).thenReturn(binding);
+        when(roleMapper.selectById(13L)).thenReturn(SysRole.builder().id(13L)
+                .roleCode(AuthorizationService.ROLE_SPACE_ALL_READ).build());
+        when(authorization.permissionCodesForRole(13L)).thenReturn(Set.of());
+        assertEquals(1, service.listSpaceUsers(12, null, null, null).size());
+        assertEquals(9, service.getPermission(12, 9).getUserId());
+    }
+
+    @Test
     void ownerCannotChangeAnotherOwnerRole() {
         when(authorization.currentUser()).thenReturn(User.builder().id(1).username("owner1").build());
         when(userMapper.selectById(2)).thenReturn(User.builder().id(2).username("owner2").build());

@@ -12,6 +12,7 @@ import com.aircas.ptr.foundry.ontology.model.po.User;
 import com.aircas.ptr.foundry.ontology.model.vo.OntologySpaceVO;
 import com.aircas.ptr.foundry.ontology.model.vo.OntologyLinkInfoVO;
 import com.aircas.ptr.foundry.ontology.model.vo.OntologyPropertyInfoVO;
+import com.aircas.ptr.foundry.ontology.model.vo.EntityPropertyDetailVO;
 import com.aircas.ptr.foundry.ontology.service.AuthorizationService;
 import com.aircas.ptr.foundry.ontology.service.EntityService;
 import com.aircas.ptr.foundry.ontology.service.GlobalSearchService;
@@ -197,6 +198,36 @@ class OntologyOpenApiQueryTest {
 
         assertEquals(1, links.size());
         assertEquals("own-link", ((OntologyLinkInfoVO) links.get(0)).getUniqueIdentifier());
+    }
+
+    @Test
+    void instanceDetailReturnsOnlyVisibleProperties() {
+        openApiUser();
+        when(metaService.getOne(any())).thenReturn(OntologyMeta.builder()
+                .uniqueIdentifier("obj").ontologySpaceId(12).build());
+        when(propertyService.list(any(com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper.class)))
+                .thenReturn(List.of(OntologyProperty.builder().uniqueIdentifier("visible").visibility(1).build()));
+        when(entityService.getEntityDetail("obj", "pk-1")).thenReturn(List.of(
+                EntityPropertyDetailVO.builder().propertyUniqIdentifier("visible")
+                        .propertyApiName("name").propertyValues(List.of("ship")).build(),
+                EntityPropertyDetailVO.builder().propertyUniqIdentifier("hidden")
+                        .propertyApiName("secret").propertyValues(List.of("private-value")).build()));
+
+        var detail = (OntologyOpenApiService.InstanceDetailSummary) controller.instanceDetail(12, "obj", "pk-1").getData();
+
+        assertEquals(1, detail.properties().size());
+        assertEquals("visible", detail.properties().get(0).propertyUniqueIdentifier());
+    }
+
+    @Test
+    void linkDetailRejectsRelationOutsideRequestedSpace() {
+        openApiUser();
+        when(linkService.getOne(any(com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper.class)))
+                .thenReturn(null);
+
+        assertThrows(BusinessException.class, () -> controller.linkDetail(12, "foreign-link"));
+
+        verify(linkService, never()).getLinkByUniqueIdentifier(any());
     }
 
     private void openApiUser() {

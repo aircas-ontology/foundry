@@ -194,6 +194,7 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
                         username == null ? "" : username.trim())
                 .eq(StringUtils.isNotBlank(userType), User::getUserType,
                         userType == null ? "" : userType.trim().toUpperCase())
+                .ne(!admin, User::getUserType, UserTypeEnum.OPENAPI_USER.getValue())
                 .orderByDesc(User::getId);
         List<User> users = userMapper.selectList(wrapper);
         Map<Integer, List<UserSpaceRoleVO>> bindings = loadSpaceRoles(users);
@@ -238,6 +239,9 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
         boolean openApi = UserTypeEnum.OPENAPI_USER.getValue().equals(normalizedType);
         PreconditionUtils.checkArgument(openApi || UserTypeEnum.SYSTEM_USER.getValue().equals(normalizedType),
                 "用户类型只能是 SYSTEM_USER 或 OPENAPI_USER", HttpStatus.BAD_REQUEST);
+        if (openApi) {
+            authorizationService.requireAdmin();
+        }
         String roleType = openApi ? "OPENAPI" : "USER";
         // 兼容旧接口；与 /admin/roles 共用同一套可选角色授权规则。
         return roleService.list(roleType, null, null).stream()
@@ -257,6 +261,8 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
                         || UserTypeEnum.OPENAPI_USER.getValue().equals(userType),
                 "用户类型只能是 SYSTEM_USER 或 OPENAPI_USER", HttpStatus.BAD_REQUEST);
         boolean openApi = UserTypeEnum.OPENAPI_USER.getValue().equals(userType);
+        PreconditionUtils.checkArgument(!openApi || admin,
+                "只有平台管理员可以创建 OpenAPI 用户", HttpStatus.FORBIDDEN);
         String username = param.getUsername();
         if (openApi && StringUtils.isBlank(username)) {
             username = generateOpenApiUsername();
@@ -387,6 +393,8 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
             return;
         }
         boolean openApi = UserTypeEnum.OPENAPI_USER.getValue().equalsIgnoreCase(user.getUserType());
+        PreconditionUtils.checkArgument(admin || !openApi,
+                "只有平台管理员可以管理 OpenAPI 用户", HttpStatus.FORBIDDEN);
         Set<Integer> assignedSpaces = new HashSet<>();
         boolean platformAdminAssigned = false;
         for (UserSpaceRoleParam assignment : assignments) {
@@ -395,11 +403,8 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
                     "角色不能为空", HttpStatus.BAD_REQUEST);
             String roleCode = assignment.getRoleCode().trim().toUpperCase();
             if (!admin) {
-                String readRole = openApi ? AuthorizationService.ROLE_SPACE_ALL_READ
-                        : AuthorizationService.ROLE_SPACE_VIEWER;
-                String writeRole = openApi ? AuthorizationService.ROLE_SPACE_ALL_WRITE
-                        : AuthorizationService.ROLE_SPACE_EDITOR;
-                PreconditionUtils.checkArgument(readRole.equals(roleCode) || writeRole.equals(roleCode),
+                PreconditionUtils.checkArgument(AuthorizationService.ROLE_SPACE_VIEWER.equals(roleCode)
+                                || AuthorizationService.ROLE_SPACE_EDITOR.equals(roleCode),
                         "空间管理员只能添加空间读或空间写角色", HttpStatus.FORBIDDEN);
                 PreconditionUtils.checkArgument(assignment.getSpaceId() != null
                                 && managedSpaces.contains(assignment.getSpaceId()),
@@ -556,7 +561,8 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
 
     private boolean canViewUser(User user, List<UserSpaceRoleVO> roles, boolean admin,
                                 Set<Integer> managedSpaces) {
-        return admin || roles.stream().anyMatch(role -> managedSpaces.contains(role.getSpaceId()));
+        return admin || (!UserTypeEnum.OPENAPI_USER.getValue().equalsIgnoreCase(user.getUserType())
+                && roles.stream().anyMatch(role -> managedSpaces.contains(role.getSpaceId())));
     }
 
     private boolean canEditUser(User user, List<UserSpaceRoleVO> roles, boolean admin,

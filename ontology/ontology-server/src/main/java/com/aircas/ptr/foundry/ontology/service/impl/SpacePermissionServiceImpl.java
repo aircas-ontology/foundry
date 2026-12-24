@@ -80,6 +80,7 @@ public class SpacePermissionServiceImpl implements SpacePermissionService {
     public List<SpacePermissionVO> listSpaceUsers(Integer spaceId, String username, String userType,
                                                  String roleCode) {
         authorizationService.requireSpaceManager(spaceId);
+        boolean admin = authorizationService.isAdmin();
         Map<Integer, UserSpaceRole> byUser = userSpaceRoleMapper.selectList(new LambdaQueryWrapper<UserSpaceRole>()
                         .eq(UserSpaceRole::getSpaceId, spaceId))
                 .stream().collect(Collectors.toMap(UserSpaceRole::getUserId, b -> b, (a, b) -> a));
@@ -92,9 +93,10 @@ public class SpacePermissionServiceImpl implements SpacePermissionService {
                         username == null ? "" : username.trim())
                 .eq(userType != null && !userType.isBlank(), User::getUserType,
                         userType == null ? "" : userType.trim().toUpperCase())
+                .ne(!admin, User::getUserType, UserTypeEnum.OPENAPI_USER.getValue())
                 .orderByAsc(User::getId));
         Map<Long, SysRole> roles = loadRoles(byUser.values());
-        return users.stream().map(user -> {
+        return users.stream().filter(user -> admin || !isOpenApiUser(user)).map(user -> {
             UserSpaceRole binding = byUser.get(user.getId());
             SysRole role = binding == null ? null : roles.get(binding.getRoleId());
             return toVO(spaceId, user, binding, role);
@@ -108,8 +110,10 @@ public class SpacePermissionServiceImpl implements SpacePermissionService {
     public SpacePermissionVO getPermission(Integer spaceId, Integer userId) {
         authorizationService.requireSpaceManager(spaceId);
         User user = getUser(userId);
+        boolean admin = authorizationService.isAdmin();
+        requireVisibleToOperator(user, admin);
         UserSpaceRole binding = findBinding(spaceId, userId);
-        if (!authorizationService.isAdmin() && binding == null) {
+        if (!admin && binding == null) {
             denyOwnerOperation();
         }
         SysRole role = binding == null ? null : roleMapper.selectById(binding.getRoleId());
@@ -144,11 +148,12 @@ public class SpacePermissionServiceImpl implements SpacePermissionService {
     public void updatePermission(Integer spaceId, Integer userId, SpacePermissionUpdateParam param) {
         authorizationService.requireSpaceManager(spaceId);
         User target = getUser(userId);
+        boolean admin = authorizationService.isAdmin();
+        requireVisibleToOperator(target, admin);
         if (authorizationService.currentUser().getId().equals(userId)
                 || "admin".equalsIgnoreCase(target.getUsername())) {
             denyOwnerOperation();
         }
-        boolean admin = authorizationService.isAdmin();
         UserSpaceRole existing = findBinding(spaceId, userId);
         if (!admin) {
             if (existing == null) {
@@ -157,12 +162,8 @@ public class SpacePermissionServiceImpl implements SpacePermissionService {
             if (isProtectedForOwner(target) || authorizationService.currentUser().getId().equals(userId)) {
                 denyOwnerOperation();
             }
-            String allowedRead = UserTypeEnum.OPENAPI_USER.getValue().equalsIgnoreCase(target.getUserType())
-                    ? AuthorizationService.ROLE_SPACE_ALL_READ : AuthorizationService.ROLE_SPACE_VIEWER;
-            String allowedWrite = UserTypeEnum.OPENAPI_USER.getValue().equalsIgnoreCase(target.getUserType())
-                    ? AuthorizationService.ROLE_SPACE_ALL_WRITE : AuthorizationService.ROLE_SPACE_EDITOR;
-            PreconditionUtils.checkArgument(allowedRead.equalsIgnoreCase(param.getRoleCode())
-                            || allowedWrite.equalsIgnoreCase(param.getRoleCode()),
+            PreconditionUtils.checkArgument(AuthorizationService.ROLE_SPACE_VIEWER.equalsIgnoreCase(param.getRoleCode())
+                            || AuthorizationService.ROLE_SPACE_EDITOR.equalsIgnoreCase(param.getRoleCode()),
                     "空间管理员只能设置空间读或空间写角色", HttpStatus.FORBIDDEN);
         }
         SysRole role = findRole(param.getRoleCode().trim().toUpperCase());
@@ -197,9 +198,11 @@ public class SpacePermissionServiceImpl implements SpacePermissionService {
     public void deletePermission(Integer spaceId, Integer userId) {
         authorizationService.requireSpaceManager(spaceId);
         User target = getUser(userId);
+        boolean admin = authorizationService.isAdmin();
+        requireVisibleToOperator(target, admin);
         if (authorizationService.currentUser().getId().equals(userId)
                 || "admin".equalsIgnoreCase(target.getUsername())
-                || (!authorizationService.isAdmin() && isProtectedForOwner(target))) {
+                || (!admin && isProtectedForOwner(target))) {
             denyOwnerOperation();
         }
         UserSpaceRole existing = findBinding(spaceId, userId);
@@ -208,7 +211,7 @@ public class SpacePermissionServiceImpl implements SpacePermissionService {
         }
         SysRole role = roleMapper.selectById(existing.getRoleId());
         if (role != null && AuthorizationService.ROLE_SPACE_ADMIN.equals(role.getRoleCode())) {
-            if (!authorizationService.isAdmin()) {
+            if (!admin) {
                 throw new BusinessException("空间管理员只能由平台管理员调整",
                         ResultCode.NO_PERMISSION, HttpStatus.FORBIDDEN);
             }
@@ -220,6 +223,16 @@ public class SpacePermissionServiceImpl implements SpacePermissionService {
         User user = userMapper.selectById(userId);
         PreconditionUtils.checkNotNull(user, "用户不存在", HttpStatus.NOT_FOUND);
         return user;
+    }
+
+    private boolean isOpenApiUser(User user) {
+        return UserTypeEnum.OPENAPI_USER.getValue().equalsIgnoreCase(user.getUserType());
+    }
+
+    private void requireVisibleToOperator(User user, boolean admin) {
+        if (!admin && isOpenApiUser(user)) {
+            denyOwnerOperation();
+        }
     }
 
     private boolean isProtectedForOwner(User user) {

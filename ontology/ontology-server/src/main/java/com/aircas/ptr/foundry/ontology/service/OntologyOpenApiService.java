@@ -7,6 +7,7 @@ import com.aircas.ptr.foundry.common.util.PreconditionUtils;
 import com.aircas.ptr.foundry.ontology.converter.DataConverter;
 import com.aircas.ptr.foundry.ontology.context.UserContextHolder;
 import com.aircas.ptr.foundry.ontology.model.enums.OntologyLinkDirectionEnum;
+import com.aircas.ptr.foundry.ontology.model.enums.ActionParamSourceEnum;
 import com.aircas.ptr.foundry.ontology.model.enums.SpaceTypeEnum;
 import com.aircas.ptr.foundry.ontology.model.enums.Status;
 import com.aircas.ptr.foundry.ontology.model.po.Function;
@@ -23,6 +24,9 @@ import com.aircas.ptr.foundry.ontology.model.po.OntologyLinkGroup;
 import com.aircas.ptr.foundry.ontology.model.po.OntologyMeta;
 import com.aircas.ptr.foundry.ontology.model.po.OntologyProperty;
 import com.aircas.ptr.foundry.ontology.model.vo.IdentifierVO;
+import com.aircas.ptr.foundry.ontology.model.vo.FunctionParameterVO;
+import com.aircas.ptr.foundry.ontology.model.vo.ActionParamMappingVO;
+import com.aircas.ptr.foundry.ontology.model.vo.EntityPropertyDetailVO;
 import com.aircas.ptr.foundry.ontology.service.AuthorizationService;
 import com.aircas.ptr.foundry.ontology.service.EntityService;
 import com.aircas.ptr.foundry.ontology.service.GlobalSearchService;
@@ -38,6 +42,8 @@ import org.springframework.stereotype.Service;
 
 import java.util.Set;
 import java.util.Locale;
+import java.util.List;
+import java.util.stream.Collectors;
 
 /** OpenAPI 白名单服务。每个空间查询先校验资源读权限，再校验资源归属。 */
 @Service
@@ -112,10 +118,10 @@ public class OntologyOpenApiService {
                 .eq(OntologyMeta::getStatus, Status.ENABLE.getValue())
                 .select(OntologyMeta::getUniqueIdentifier, OntologyMeta::getOntologySpaceId,
                         OntologyMeta::getDisplayName, OntologyMeta::getApiName, OntologyMeta::getDescription)
-                .orderByAsc(OntologyMeta::getId)).getRecords();
-        return RestResult.ofData(objects.stream().map(object -> new ObjectSummary(
+                .orderByAsc(OntologyMeta::getId));
+        return RestResult.ofData(objects.convert(object -> new ObjectSummary(
                 object.getUniqueIdentifier(), object.getOntologySpaceId(), object.getDisplayName(),
-                object.getApiName(), object.getDescription())).toList());
+                object.getApiName(), object.getDescription())));
     }
 
     public RestResult<?> getObject(Integer spaceId, String uniqueIdentifier) {
@@ -137,11 +143,27 @@ public class OntologyOpenApiService {
                 .select(Function::getApi, Function::getVersion, Function::getDisplayName,
                         Function::getDescription, Function::getType, Function::getPublish,
                         Function::getOntologySpaceId)
-                .orderByAsc(Function::getId)).getRecords();
-        return RestResult.ofData(functions.stream().map(function -> new FunctionSummary(
+                .orderByAsc(Function::getId));
+        return RestResult.ofData(functions.convert(function -> new FunctionSummary(
                 function.getApi(), function.getVersion(), function.getDisplayName(),
                 function.getDescription(), function.getType(), function.getPublish(),
-                function.getOntologySpaceId())).toList());
+                function.getOntologySpaceId())));
+    }
+
+    public RestResult<?> functionDetail(Integer spaceId, String functionApi, String version) {
+        requireRead(spaceId, AuthorizationService.ResourceType.FUNCTION);
+        var detail = functionService.getFunctionDetailByApi(spaceId, functionApi, version);
+        return RestResult.ofData(new FunctionDetailSummary(
+                detail.getFunctionApi(), detail.getVersion(), detail.getDisplayName(),
+                detail.getDescription(), detail.getType(), detail.getLanguage(), detail.getModel(),
+                detail.getPublishStatus(), detail.getOntologySpaceId(),
+                detail.getParams() == null ? List.of() : detail.getParams().stream()
+                        .map(this::toFunctionParameterSummary).toList()));
+    }
+
+    public RestResult<?> functionVersions(Integer spaceId, String functionApi) {
+        requireRead(spaceId, AuthorizationService.ResourceType.FUNCTION);
+        return RestResult.ofData(functionService.listVersionsByApi(spaceId, functionApi));
     }
 
     public RestResult<?> listActions(OpenApiSpaceQueryParam param, String api, Integer pageNum, Integer pageSize) {
@@ -153,10 +175,26 @@ public class OntologyOpenApiService {
                 .select(OntologyAction::getApi, OntologyAction::getDisplayName,
                         OntologyAction::getDescription, OntologyAction::getStatus,
                         OntologyAction::getOntologySpaceId)
-                .orderByAsc(OntologyAction::getId)).getRecords();
-        return RestResult.ofData(actions.stream().map(action -> new ActionSummary(
+                .orderByAsc(OntologyAction::getId));
+        return RestResult.ofData(actions.convert(action -> new ActionSummary(
                 action.getApi(), action.getDisplayName(), action.getDescription(),
-                action.getStatus(), action.getOntologySpaceId())).toList());
+                action.getStatus(), action.getOntologySpaceId())));
+    }
+
+    public RestResult<?> actionDetail(Integer spaceId, String actionApi) {
+        requireRead(spaceId, AuthorizationService.ResourceType.ACTION);
+        OntologyAction action = ontologyActionService.getOne(new LambdaQueryWrapper<OntologyAction>()
+                .eq(OntologyAction::getOntologySpaceId, spaceId)
+                .eq(OntologyAction::getApi, actionApi));
+        PreconditionUtils.checkArgument(action != null, "行为不存在或不属于指定空间", HttpStatus.NOT_FOUND);
+        var detail = ontologyActionService.getActionByApi(spaceId, actionApi);
+        return RestResult.ofData(new ActionDetailSummary(
+                detail.getActionApi(), detail.getDisplayName(), detail.getDescription(),
+                detail.getStatus(), detail.getActionKind(), detail.getSubjectType(),
+                detail.getOperation(), detail.getFunctionApi(), spaceId,
+                action.getOntologyUniqueIdentifier() == null ? List.of() : action.getOntologyUniqueIdentifier(),
+                detail.getMappingIns() == null ? List.of() : detail.getMappingIns().stream()
+                        .map(this::toActionParameterSummary).toList()));
     }
 
     public RestResult<?> spaces(Integer type,
@@ -238,6 +276,25 @@ public class OntologyOpenApiService {
                 pageNum, pageSize, true));
     }
 
+    public RestResult<?> instanceDetail(Integer spaceId, String ontologyUniqueIdentifier,
+                                        String entityPrimaryKey) {
+        requireRead(spaceId, AuthorizationService.ResourceType.OBJECT);
+        requireObjectInSpace(spaceId, ontologyUniqueIdentifier);
+        Set<String> visibleProperties = propertyService.list(new LambdaQueryWrapper<OntologyProperty>()
+                        .eq(OntologyProperty::getOntologyUniqueIdentifier, ontologyUniqueIdentifier)
+                        .eq(OntologyProperty::getStatus, Status.ENABLE.getValue())
+                        .eq(OntologyProperty::getVisibility, 1)
+                        .select(OntologyProperty::getUniqueIdentifier))
+                .stream().map(OntologyProperty::getUniqueIdentifier).collect(Collectors.toSet());
+        var details = entityService.getEntityDetail(ontologyUniqueIdentifier, entityPrimaryKey);
+        PreconditionUtils.checkArgument(details != null && !details.isEmpty(),
+                "实例不存在或对象未绑定实例数据", HttpStatus.NOT_FOUND);
+        return RestResult.ofData(new InstanceDetailSummary(ontologyUniqueIdentifier, entityPrimaryKey,
+                details.stream()
+                        .filter(detail -> visibleProperties.contains(detail.getPropertyUniqIdentifier()))
+                        .map(this::toInstancePropertySummary).toList()));
+    }
+
     public RestResult<?> links(Integer spaceId,
                                String ontologyUniqueIdentifier,
                                String direction) {
@@ -264,6 +321,21 @@ public class OntologyOpenApiService {
                 .stream().map(OntologyLinkGroup::getUniqueIdentifier).collect(java.util.stream.Collectors.toSet());
         return RestResult.ofData(links.stream()
                 .filter(link -> allowed.contains(link.getUniqueIdentifier())).toList());
+    }
+
+    public RestResult<?> linkDetail(Integer spaceId, String uniqueIdentifier) {
+        requireRead(spaceId, AuthorizationService.ResourceType.RELATION);
+        OntologyLinkGroup link = linkService.getOne(new LambdaQueryWrapper<OntologyLinkGroup>()
+                .eq(OntologyLinkGroup::getOntologySpaceId, spaceId)
+                .eq(OntologyLinkGroup::getUniqueIdentifier, uniqueIdentifier)
+                .eq(OntologyLinkGroup::getStatus, Status.ENABLE.getValue()));
+        PreconditionUtils.checkArgument(link != null, "关系不存在或不属于指定空间", HttpStatus.NOT_FOUND);
+        return RestResult.ofData(linkService.getLinkByUniqueIdentifier(uniqueIdentifier));
+    }
+
+    public RestResult<?> pageLinks(Integer spaceId, String relationName, Integer pageNum, Integer pageSize) {
+        requireRead(spaceId, AuthorizationService.ResourceType.RELATION);
+        return RestResult.ofData(linkService.pageGetLinkObjects(spaceId, relationName, pageNum, pageSize));
     }
 
     public RestResult<?> globalSearch(String keyword,
@@ -315,6 +387,25 @@ public class OntologyOpenApiService {
         }
     }
 
+    private FunctionParameterSummary toFunctionParameterSummary(FunctionParameterVO param) {
+        return new FunctionParameterSummary(param.getParamId(), param.getParamName(), param.getParamType(),
+                param.getCategory(), param.getParamOrder(), param.getParamSchema(), param.getDescription(),
+                param.getFields() == null ? List.of() : param.getFields().stream()
+                        .map(this::toFunctionParameterSummary).toList());
+    }
+
+    private ActionParameterSummary toActionParameterSummary(ActionParamMappingVO param) {
+        return new ActionParameterSummary(param.getFunctionParamId(), param.getParameterName(),
+                param.getParamType(), param.getCategory(), param.getSourceType(), param.getParamPath(),
+                param.getOntologyUniqueIdentifier(), param.getPropertyUniqueIdentifier(), param.getOutputMode());
+    }
+
+    private InstancePropertySummary toInstancePropertySummary(EntityPropertyDetailVO property) {
+        return new InstancePropertySummary(property.getPropertyUniqIdentifier(),
+                property.getPropertyApiName(), property.getPropertyDisplayName(), property.getPropertyValues(),
+                property.getCategoryId(), property.getMetadata());
+    }
+
     public record ObjectSummary(String uniqueIdentifier, Integer spaceId, String displayName,
                                 String apiName, String description) {}
 
@@ -324,4 +415,38 @@ public class OntologyOpenApiService {
 
     public record ActionSummary(String actionApi, String displayName, String description,
                                 Integer status, Integer spaceId) {}
+
+    public record FunctionDetailSummary(String functionApi, String version, String displayName,
+                                        String description,
+                                        com.aircas.ptr.foundry.ontology.model.enums.FunctionTypeEnum type,
+                                        com.aircas.ptr.foundry.ontology.model.enums.FunctionLanguageEnum language,
+                                        com.aircas.ptr.foundry.ontology.model.enums.FunctionModelEnum model,
+                                        Integer publishStatus, Integer spaceId,
+                                        List<FunctionParameterSummary> parameters) {}
+
+    public record FunctionParameterSummary(Long paramId, String paramName, String paramType,
+                                           com.aircas.ptr.foundry.ontology.model.enums.FunctionParamCategoryEnum category,
+                                           Integer paramOrder, String paramSchema, String description,
+                                           List<FunctionParameterSummary> fields) {}
+
+    public record ActionDetailSummary(String actionApi, String displayName, String description,
+                                      Integer status,
+                                      com.aircas.ptr.foundry.ontology.model.enums.ActionKindEnum actionKind,
+                                      com.aircas.ptr.foundry.ontology.model.enums.ActionSubjectTypeEnum subjectType,
+                                      com.aircas.ptr.foundry.ontology.model.enums.ActionOperationEnum operation,
+                                      String functionApi, Integer spaceId, List<String> ontologyUniqueIdentifiers,
+                                      List<ActionParameterSummary> parameterMappings) {}
+
+    public record ActionParameterSummary(Long functionParamId, String parameterName, String paramType,
+                                         com.aircas.ptr.foundry.ontology.model.enums.FunctionParamCategoryEnum category,
+                                         ActionParamSourceEnum sourceType, String paramPath,
+                                         String ontologyUniqueIdentifier, String propertyUniqueIdentifier,
+                                         com.aircas.ptr.foundry.ontology.model.enums.ActionOutputModeEnum outputMode) {}
+
+    public record InstanceDetailSummary(String ontologyUniqueIdentifier, Object entityPrimaryKey,
+                                        List<InstancePropertySummary> properties) {}
+
+    public record InstancePropertySummary(String propertyUniqueIdentifier, String propertyApiName,
+                                          String propertyDisplayName, List<Object> propertyValues,
+                                          Integer categoryId, String metadata) {}
 }

@@ -5,6 +5,11 @@ import com.aircas.ptr.foundry.ontology.model.dto.UserContextDTO;
 import com.aircas.ptr.foundry.ontology.model.param.OpenApiSpaceQueryParam;
 import com.aircas.ptr.foundry.ontology.model.po.Function;
 import com.aircas.ptr.foundry.ontology.model.po.OntologyAction;
+import com.aircas.ptr.foundry.ontology.model.vo.FunctionDetailVO;
+import com.aircas.ptr.foundry.ontology.model.vo.FunctionParameterVO;
+import com.aircas.ptr.foundry.ontology.model.vo.OntologyActionDetailVO;
+import com.aircas.ptr.foundry.ontology.model.vo.ActionParamMappingVO;
+import com.aircas.ptr.foundry.ontology.model.enums.ActionParamSourceEnum;
 import com.aircas.ptr.foundry.ontology.service.AuthorizationService;
 import com.aircas.ptr.foundry.ontology.service.FunctionService;
 import com.aircas.ptr.foundry.ontology.service.OntologyActionService;
@@ -60,10 +65,12 @@ class OntologyOpenApiSummaryTest {
     void functionAndActionListsDoNotExposeSourceOrDefinitions() throws Exception {
         UserContextHolder.set(UserContextDTO.builder().userId(7).openApi(true).build());
         Page<Function> functions = new Page<>();
+        functions.setTotal(42);
         functions.setRecords(List.of(Function.builder().api("run").ontologySpaceId(12)
                 .code("secret-source-code").dockerConfig("secret-docker-config").build()));
         when(functionService.page(any(), any())).thenReturn(functions);
         Page<OntologyAction> actions = new Page<>();
+        actions.setTotal(21);
         actions.setRecords(List.of(OntologyAction.builder().api("act").ontologySpaceId(12)
                 .definition("secret-tree-definition").build()));
         when(actionService.page(any(), any())).thenReturn(actions);
@@ -76,7 +83,36 @@ class OntologyOpenApiSummaryTest {
         assertTrue(functionJson.contains("run"));
         assertFalse(functionJson.contains("secret-source-code"));
         assertFalse(functionJson.contains("secret-docker-config"));
+        assertTrue(functionJson.contains("\"total\":42"));
         assertTrue(actionJson.contains("act"));
         assertFalse(actionJson.contains("secret-tree-definition"));
+        assertTrue(actionJson.contains("\"total\":21"));
+    }
+
+    @Test
+    void detailsExposeParameterNamesWithoutExecutableSourceOrFixedValues() throws Exception {
+        UserContextHolder.set(UserContextDTO.builder().userId(7).openApi(true).build());
+        when(functionService.getFunctionDetailByApi(12, "run", "1.0.0"))
+                .thenReturn(FunctionDetailVO.builder()
+                        .functionApi("run").version("1.0.0")
+                        .code("secret-source-code")
+                        .params(List.of(FunctionParameterVO.builder().paramName("target").paramType("STRING").build()))
+                        .build());
+        when(actionService.getOne(any())).thenReturn(OntologyAction.builder()
+                .api("act").ontologySpaceId(12).build());
+        when(actionService.getActionByApi(12, "act"))
+                .thenReturn(OntologyActionDetailVO.builder().actionApi("act")
+                        .mappingIns(List.of(ActionParamMappingVO.builder()
+                                .parameterName("input").sourceType(ActionParamSourceEnum.FIXED)
+                                .sourceConfig("secret-fixed-value").build()))
+                        .build());
+
+        String functionJson = json.writeValueAsString(controller.functionDetail(12, "run", "1.0.0"));
+        String actionJson = json.writeValueAsString(controller.actionDetail(12, "act"));
+
+        assertTrue(functionJson.contains("target"));
+        assertFalse(functionJson.contains("secret-source-code"));
+        assertTrue(actionJson.contains("input"));
+        assertFalse(actionJson.contains("secret-fixed-value"));
     }
 }

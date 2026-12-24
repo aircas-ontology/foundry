@@ -24,7 +24,7 @@ public class OntologyRoleController {
     private final RoleService roleService;
 
     @GetMapping
-    @Operation(summary = "平台管理员与空间 owner 共用的角色列表；owner 仅可见可分配的预置读写角色")
+    @Operation(summary = "平台管理员与空间 owner 共用的角色列表；owner 仅可见普通用户的预置空间读写角色")
     public RestResult<?> list(@RequestParam(required = false) String roleType,
                               @RequestParam(required = false) String roleCode,
                               @RequestParam(required = false) String roleName) {

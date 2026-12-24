@@ -41,6 +41,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import org.mockito.ArgumentCaptor;
@@ -99,9 +100,8 @@ class UserManagementScopeTest {
         assertEquals(List.of(3), service.adminList(null, null, 12,
                 AuthorizationService.ROLE_SPACE_VIEWER).stream().map(AdminUserVO::getId).toList());
 
-        when(userMapper.selectById(3)).thenReturn(User.builder().id(3).username("member")
-                .userType("OPENAPI_USER").openapiKey("fk_other_space_secret").build());
-        assertEquals("fk_other_space_secret", service.adminDetail(3).getOpenapiKey());
+        when(userMapper.selectById(3)).thenReturn(user(3, "member"));
+        assertNull(service.adminDetail(3).getOpenapiKey());
 
         UserContextHolder.set(UserContextDTO.builder().userId(2).username("owner2").build());
         assertTrue(service.adminList(null, null, null, null).stream()
@@ -109,9 +109,9 @@ class UserManagementScopeTest {
     }
 
     @Test
-    void unassignedOpenApiUserIsVisibleToAdminOnlyAndKeyIsDetailOnly() {
-        UserContextHolder.set(UserContextDTO.builder().userId(1).username("owner1").build());
-        when(authorization.managedSpaceIds()).thenReturn(List.of(12));
+    void openApiUserCanOnlyBeCreatedAndViewedByPlatformAdmin() {
+        UserContextHolder.set(UserContextDTO.builder().userId(99).username("platformAdmin").build());
+        when(authorization.isAdmin()).thenReturn(true);
         when(userMapper.insert(any(User.class))).thenAnswer(invocation -> {
             User created = invocation.getArgument(0);
             created.setId(9);
@@ -128,12 +128,50 @@ class UserManagementScopeTest {
         when(userMapper.selectList(any())).thenReturn(List.of(stored));
         when(userMapper.selectById(9)).thenReturn(stored);
 
-        assertTrue(service.adminList(null, null, null, null).isEmpty());
-
-        when(authorization.isAdmin()).thenReturn(true);
-        UserContextHolder.set(UserContextDTO.builder().userId(99).username("platformAdmin").build());
         assertNull(service.adminList(null, null, null, null).get(0).getOpenapiKey());
         assertEquals(created.getOpenapiKey(), service.adminDetail(9).getOpenapiKey());
+
+        when(authorization.isAdmin()).thenReturn(false);
+        when(authorization.managedSpaceIds()).thenReturn(List.of(12));
+        UserContextHolder.set(UserContextDTO.builder().userId(1).username("owner1").build());
+        assertTrue(service.adminList(null, null, null, null).isEmpty());
+        assertThrows(BusinessException.class, () -> service.adminDetail(9));
+    }
+
+    @Test
+    void ownerCannotCreateOpenApiUserWithoutRoles() {
+        UserContextHolder.set(UserContextDTO.builder().userId(1).username("owner1").build());
+        when(authorization.managedSpaceIds()).thenReturn(List.of(12));
+        AdminUserCreateParam param = new AdminUserCreateParam();
+        param.setUserType("openapi_user");
+
+        assertThrows(BusinessException.class, () -> service.adminCreate(param));
+
+        verify(userMapper, never()).insert(any(User.class));
+    }
+
+    @Test
+    void ownerCannotSeeOrManageBoundOpenApiUser() {
+        UserContextHolder.set(UserContextDTO.builder().userId(1).username("owner1").build());
+        when(authorization.managedSpaceIds()).thenReturn(List.of(12));
+        User apiUser = User.builder().id(9).username("api-user")
+                .userType("OPENAPI_USER").openapiKey("fk_private").build();
+        when(userMapper.selectList(any())).thenReturn(List.of(apiUser));
+        when(userMapper.selectById(9)).thenReturn(apiUser);
+        when(bindingMapper.selectList(any())).thenReturn(List.of(binding(9, 12, 13)));
+        when(roleMapper.selectBatchIds(any())).thenReturn(List.of(SysRole.builder().id(13L)
+                .roleCode(AuthorizationService.ROLE_SPACE_ALL_READ).roleType("OPENAPI").build()));
+        when(spaceMapper.selectBatchIds(any())).thenReturn(List.of());
+
+        assertTrue(service.adminList(null, null, null, null).isEmpty());
+        assertThrows(BusinessException.class, () -> service.adminDetail(9));
+        assertThrows(BusinessException.class, () -> service.adminUpdate(9, new AdminUserUpdateParam()));
+        assertThrows(BusinessException.class, () -> service.adminDelete(9));
+        AdminUserPasswordParam password = new AdminUserPasswordParam();
+        password.setPassword("new-password");
+        assertThrows(BusinessException.class, () -> service.resetPassword(9, password));
+        verify(userMapper, never()).deleteById(9);
+        verify(userMapper, never()).updateById(apiUser);
     }
 
     @Test
@@ -286,8 +324,19 @@ class UserManagementScopeTest {
                 service.assignableRoles("SYSTEM_USER").get(0).roleCode());
         assertEquals(AuthorizationService.ROLE_SPACE_ALL_READ,
                 service.assignableRoles("OPENAPI_USER").get(0).roleCode());
+        verify(authorization).requireAdmin();
         verify(roleService).list("USER", null, null);
         verify(roleService).list("OPENAPI", null, null);
+    }
+
+    @Test
+    void ownerCannotRequestOpenApiAssignableRoles() {
+        doThrow(new BusinessException("只有平台管理员", org.springframework.http.HttpStatus.FORBIDDEN))
+                .when(authorization).requireAdmin();
+
+        assertThrows(BusinessException.class, () -> service.assignableRoles("OPENAPI_USER"));
+
+        verify(roleService, never()).list("OPENAPI", null, null);
     }
 
     @Test

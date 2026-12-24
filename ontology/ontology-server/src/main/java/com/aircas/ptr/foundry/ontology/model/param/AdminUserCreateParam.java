@@ -7,7 +7,7 @@ import lombok.Data;
 import java.util.List;
 
 @Data
-@Schema(description = "平台管理员或空间 owner 创建用户参数；空间 owner 可暂不分配角色，之后由平台管理员处理")
+@Schema(description = "平台管理员可创建系统用户和 OpenAPI 用户；空间 owner 只能创建系统用户，可暂不分配角色")
 public class AdminUserCreateParam {
 
     @Schema(description = "用户名；SYSTEM_USER 必填，OPENAPI_USER 可不传，由后端生成")

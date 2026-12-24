@@ -44,7 +44,7 @@ public class RoleServiceImpl extends ServiceImpl<SysRoleMapper, SysRole> impleme
     private final UserSpaceRoleMapper userSpaceRoleMapper;
     private final AuthorizationService authorizationService;
 
-    /** 用户建/编辑共用角色列表：平台管理员可看全部，空间 owner 只看预置空间读写角色。 */
+    /** 用户建/编辑共用角色列表：平台管理员可看全部，空间 owner 只看普通用户的预置空间读写角色。 */
     @Override
     public List<RoleVO> list(String roleType, String roleCode, String roleName) {
         boolean admin = authorizationService.isAdmin();
@@ -55,14 +55,16 @@ public class RoleServiceImpl extends ServiceImpl<SysRoleMapper, SysRole> impleme
         }
         List<SysPermission> allPermissions = admin ? loadAllPermissions() : List.of();
         String normalizedRoleType = roleType == null || roleType.isBlank() ? null : roleType.trim().toUpperCase();
+        if (!admin && normalizedRoleType != null && !"USER".equals(normalizedRoleType)) {
+            return List.of();
+        }
         LambdaQueryWrapper<SysRole> query = new LambdaQueryWrapper<SysRole>()
                         .eq(normalizedRoleType != null, SysRole::getRoleType, normalizedRoleType);
         if (!admin) {
+            query.eq(SysRole::getRoleType, "USER");
             query.in(SysRole::getRoleCode, List.of(
                     AuthorizationService.ROLE_SPACE_VIEWER,
-                    AuthorizationService.ROLE_SPACE_EDITOR,
-                    AuthorizationService.ROLE_SPACE_ALL_READ,
-                    AuthorizationService.ROLE_SPACE_ALL_WRITE));
+                    AuthorizationService.ROLE_SPACE_EDITOR));
         }
         return roleMapper.selectList(query
                         .like(roleCode != null && !roleCode.isBlank(), SysRole::getRoleCode,
@@ -71,7 +73,11 @@ public class RoleServiceImpl extends ServiceImpl<SysRoleMapper, SysRole> impleme
                                 roleName == null ? "" : roleName.trim())
                         .orderByAsc(SysRole::getRoleType)
                         .orderByAsc(SysRole::getId))
-                .stream().map(role -> toVO(role, allPermissions)).toList();
+                .stream()
+                .filter(role -> admin || ("USER".equals(role.getRoleType())
+                        && (AuthorizationService.ROLE_SPACE_VIEWER.equals(role.getRoleCode())
+                        || AuthorizationService.ROLE_SPACE_EDITOR.equals(role.getRoleCode()))))
+                .map(role -> toVO(role, allPermissions)).toList();
     }
 
     @Transactional(transactionManager = "mainTransactionManager")

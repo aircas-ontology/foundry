@@ -519,6 +519,9 @@ public class EntityServiceImpl implements EntityService {
         var entityPrimaryKeyValue = datalakeKey(pk.getDatasourceSchema(), pk.getDatasourceId(), pk.getDatasourceColumnName(),
                 entityPrimaryKey, pk.getPropertyType());
         var primaryData = objectMapper.queryDataByPrimaryKey(pk.getDatasourceSchema(), pk.getDatasourceId(), pkColumns, pk.getDatasourceColumnName(), entityPrimaryKeyValue);
+        if (primaryData == null || primaryData.isEmpty()) {
+            return res;
+        }
         var propertyMap = propsMap.get(pk.getDatasourceId()).stream().collect(Collectors.toMap(v -> v.getDatasourceColumnName(), v -> v));
         var details = primaryData.entrySet().stream().<EntityPropertyDetailVO>map(entry -> {
             var colName = entry.getKey();
