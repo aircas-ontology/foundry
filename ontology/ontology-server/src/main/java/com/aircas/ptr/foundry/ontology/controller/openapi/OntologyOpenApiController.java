@@ -1,4 +1,4 @@
-package com.aircas.ptr.foundry.ontology.controller;
+package com.aircas.ptr.foundry.ontology.controller.openapi;
 
 import com.aircas.ptr.foundry.common.base.RestResult;
 import com.aircas.ptr.foundry.ontology.model.param.OpenApiActionExecuteParam;
