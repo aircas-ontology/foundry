@@ -448,14 +448,17 @@ public class EntityServiceImpl implements EntityService {
                 return list1;
             }));
 
-            primaryKeys.forEach(pk -> {
-                var entityRelations = map1.getOrDefault(p.getOntologyUniqueIdentifier() + pk, List.of());
+            for (Object pk : primaryKeys) {
+                var entityRelations = map1.get(p.getOntologyUniqueIdentifier() + pk);
+                if (CollectionUtils.isEmpty(entityRelations)) {
+                    continue;
+                }
                 res.add(EntityLinksVO.builder()
                         .links(entityRelations.stream().map(DataConverter::convert).collect(Collectors.toList()))
                         .entityPrimaryKey(pk)
                         .ontologyUniqueIdentifier(p.getOntologyUniqueIdentifier())
                         .build());
-            });
+            }
 
         });
         return res;
