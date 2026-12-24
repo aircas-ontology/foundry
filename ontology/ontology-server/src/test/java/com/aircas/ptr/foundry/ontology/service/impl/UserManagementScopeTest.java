@@ -4,6 +4,7 @@ import com.aircas.ptr.foundry.ontology.context.UserContextHolder;
 import com.aircas.ptr.foundry.common.exception.BusinessException;
 import com.aircas.ptr.foundry.ontology.model.dto.UserContextDTO;
 import com.aircas.ptr.foundry.ontology.model.param.AdminUserCreateParam;
+import com.aircas.ptr.foundry.ontology.model.param.AdminUserPasswordParam;
 import com.aircas.ptr.foundry.ontology.model.param.AdminUserUpdateParam;
 import com.aircas.ptr.foundry.ontology.model.param.UserSpaceRoleParam;
 import com.aircas.ptr.foundry.ontology.model.po.OntologySpace;
@@ -11,14 +12,17 @@ import com.aircas.ptr.foundry.ontology.model.po.SysRole;
 import com.aircas.ptr.foundry.ontology.model.po.User;
 import com.aircas.ptr.foundry.ontology.model.po.UserSpaceRole;
 import com.aircas.ptr.foundry.ontology.model.vo.AdminUserVO;
+import com.aircas.ptr.foundry.ontology.model.vo.RoleVO;
 import com.aircas.ptr.foundry.ontology.repository.mainMapper.OntologySpaceMapper;
 import com.aircas.ptr.foundry.ontology.repository.mainMapper.SysRoleMapper;
 import com.aircas.ptr.foundry.ontology.repository.mainMapper.UserMapper;
 import com.aircas.ptr.foundry.ontology.repository.mainMapper.UserSpaceRoleMapper;
 import com.aircas.ptr.foundry.ontology.service.AuthorizationService;
+import com.aircas.ptr.foundry.ontology.service.RoleService;
 import com.aircas.ptr.foundry.ontology.utils.JwtUtil;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import org.apache.ibatis.builder.MapperBuilderAssistant;
 import org.apache.ibatis.session.Configuration;
 import org.junit.jupiter.api.AfterEach;
@@ -34,11 +38,13 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import org.mockito.ArgumentCaptor;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 
 class UserManagementScopeTest {
 
@@ -47,8 +53,9 @@ class UserManagementScopeTest {
     private final SysRoleMapper roleMapper = mock(SysRoleMapper.class);
     private final OntologySpaceMapper spaceMapper = mock(OntologySpaceMapper.class);
     private final AuthorizationService authorization = mock(AuthorizationService.class);
+    private final RoleService roleService = mock(RoleService.class);
     private final UserServiceImpl service = new UserServiceImpl(userMapper, bindingMapper, roleMapper,
-            spaceMapper, mock(JwtUtil.class), authorization);
+            spaceMapper, mock(JwtUtil.class), authorization, roleService);
 
     @BeforeAll
     static void initMybatisMetadata() {
@@ -182,6 +189,23 @@ class UserManagementScopeTest {
     }
 
     @Test
+    void assignableRolesUsesSharedRoleListForBothUserTypes() {
+        when(roleService.list("USER", null, null)).thenReturn(List.of(RoleVO.builder()
+                .roleCode(AuthorizationService.ROLE_SPACE_VIEWER)
+                .roleName("空间读").roleType("USER").build()));
+        when(roleService.list("OPENAPI", null, null)).thenReturn(List.of(RoleVO.builder()
+                .roleCode(AuthorizationService.ROLE_SPACE_ALL_READ)
+                .roleName("空间读").roleType("OPENAPI").build()));
+
+        assertEquals(AuthorizationService.ROLE_SPACE_VIEWER,
+                service.assignableRoles("SYSTEM_USER").get(0).roleCode());
+        assertEquals(AuthorizationService.ROLE_SPACE_ALL_READ,
+                service.assignableRoles("OPENAPI_USER").get(0).roleCode());
+        verify(roleService).list("USER", null, null);
+        verify(roleService).list("OPENAPI", null, null);
+    }
+
+    @Test
     void ownerCannotAssignRoleOutsideOwnedSpaceOrAssignOwnerRole() {
         UserContextHolder.set(UserContextDTO.builder().userId(1).username("owner1").build());
         when(authorization.managedSpaceIds()).thenReturn(List.of(12));
@@ -191,6 +215,41 @@ class UserManagementScopeTest {
         assertThrows(BusinessException.class, () ->
                 service.adminCreate(userCreation(12, AuthorizationService.ROLE_SPACE_ADMIN)));
         verify(bindingMapper, never()).insert(any(UserSpaceRole.class));
+    }
+
+    @Test
+    @SuppressWarnings({"rawtypes", "unchecked"})
+    void changingOwnPasswordUpdatesPasswordConditionally() {
+        String oldHash = new BCryptPasswordEncoder().encode("old-password");
+        when(authorization.currentUser()).thenReturn(User.builder().id(7).username("alice")
+                .userType("SYSTEM_USER").password(oldHash).build());
+        when(userMapper.update(isNull(), any(LambdaUpdateWrapper.class))).thenReturn(1);
+
+        service.changeOwnPassword("old-password", "new-password");
+
+        ArgumentCaptor<LambdaUpdateWrapper> update = ArgumentCaptor.forClass(LambdaUpdateWrapper.class);
+        verify(userMapper).update(isNull(), update.capture());
+        assertTrue(update.getValue().getSqlSet().contains("password"));
+        assertTrue(update.getValue().getSqlSegment().contains("password"));
+    }
+
+    @Test
+    @SuppressWarnings({"rawtypes", "unchecked"})
+    void resettingPasswordUpdatesPassword() {
+        UserContextHolder.set(UserContextDTO.builder().userId(99).username("platformAdmin").build());
+        when(authorization.isAdmin()).thenReturn(true);
+        when(userMapper.selectById(7)).thenReturn(User.builder().id(7).username("alice")
+                .userType("SYSTEM_USER").build());
+        when(bindingMapper.selectList(any())).thenReturn(List.of());
+        when(userMapper.update(isNull(), any(LambdaUpdateWrapper.class))).thenReturn(1);
+        AdminUserPasswordParam param = new AdminUserPasswordParam();
+        param.setPassword("new-password");
+
+        service.resetPassword(7, param);
+
+        ArgumentCaptor<LambdaUpdateWrapper> update = ArgumentCaptor.forClass(LambdaUpdateWrapper.class);
+        verify(userMapper).update(isNull(), update.capture());
+        assertTrue(update.getValue().getSqlSet().contains("password"));
     }
 
     private AdminUserCreateParam userCreation(int spaceId, String roleCode) {

@@ -44,6 +44,7 @@ public class RoleServiceImpl extends ServiceImpl<SysRoleMapper, SysRole> impleme
     private final UserSpaceRoleMapper userSpaceRoleMapper;
     private final AuthorizationService authorizationService;
 
+    /** 用户建/编辑共用角色列表：平台管理员可看全部，空间 owner 只看预置空间读写角色。 */
     @Override
     public List<RoleVO> list(String roleType, String roleCode, String roleName) {
         boolean admin = authorizationService.isAdmin();

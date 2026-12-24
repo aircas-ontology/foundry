@@ -19,6 +19,9 @@ public class UserContextDTO {
     @Schema(description = "用户名")
     private String username;
 
+    @Schema(description = "密码凭证校验值，用于密码变更后使旧令牌失效")
+    private String credentialProof;
+
     @Schema(description = "是否通过 OpenAPI Key 认证")
     private Boolean openApi;
 }

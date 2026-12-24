@@ -39,7 +39,7 @@ public class OntologyUserAdminController {
     }
 
     @GetMapping("/assignable-roles")
-    @Operation(summary = "查询当前用户可分配的角色；空间 owner 仅返回空间读写角色")
+    @Operation(summary = "兼容旧版角色选择入口；新页面统一使用 GET /admin/roles 并传 roleType")
     public RestResult<?> assignableRoles(@RequestParam(defaultValue = "SYSTEM_USER") String userType) {
         return RestResult.ofData(userService.assignableRoles(userType));
     }

@@ -17,6 +17,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 import org.springframework.web.servlet.HandlerInterceptor;
 
+
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 
@@ -58,13 +59,13 @@ public class AuthInterceptor implements HandlerInterceptor {
             throw new BusinessException("未认证或token无效", ResultCode.UNAUTHORIZED, HttpStatus.UNAUTHORIZED);
         }
         UserContextDTO userContext = jwtUtil.parseUserContext(accessToken);
-        User user = userMapper.selectOne(new LambdaQueryWrapper<User>()
-                .eq(User::getUsername, userContext.getUsername()));
-
-        PreconditionUtils.checkNotNull(user, "用户不存在");
+        PreconditionUtils.checkArgument(userContext.getUserId() != null,
+                "登录令牌缺少用户 ID", ResultCode.UNAUTHORIZED, HttpStatus.UNAUTHORIZED);
+        User user = userMapper.selectById(userContext.getUserId());
+        PreconditionUtils.checkArgument(jwtUtil.matchesCurrentUser(userContext, user),
+                "用户不存在或登录令牌已失效", ResultCode.UNAUTHORIZED, HttpStatus.UNAUTHORIZED);
         PreconditionUtils.checkArgument(!UserTypeEnum.OPENAPI_USER.getValue().equalsIgnoreCase(user.getUserType()),
                 "OpenAPI 用户不能使用 JWT 登录", ResultCode.UNAUTHORIZED, HttpStatus.UNAUTHORIZED);
-        userContext.setUserId(user.getId());
         userContext.setOpenApi(false);
         UserContextHolder.set(userContext);
         return true;

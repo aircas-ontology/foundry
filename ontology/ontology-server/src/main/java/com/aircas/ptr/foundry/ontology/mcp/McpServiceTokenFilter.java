@@ -4,6 +4,7 @@ import com.aircas.ptr.foundry.ontology.config.McpUserBindingProperties;
 import com.aircas.ptr.foundry.ontology.context.UserContextHolder;
 import com.aircas.ptr.foundry.ontology.model.common.Constants;
 import com.aircas.ptr.foundry.ontology.model.dto.UserContextDTO;
+import com.aircas.ptr.foundry.ontology.model.enums.UserTypeEnum;
 import com.aircas.ptr.foundry.ontology.model.po.User;
 import com.aircas.ptr.foundry.ontology.repository.mainMapper.UserMapper;
 import com.aircas.ptr.foundry.ontology.utils.JwtUtil;
@@ -98,10 +99,10 @@ public class McpServiceTokenFilter implements Filter {
                     return;
                 }
                 userContext = jwtUtil.parseUserContext(accessToken);
-                user = userMapper.selectOne(new LambdaQueryWrapper<User>()
-                        .eq(User::getUsername, userContext.getUsername()));
-                if (user == null || !user.getId().equals(userContext.getUserId())) {
-                    writeUnauthorized(resp, "MCP 用户不存在或令牌身份不一致");
+                user = userContext.getUserId() == null ? null : userMapper.selectById(userContext.getUserId());
+                if (!jwtUtil.matchesCurrentUser(userContext, user)
+                        || UserTypeEnum.OPENAPI_USER.getValue().equalsIgnoreCase(user.getUserType())) {
+                    writeUnauthorized(resp, "MCP 用户不存在或令牌已失效");
                     return;
                 }
             }

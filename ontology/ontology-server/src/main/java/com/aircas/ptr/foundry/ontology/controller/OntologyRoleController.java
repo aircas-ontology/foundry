@@ -4,6 +4,7 @@ import com.aircas.ptr.foundry.common.base.RestResult;
 import com.aircas.ptr.foundry.ontology.model.param.RoleCreateParam;
 import com.aircas.ptr.foundry.ontology.model.param.RoleUpdateParam;
 import com.aircas.ptr.foundry.ontology.service.RoleService;
+import io.swagger.v3.oas.annotations.Operation;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -23,6 +24,7 @@ public class OntologyRoleController {
     private final RoleService roleService;
 
     @GetMapping
+    @Operation(summary = "平台管理员与空间 owner 共用的角色列表；owner 仅可见可分配的预置读写角色")
     public RestResult<?> list(@RequestParam(required = false) String roleType,
                               @RequestParam(required = false) String roleCode,
                               @RequestParam(required = false) String roleName) {

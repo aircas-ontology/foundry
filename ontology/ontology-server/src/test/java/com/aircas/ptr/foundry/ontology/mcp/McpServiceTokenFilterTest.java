@@ -75,11 +75,33 @@ class McpServiceTokenFilterTest {
         UserContextDTO context = UserContextDTO.builder().userId(7).username("alice").build();
         when(jwtUtil.validateAccessToken("Bearer valid")).thenReturn(true);
         when(jwtUtil.parseUserContext("Bearer valid")).thenReturn(context);
-        when(userMapper.selectOne(any())).thenReturn(User.builder().id(7).username("alice").build());
+        User user = User.builder().id(7).username("alice").userType("SYSTEM_USER").build();
+        when(userMapper.selectById(7)).thenReturn(user);
+        when(jwtUtil.matchesCurrentUser(context, user)).thenReturn(true);
 
         filter.doFilter(request, response, chain);
 
         verify(chain).doFilter(request, response);
+        assertNull(UserContextHolder.get());
+    }
+
+    @Test
+    void rejectsJwtAfterPasswordChange() throws Exception {
+        MockHttpServletRequest request = new MockHttpServletRequest("POST", "/mcp");
+        request.setParameter("token", SERVICE_TOKEN);
+        request.addHeader("access-token", "Bearer old");
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        FilterChain chain = mock(FilterChain.class);
+        when(jwtUtil.validateAccessToken("Bearer old")).thenReturn(true);
+        when(jwtUtil.parseUserContext("Bearer old")).thenReturn(UserContextDTO.builder()
+                .userId(7).username("alice").build());
+        when(userMapper.selectById(7)).thenReturn(User.builder().id(7).username("alice")
+                .userType("SYSTEM_USER").build());
+
+        filter.doFilter(request, response, chain);
+
+        assertEquals(401, response.getStatus());
+        verify(chain, never()).doFilter(any(), any());
         assertNull(UserContextHolder.get());
     }
 

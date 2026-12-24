@@ -27,9 +27,11 @@ import com.aircas.ptr.foundry.ontology.repository.mainMapper.SysRoleMapper;
 import com.aircas.ptr.foundry.ontology.repository.mainMapper.UserMapper;
 import com.aircas.ptr.foundry.ontology.repository.mainMapper.UserSpaceRoleMapper;
 import com.aircas.ptr.foundry.ontology.service.AuthorizationService;
+import com.aircas.ptr.foundry.ontology.service.RoleService;
 import com.aircas.ptr.foundry.ontology.service.UserService;
 import com.aircas.ptr.foundry.ontology.utils.JwtUtil;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.spring.service.impl.ServiceImpl;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -40,6 +42,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.security.SecureRandom;
+import java.util.Date;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -59,6 +62,7 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
     private final OntologySpaceMapper ontologySpaceMapper;
     private final JwtUtil jwtUtil;
     private final AuthorizationService authorizationService;
+    private final RoleService roleService;
     private final BCryptPasswordEncoder passwordEncoder = new BCryptPasswordEncoder();
     private final SecureRandom secureRandom = new SecureRandom();
 
@@ -78,7 +82,7 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
                 .username(user.getUsername())
                 .openApi(false)
                 .build();
-        return jwtUtil.generateTokens(userContext);
+        return jwtUtil.generateTokens(userContext, user);
     }
 
     @Override
@@ -227,22 +231,13 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
 
     @Override
     public List<UserAssignableRoleVO> assignableRoles(String userType) {
-        boolean admin = authorizationService.isAdmin();
-        managedSpacesForOperator(admin);
         String normalizedType = userType == null ? "SYSTEM_USER" : userType.trim().toUpperCase();
         boolean openApi = UserTypeEnum.OPENAPI_USER.getValue().equals(normalizedType);
         PreconditionUtils.checkArgument(openApi || UserTypeEnum.SYSTEM_USER.getValue().equals(normalizedType),
                 "用户类型只能是 SYSTEM_USER 或 OPENAPI_USER", HttpStatus.BAD_REQUEST);
         String roleType = openApi ? "OPENAPI" : "USER";
-        LambdaQueryWrapper<SysRole> query = new LambdaQueryWrapper<SysRole>()
-                .eq(SysRole::getRoleType, roleType)
-                .orderByAsc(SysRole::getId);
-        if (!admin) {
-            query.in(SysRole::getRoleCode, openApi
-                    ? List.of(AuthorizationService.ROLE_SPACE_ALL_READ, AuthorizationService.ROLE_SPACE_ALL_WRITE)
-                    : List.of(AuthorizationService.ROLE_SPACE_VIEWER, AuthorizationService.ROLE_SPACE_EDITOR));
-        }
-        return sysRoleMapper.selectList(query).stream()
+        // 兼容旧接口；与 /admin/roles 共用同一套可选角色授权规则。
+        return roleService.list(roleType, null, null).stream()
                 .map(role -> new UserAssignableRoleVO(role.getRoleCode(), role.getRoleName(), role.getRoleType()))
                 .toList();
     }
@@ -356,7 +351,7 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
         }
         PreconditionUtils.checkArgument(!UserTypeEnum.OPENAPI_USER.getValue().equalsIgnoreCase(user.getUserType()),
                 "OpenAPI 用户无需设置密码", HttpStatus.BAD_REQUEST);
-        userMapper.updateById(user.setPassword(passwordEncoder.encode(param.getPassword())));
+        updatePassword(user.getId(), param.getPassword(), null);
     }
 
     @Override
@@ -366,7 +361,17 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
                 "OpenAPI 用户没有登录密码", HttpStatus.BAD_REQUEST);
         PreconditionUtils.checkArgument(passwordEncoder.matches(oldPassword, user.getPassword()),
                 "原密码错误", HttpStatus.BAD_REQUEST);
-        userMapper.updateById(user.setPassword(passwordEncoder.encode(newPassword)));
+        updatePassword(user.getId(), newPassword, user.getPassword());
+    }
+
+    /** 修改密码哈希后，旧令牌携带的凭证校验值便与当前用户不一致。 */
+    private void updatePassword(Integer userId, String newPassword, String expectedPassword) {
+        int updated = userMapper.update(null, new LambdaUpdateWrapper<User>()
+                .eq(User::getId, userId)
+                .eq(expectedPassword != null, User::getPassword, expectedPassword)
+                .set(User::getPassword, passwordEncoder.encode(newPassword))
+                .set(User::getUpdateTime, new Date()));
+        PreconditionUtils.checkArgument(updated == 1, "用户密码已变化，请重试", HttpStatus.CONFLICT);
     }
 
     private void assignSpaceRoles(User user, List<UserSpaceRoleParam> assignments, Integer grantedBy,
