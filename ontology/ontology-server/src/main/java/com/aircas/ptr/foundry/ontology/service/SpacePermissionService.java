@@ -11,7 +11,7 @@ public interface SpacePermissionService {
 
     List<PermissionSpaceVO> listManagedSpaces();
 
-    List<SpacePermissionVO> listSpaceUsers(Integer spaceId);
+    List<SpacePermissionVO> listSpaceUsers(Integer spaceId, String username, String userType, String roleCode);
 
     SpacePermissionVO getPermission(Integer spaceId, Integer userId);
 

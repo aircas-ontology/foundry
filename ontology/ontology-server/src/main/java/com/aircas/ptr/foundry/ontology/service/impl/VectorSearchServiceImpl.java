@@ -2,7 +2,6 @@ package com.aircas.ptr.foundry.ontology.service.impl;
 
 import com.aircas.ptr.foundry.common.base.ResultCode;
 import com.aircas.ptr.foundry.common.exception.BusinessException;
-import com.aircas.ptr.foundry.ontology.context.UserContextHolder;
 import com.aircas.ptr.foundry.ontology.model.po.OntologyMeta;
 import com.aircas.ptr.foundry.ontology.model.param.VectorSearchParam;
 import com.aircas.ptr.foundry.ontology.model.vo.GlobalSearchHitVO;
@@ -107,12 +106,18 @@ public class VectorSearchServiceImpl implements VectorSearchService {
         }
 
         Set<Integer> types = resolveTypes(param.getSearchType());
-        String scopeFilter = buildScopeFilter();
-        if (scopeFilter == null) {
-            return List.of();
-        }
         List<GlobalSearchHitVO> merged = new ArrayList<>();
+        Map<AuthorizationService.ResourceType, String> scopeFilters =
+                new java.util.EnumMap<>(AuthorizationService.ResourceType.class);
         for (Integer type : types) {
+            AuthorizationService.ResourceType resourceType = resourceTypeForType(type);
+            if (!scopeFilters.containsKey(resourceType)) {
+                scopeFilters.put(resourceType, buildScopeFilter(resourceType));
+            }
+            String scopeFilter = scopeFilters.get(resourceType);
+            if (scopeFilter == null) {
+                continue;
+            }
             merged.addAll(searchOne(type, queryVector, scopeFilter, size, param.getMinScore()));
         }
         merged.sort(Comparator.comparing(GlobalSearchHitVO::getScore,
@@ -197,52 +202,30 @@ public class VectorSearchServiceImpl implements VectorSearchService {
         };
     }
 
-    /**
-     * 可见范围：平台管理员返回空串（不限）；其余用户 = 角色绑定的空间 + 其本人创建的主题，
-     * 无任何可见空间时返回 null，调用方直接返回空结果。
-     * 主题 id 直接查向量侧的空间集合（space_type=1 且 username 命中）。
-     */
-    private String buildScopeFilter() {
-        List<Integer> visibleSpaceIds = authorizationService.visibleSpaceIds();
-        if (visibleSpaceIds == null) {
+    /** 平台管理员不限范围；其他用户只搜索当前资源类型可读的空间。 */
+    private String buildScopeFilter(AuthorizationService.ResourceType resourceType) {
+        List<Integer> readableSpaceIds = authorizationService.readableSpaceIds(resourceType);
+        if (readableSpaceIds == null) {
             return "";
         }
-        var userContext = UserContextHolder.get();
-        List<Long> ids = visibleSpaceIds.stream()
+        List<Long> ids = readableSpaceIds.stream()
                 .filter(Objects::nonNull)
                 .map(Integer::longValue)
                 .distinct()
                 .collect(Collectors.toCollection(ArrayList::new));
-        String username = userContext == null ? null : userContext.getUsername();
-        if (StringUtils.isNotBlank(username) && safeLiteral(username)) {
-            try {
-                List<Map<String, Object>> topics = milvus.query(spaceCollection,
-                        "space_type == " + SPACE_TYPE_TOPIC + " && username == \"" + username + "\"",
-                        List.of("pk"), MAX_SIZE);
-                for (Map<String, Object> topic : topics) {
-                    Long topicId = longOf(topic.get("pk"));
-                    if (topicId != null && !ids.contains(topicId)) {
-                        ids.add(topicId);
-                    }
-                }
-            } catch (Exception e) {
-                // 捞不到主题就只按角色绑定空间过滤，宁可少给结果也不能放开可见范围
-                log.warn("向量检索取用户可见主题失败, username={}, err={}", username, e.getMessage());
-            }
-        }
         if (ids.isEmpty()) {
             return null;
         }
         return "space_id in [" + ids.stream().map(String::valueOf).collect(Collectors.joining(",")) + "]";
     }
 
-    /** 用户名要拼进 Milvus 表达式，含引号或反斜杠时直接放弃主题维度，不给注入留口子 */
-    private boolean safeLiteral(String value) {
-        if (value.contains("\"") || value.contains("\\")) {
-            log.warn("用户名含非法字符，向量检索跳过主题可见范围: {}", value);
-            return false;
-        }
-        return true;
+    private AuthorizationService.ResourceType resourceTypeForType(Integer type) {
+        return switch (type) {
+            case TYPE_CODE_SPACE -> AuthorizationService.ResourceType.SPACE;
+            case TYPE_CODE_LINK -> AuthorizationService.ResourceType.RELATION;
+            case TYPE_CODE_ACTION -> AuthorizationService.ResourceType.ACTION;
+            default -> AuthorizationService.ResourceType.OBJECT;
+        };
     }
 
     private Map<String, Long> findMetaIdsByUid(List<Map<String, Object>> entities) {

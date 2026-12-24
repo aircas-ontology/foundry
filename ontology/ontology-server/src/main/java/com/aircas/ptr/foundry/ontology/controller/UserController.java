@@ -6,6 +6,7 @@ import com.aircas.ptr.foundry.ontology.model.common.Constants;
 import com.aircas.ptr.foundry.ontology.model.dto.JwtDTO;
 import com.aircas.ptr.foundry.ontology.model.param.UserCreateParam;
 import com.aircas.ptr.foundry.ontology.model.param.UserLoginParam;
+import com.aircas.ptr.foundry.ontology.model.param.UserPasswordChangeParam;
 import com.aircas.ptr.foundry.ontology.service.UserService;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import io.swagger.v3.oas.annotations.Operation;
@@ -15,6 +16,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.bind.annotation.PutMapping;
 
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
@@ -42,6 +44,13 @@ public class UserController {
     @Operation(summary = "用户注册")
     public RestResult userCreate(@RequestBody @Valid UserCreateParam param) {
         userService.create(param);
+        return RestResult.success();
+    }
+
+    @PutMapping("/password")
+    @Operation(summary = "修改当前登录用户密码")
+    public RestResult changeOwnPassword(@RequestBody @Valid UserPasswordChangeParam param) {
+        userService.changeOwnPassword(param.getOldPassword(), param.getNewPassword());
         return RestResult.success();
     }
 

@@ -3,9 +3,20 @@ package com.aircas.ptr.foundry.ontology.mcp;
 import com.aircas.ptr.foundry.ontology.service.AuthorizationService;
 
 import java.util.Map;
+import java.util.Set;
 
 /** MCP 工具权限映射，按「工具类名#方法名」声明所需空间资源类型与读写操作。 */
 final class McpToolPermissionRegistry {
+
+    /** 公用数据源工具只要求已认证用户，资源范围由工具按 space_id IS NULL 校验。 */
+    private static final Set<String> USER_ONLY = Set.of(
+            "DatasourceMcpTools#searchPublicDatasources",
+            "DatasourceMcpTools#pageDatasources",
+            "DatasourceMcpTools#getDatasourceDetail",
+            "DatasourceMcpTools#createDatasource",
+            "DatasourceMcpTools#updateDatasource",
+            "DatasourceMcpTools#deleteDatasource",
+            "DatasourceMcpTools#testDatasourceConnection");
 
     record Requirement(AuthorizationService.ResourceType type, AuthorizationService.Operation operation) {
     }
@@ -46,18 +57,12 @@ final class McpToolPermissionRegistry {
             Map.entry("DatasourceMcpTools#searchDatasources", OBJECT_READ),
             Map.entry("DatasourceMcpTools#scanTableComments", OBJECT_READ),
             Map.entry("DatasourceMcpTools#scanTableColumns", OBJECT_READ),
-            Map.entry("DatasourceMcpTools#pageDatasources", OBJECT_READ),
-            Map.entry("DatasourceMcpTools#getDatasourceDetail", OBJECT_READ),
-            Map.entry("DatasourceMcpTools#createDatasource", OBJECT_WRITE),
-            Map.entry("DatasourceMcpTools#updateDatasource", OBJECT_WRITE),
-            Map.entry("DatasourceMcpTools#deleteDatasource", OBJECT_WRITE),
             Map.entry("DatasourceMcpTools#listSchemasBySpace", OBJECT_READ),
             Map.entry("DatasourceMcpTools#listTablesBySpace", OBJECT_READ),
             Map.entry("DatasourceMcpTools#listTablesColumnsBySpace", OBJECT_READ),
             Map.entry("DatasourceMcpTools#listSchemasByDatasource", OBJECT_READ),
             Map.entry("DatasourceMcpTools#listTablesByDatasource", OBJECT_READ),
             Map.entry("DatasourceMcpTools#listTablesColumnsByDatasource", OBJECT_READ),
-            Map.entry("DatasourceMcpTools#testDatasourceConnection", OBJECT_WRITE),
             Map.entry("DatasourceMcpTools#getDataLakeTableColumns", OBJECT_READ),
             Map.entry("DatasourceMcpTools#pageDataLakeTables", OBJECT_READ),
             Map.entry("DatasourceMcpTools#dropDataLakeTable", OBJECT_WRITE),
@@ -198,6 +203,10 @@ final class McpToolPermissionRegistry {
 
     static Requirement find(String className, String methodName) {
         return REQUIREMENTS.get(className + "#" + methodName);
+    }
+
+    static boolean isUserOnly(String className, String methodName) {
+        return USER_ONLY.contains(className + "#" + methodName);
     }
 
     private static Requirement req(AuthorizationService.ResourceType type, AuthorizationService.Operation operation) {

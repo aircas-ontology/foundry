@@ -19,7 +19,7 @@ import java.util.List;
 public interface DatasourceConnectionMapper extends BaseMapper<DatasourceConnection> {
 
     /**
-     * 按关键词查询启用中（status=1）的数据源，名称 / 数据库类型模糊匹配，按更新时间倒序。
+     * 按关键词查询启用中的公用数据源（space_id 为空），名称 / 数据库类型模糊匹配，按更新时间倒序。
      *
      * @param keyword 搜索关键词，可为空（空则返回全部启用数据源）
      * @return 数据源连接配置列表

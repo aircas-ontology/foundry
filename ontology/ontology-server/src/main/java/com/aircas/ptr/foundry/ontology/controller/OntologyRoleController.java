@@ -23,8 +23,10 @@ public class OntologyRoleController {
     private final RoleService roleService;
 
     @GetMapping
-    public RestResult<?> list(@RequestParam(required = false) String roleType) {
-        return RestResult.ofData(roleService.list(roleType));
+    public RestResult<?> list(@RequestParam(required = false) String roleType,
+                              @RequestParam(required = false) String roleCode,
+                              @RequestParam(required = false) String roleName) {
+        return RestResult.ofData(roleService.list(roleType, roleCode, roleName));
     }
 
     @PostMapping

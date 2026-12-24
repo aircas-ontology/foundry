@@ -97,13 +97,31 @@ public class SpaceAccessGuard {
         }
     }
 
-    public void requireDatasourceInSpace(Integer datasourceId, Integer spaceId) {
-        if (datasourceId == null || spaceId == null) {
+    /** 公用数据源工具仅能操作未绑定空间的记录。 */
+    public void requirePublicDatasource(Integer datasourceId) {
+        if (datasourceId == null) {
             return;
         }
         DatasourceConnection datasource = datasourceMapper.selectById(datasourceId);
-        if (datasource != null) {
-            requireSameSpace(datasource.getSpaceId(), spaceId);
+        if (datasource != null && datasource.getSpaceId() != null) {
+            deny();
+        }
+    }
+
+    /** 空间有绑定时只能用绑定项；没有绑定时才能选公用数据源。 */
+    public void requireAvailableDatasourceInSpace(Integer datasourceId, Integer spaceId) {
+        if (datasourceId == null || spaceId == null) {
+            deny();
+        }
+        DatasourceConnection datasource = datasourceMapper.selectById(datasourceId);
+        if (datasource == null) {
+            return;
+        }
+        boolean hasBoundDatasource = datasourceMapper.selectCount(new LambdaQueryWrapper<DatasourceConnection>()
+                .eq(DatasourceConnection::getSpaceId, spaceId)) > 0;
+        if (hasBoundDatasource ? !Objects.equals(datasource.getSpaceId(), spaceId)
+                : datasource.getSpaceId() != null) {
+            deny();
         }
     }
 
