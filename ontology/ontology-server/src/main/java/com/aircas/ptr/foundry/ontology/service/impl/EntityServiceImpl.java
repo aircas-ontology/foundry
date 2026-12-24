@@ -449,9 +449,9 @@ public class EntityServiceImpl implements EntityService {
             }));
 
             primaryKeys.forEach(pk -> {
-                var r = map1.get(p.getOntologyUniqueIdentifier() + pk);
+                var entityRelations = map1.getOrDefault(p.getOntologyUniqueIdentifier() + pk, List.of());
                 res.add(EntityLinksVO.builder()
-                        .links(r.stream().map(v -> DataConverter.convert(v)).collect(Collectors.toList()))
+                        .links(entityRelations.stream().map(DataConverter::convert).collect(Collectors.toList()))
                         .entityPrimaryKey(pk)
                         .ontologyUniqueIdentifier(p.getOntologyUniqueIdentifier())
                         .build());
