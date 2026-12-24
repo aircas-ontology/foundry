@@ -3,13 +3,19 @@ package com.aircas.ptr.foundry.ontology.mcp;
 import com.aircas.ptr.foundry.ontology.config.McpUserBindingProperties;
 import com.aircas.ptr.foundry.ontology.repository.mainMapper.UserMapper;
 import com.aircas.ptr.foundry.ontology.utils.JwtUtil;
+import org.springframework.ai.chat.model.ToolContext;
+import org.springframework.ai.tool.ToolCallback;
 import org.springframework.ai.tool.ToolCallbackProvider;
+import org.springframework.ai.tool.definition.ToolDefinition;
 import org.springframework.ai.tool.method.MethodToolCallbackProvider;
+import org.springframework.ai.tool.metadata.ToolMetadata;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.util.ClassUtils;
 
+import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -36,9 +42,78 @@ public class McpServerConfig {
 
     @Bean
     public ToolCallbackProvider mcpToolCallbackProvider(List<McpTools> mcpTools) {
-        return MethodToolCallbackProvider.builder()
-                .toolObjects(mcpTools.toArray())
-                .build();
+        List<ToolCallback> callbacks = new ArrayList<>();
+        for (McpTools group : mcpTools) {
+            String className = ClassUtils.getUserClass(group).getSimpleName();
+            String category = categoryOf(className);
+            ToolCallback[] original = MethodToolCallbackProvider.builder()
+                    .toolObjects(group)
+                    .build()
+                    .getToolCallbacks();
+            for (ToolCallback callback : original) {
+                callbacks.add(new CategorizedToolCallback(callback,
+                        categoryOf(className, callback.getToolDefinition().name(), category)));
+            }
+        }
+        return ToolCallbackProvider.from(callbacks);
+    }
+
+    /** 分类只写入 tools/list 的描述；工具名、参数结构和调用行为保持兼容。 */
+    static String categoryOf(String className) {
+        return switch (className) {
+            case "OntologySpaceMcpTools" -> "空间";
+            case "OntologyMetaMcpTools", "OntologyGroupMcpTools", "OntologyCategoryMcpTools",
+                    "OntologyCategoryInitMcpTools", "AgentOntologyBuildMcpTools" -> "对象";
+            case "OntologyPropertyMcpTools" -> "属性";
+            case "OntologyLinkMcpTools", "OntologyLinkCategoryMcpTools" -> "关系";
+            case "OntologyEntityMcpTools", "OntologyInstanceUrlMcpTools" -> "实例";
+            case "OntologyFunctionMcpTools", "ContainerRuntimeMcpTools" -> "函数";
+            case "OntologyActionMcpTools", "ActionCategoryMcpTools", "ActionSchedulingMcpTools" -> "行为";
+            case "DatasourceMcpTools" -> "数据源";
+            case "GlobalSearchMcpTools", "VectorSearchMcpTools", "OverviewMcpTools" -> "检索";
+            case "UserMcpTools" -> "用户";
+            default -> "其他";
+        };
+    }
+
+    static String categoryOf(String className, String toolName, String defaultCategory) {
+        if ("OntologyEntityMcpTools".equals(className)) {
+            return switch (toolName) {
+                case "getEntityLinksByPrimaryKey", "getAllLinksByEntityIds",
+                        "getEntityLinksBetween", "updateEntityRelation",
+                        "deleteEntityNodeAndRelations" -> "关系";
+                case "executeEntityAction" -> "行为";
+                default -> defaultCategory;
+            };
+        }
+        return defaultCategory;
+    }
+
+    private record CategorizedToolCallback(ToolCallback delegate, String category) implements ToolCallback {
+        @Override
+        public ToolDefinition getToolDefinition() {
+            ToolDefinition original = delegate.getToolDefinition();
+            return ToolDefinition.builder()
+                    .name(original.name())
+                    .description("【" + category + "】" + original.description())
+                    .inputSchema(original.inputSchema())
+                    .build();
+        }
+
+        @Override
+        public ToolMetadata getToolMetadata() {
+            return delegate.getToolMetadata();
+        }
+
+        @Override
+        public String call(String input) {
+            return delegate.call(input);
+        }
+
+        @Override
+        public String call(String input, ToolContext context) {
+            return delegate.call(input, context);
+        }
     }
 
     @Bean

@@ -27,9 +27,12 @@ public class OntologySpacePermissionController {
     private final SpacePermissionService permissionService;
 
     @GetMapping("/spaces")
-    @Operation(summary = "查询当前用户可管理的空间")
-    public RestResult<?> listManagedSpaces() {
-        return RestResult.ofData(permissionService.listManagedSpaces());
+    @Operation(summary = "按空间条件查询当前用户可管理的空间")
+    public RestResult<?> listManagedSpaces(@RequestParam(required = false) Integer spaceId,
+                                           @RequestParam(required = false) String displayName,
+                                           @RequestParam(required = false) String apiName,
+                                           @RequestParam(required = false) Integer type) {
+        return RestResult.ofData(permissionService.listManagedSpaces(spaceId, displayName, apiName, type));
     }
 
     @GetMapping("/spaces/{spaceId}/my-permission")

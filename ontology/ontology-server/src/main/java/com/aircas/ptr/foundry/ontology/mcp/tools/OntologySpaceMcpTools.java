@@ -77,7 +77,7 @@ public class OntologySpaceMcpTools implements McpTools {
     @Tool(description = """
             按类型查询对象空间/主题列表（对应 REST 端点 GET /space）。
             当用户需要列出空间或主题，或在新建对象流程起点尚未确定 spaceId 时使用。
-            参数 type：可选，类型枚举值（整数）：0=空间（默认，按配置文件绑定的空间过滤），1=主题（按创建用户名过滤）；不传按空间处理。
+            参数 type：可选，类型枚举值（整数）：0=空间（默认，按数据库中的用户空间角色绑定过滤），1=主题（按创建用户名过滤）；不传按空间处理。
             返回每个空间/主题的 spaceId、名称（displayName）、apiName、描述及对象/属性/关系数量统计；
             其中 spaceId 是后续所有需要空间 id 的操作的必填上下文。无可用空间时返回空集合。
             仅需空间列表时也可用 listOntologySpaces（等价于 type=0）。

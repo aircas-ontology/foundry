@@ -86,6 +86,27 @@ class McpServiceTokenFilterTest {
     }
 
     @Test
+    void configuredUserTokenStillResolvesDatabaseUser() throws Exception {
+        mcpUserBindingProperties.getUsers().put("alice", "fixed-token");
+        MockHttpServletRequest request = new MockHttpServletRequest("POST", "/mcp");
+        request.setParameter("token", SERVICE_TOKEN);
+        request.addHeader("access-token", "fixed-token");
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        User user = User.builder().id(7).username("alice").userType("SYSTEM_USER").build();
+        when(userMapper.selectOne(any())).thenReturn(user);
+        FilterChain chain = (req, resp) -> {
+            assertEquals(7, UserContextHolder.get().getUserId());
+            assertEquals("alice", UserContextHolder.get().getUsername());
+        };
+
+        filter.doFilter(request, response, chain);
+
+        verify(jwtUtil, never()).validateAccessToken(any());
+        assertEquals(200, response.getStatus());
+        assertNull(UserContextHolder.get());
+    }
+
+    @Test
     void rejectsJwtAfterPasswordChange() throws Exception {
         MockHttpServletRequest request = new MockHttpServletRequest("POST", "/mcp");
         request.setParameter("token", SERVICE_TOKEN);

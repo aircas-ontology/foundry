@@ -3,6 +3,7 @@ package com.aircas.ptr.foundry.ontology.service.impl;
 import com.aircas.ptr.foundry.common.exception.BusinessException;
 import com.aircas.ptr.foundry.ontology.model.param.SpacePermissionUpdateParam;
 import com.aircas.ptr.foundry.ontology.model.po.SysRole;
+import com.aircas.ptr.foundry.ontology.model.po.OntologySpace;
 import com.aircas.ptr.foundry.ontology.model.po.User;
 import com.aircas.ptr.foundry.ontology.model.po.UserSpaceRole;
 import com.aircas.ptr.foundry.ontology.repository.mainMapper.OntologySpaceMapper;
@@ -34,11 +35,12 @@ import static org.mockito.Mockito.when;
 class SpacePermissionScopeTest {
 
     private final UserSpaceRoleMapper bindingMapper = mock(UserSpaceRoleMapper.class);
+    private final OntologySpaceMapper spaceMapper = mock(OntologySpaceMapper.class);
     private final UserMapper userMapper = mock(UserMapper.class);
     private final SysRoleMapper roleMapper = mock(SysRoleMapper.class);
     private final AuthorizationService authorization = mock(AuthorizationService.class);
     private final SpacePermissionServiceImpl service = new SpacePermissionServiceImpl(bindingMapper,
-            mock(OntologySpaceMapper.class), userMapper, roleMapper, mock(SysPermissionMapper.class), authorization);
+            spaceMapper, userMapper, roleMapper, mock(SysPermissionMapper.class), authorization);
 
     @BeforeAll
     static void initMybatisMetadata() {
@@ -47,6 +49,24 @@ class SpacePermissionScopeTest {
         MapperBuilderAssistant assistant = new MapperBuilderAssistant(configuration, "");
         TableInfoHelper.initTableInfo(assistant, User.class);
         TableInfoHelper.initTableInfo(assistant, UserSpaceRole.class);
+        TableInfoHelper.initTableInfo(assistant, OntologySpace.class);
+    }
+
+    @Test
+    @SuppressWarnings({"rawtypes", "unchecked"})
+    void managedSpaceSearchFiltersSpacesWithinOwnerScope() {
+        when(authorization.managedSpaceIds()).thenReturn(List.of(12));
+        when(spaceMapper.selectList(any())).thenReturn(List.of());
+
+        service.listManagedSpaces(12, "舰", "Ship", 0);
+
+        ArgumentCaptor<LambdaQueryWrapper> query = ArgumentCaptor.forClass(LambdaQueryWrapper.class);
+        verify(spaceMapper).selectList(query.capture());
+        String sql = query.getValue().getSqlSegment().toLowerCase();
+        assertTrue(sql.contains("id in"), sql);
+        assertTrue(sql.contains("display_name like"), sql);
+        assertTrue(sql.contains("api_name like"), sql);
+        assertTrue(sql.contains("type ="), sql);
     }
 
     @Test

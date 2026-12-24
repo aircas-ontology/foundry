@@ -2,7 +2,7 @@
 
 内嵌 AgentScope 时，每个用户在自己的 MCP 面板添加一条 `foundry` 配置。服务端按
 `headers.access-token` 里的固定口令反查用户名（见 ontology-server `application.yml`
-的 `ontology.mcp-user-binding.users`），再按 `space-binding` 确定可见空间。
+的 `ontology.mcp-user-binding.users`），再从数据库 `user_space_role` 读取角色绑定和空间权限；调整绑定后无需修改 MCP 配置。
 
 ## 使用方式
 
@@ -18,31 +18,31 @@
 
 ## 口令与空间
 
-| 用户 | access-token | 绑定空间 |
-|---|---|---|
-| hg | foundry-mcp-hg-7k3q9x | 1 |
-| admin | foundry-mcp-admin-9r5t2w | 不限（不在 space-binding） |
-| zzly | foundry-mcp-zzly-0a90e3 | 18 |
-| xlglly | foundry-mcp-xlglly-c87e08 | 19 |
-| bdgzly | foundry-mcp-bdgzly-a6a333 | 20 |
-| zzgzly | foundry-mcp-zzgzly-088de1 | 21 |
-| zbgl | foundry-mcp-zbgl-b15edb | 15 |
-| zzmbly | foundry-mcp-zzmbly-c2ed82 | 22 |
-| zcqbly | foundry-mcp-zcqbly-8870d1 | 23 |
-| jdbzly | foundry-mcp-jdbzly-05b3e6 | 24 |
-| missile | foundry-mcp-missile-849149 | 11 |
-| jymmly | foundry-mcp-jymmly-2107a7 | 25 |
-| xxtxly | foundry-mcp-xxtxly-988457 | 14 |
-| gcbzly | foundry-mcp-gcbzly-ae99d6 | 26 |
-| haqly | foundry-mcp-haqly-8cd298 | 27 |
-| hqbzly | foundry-mcp-hqbzly-2f8bd7 | 28 |
-| zdgly | foundry-mcp-zdgly-5a0ee8 | 29 |
-| gfdly | foundry-mcp-gfdly-e51967 | 30 |
-| ghbzly | foundry-mcp-ghbzly-54a11b | 31 |
-| zhfk | foundry-mcp-zhfk-9b64df | 17 |
+| 用户 | access-token |
+|---|---|
+| hg | foundry-mcp-hg-7k3q9x |
+| admin | foundry-mcp-admin-9r5t2w |
+| zzly | foundry-mcp-zzly-0a90e3 |
+| xlglly | foundry-mcp-xlglly-c87e08 |
+| bdgzly | foundry-mcp-bdgzly-a6a333 |
+| zzgzly | foundry-mcp-zzgzly-088de1 |
+| zbgl | foundry-mcp-zbgl-b15edb |
+| zzmbly | foundry-mcp-zzmbly-c2ed82 |
+| zcqbly | foundry-mcp-zcqbly-8870d1 |
+| jdbzly | foundry-mcp-jdbzly-05b3e6 |
+| missile | foundry-mcp-missile-849149 |
+| jymmly | foundry-mcp-jymmly-2107a7 |
+| xxtxly | foundry-mcp-xxtxly-988457 |
+| gcbzly | foundry-mcp-gcbzly-ae99d6 |
+| haqly | foundry-mcp-haqly-8cd298 |
+| hqbzly | foundry-mcp-hqbzly-2f8bd7 |
+| zdgly | foundry-mcp-zdgly-5a0ee8 |
+| gfdly | foundry-mcp-gfdly-e51967 |
+| ghbzly | foundry-mcp-ghbzly-54a11b |
+| zhfk | foundry-mcp-zhfk-9b64df |
 
-> 空间限制以部署机 `application.yml` 的 `space-binding.users` 为准；本文件只记录
-> MCP 口令。未登记的固定串会被拒（401），未绑定空间的用户可见全部空间。
+> MCP 固定口令只用于识别数据库用户；空间范围由 `user_space_role` 实时确定。
+> 未绑定空间角色的普通用户看不到任何空间，平台管理员角色可访问全部空间。
 
 ## 各用户配置
 

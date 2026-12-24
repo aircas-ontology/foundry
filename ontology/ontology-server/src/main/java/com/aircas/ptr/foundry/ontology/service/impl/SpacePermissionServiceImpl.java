@@ -45,11 +45,21 @@ public class SpacePermissionServiceImpl implements SpacePermissionService {
     private final AuthorizationService authorizationService;
 
     @Override
-    public List<PermissionSpaceVO> listManagedSpaces() {
+    public List<PermissionSpaceVO> listManagedSpaces(Integer spaceId, String displayName,
+                                                     String apiName, Integer type) {
         List<Integer> ids = authorizationService.managedSpaceIds();
-        List<OntologySpace> spaces = ids == null
-                ? spaceMapper.selectList(new LambdaQueryWrapper<OntologySpace>().orderByDesc(OntologySpace::getId))
-                : ids.isEmpty() ? List.of() : spaceMapper.selectBatchIds(ids);
+        if (ids != null && ids.isEmpty()) {
+            return List.of();
+        }
+        List<OntologySpace> spaces = spaceMapper.selectList(new LambdaQueryWrapper<OntologySpace>()
+                .in(ids != null, OntologySpace::getId, ids)
+                .eq(spaceId != null, OntologySpace::getId, spaceId)
+                .like(displayName != null && !displayName.isBlank(), OntologySpace::getDisplayName,
+                        displayName == null ? "" : displayName.trim())
+                .like(apiName != null && !apiName.isBlank(), OntologySpace::getApiName,
+                        apiName == null ? "" : apiName.trim())
+                .eq(type != null, OntologySpace::getType, type)
+                .orderByDesc(OntologySpace::getId));
         if (spaces.isEmpty()) {
             return List.of();
         }

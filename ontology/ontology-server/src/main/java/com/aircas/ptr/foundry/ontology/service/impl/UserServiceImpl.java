@@ -48,6 +48,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -297,7 +298,11 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
         if (!canEditUser(user, bindings, admin, managedSpaces)) {
             denyUserManagement();
         }
-        if (!admin && param.getPicture() != null) {
+        // 头像是用户的全局字段：跨空间用户只能由平台管理员修改。
+        // 编辑表单可能回传未变化的头像，不能因此拒绝本空间角色修改。
+        if (!admin && param.getPicture() != null
+                && !Objects.equals(param.getPicture(), user.getPicture())
+                && bindings.stream().anyMatch(role -> !managedSpaces.contains(role.getSpaceId()))) {
             denyUserManagement();
         }
         if (param.getPicture() != null) {

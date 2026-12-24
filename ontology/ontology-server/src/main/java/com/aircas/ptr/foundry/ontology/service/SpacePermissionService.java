@@ -9,7 +9,7 @@ import java.util.List;
 
 public interface SpacePermissionService {
 
-    List<PermissionSpaceVO> listManagedSpaces();
+    List<PermissionSpaceVO> listManagedSpaces(Integer spaceId, String displayName, String apiName, Integer type);
 
     List<SpacePermissionVO> listSpaceUsers(Integer spaceId, String username, String userType, String roleCode);
 

@@ -169,6 +169,47 @@ class UserManagementScopeTest {
     }
 
     @Test
+    void ownerCanEditUserInOwnedSpaceWithPictureFromEditForm() {
+        UserContextHolder.set(UserContextDTO.builder().userId(1).username("owner1").build());
+        when(authorization.managedSpaceIds()).thenReturn(List.of(12));
+        User member = user(3, "member").setPicture("old-avatar");
+        when(userMapper.selectById(3)).thenReturn(member);
+        when(bindingMapper.selectList(any())).thenReturn(List.of(binding(3, 12, 11)));
+        when(roleMapper.selectBatchIds(any())).thenReturn(List.of(SysRole.builder().id(11L)
+                .roleCode(AuthorizationService.ROLE_SPACE_VIEWER).build()));
+        when(spaceMapper.selectBatchIds(any())).thenReturn(List.of());
+        AdminUserUpdateParam update = new AdminUserUpdateParam();
+        update.setPicture("new-avatar");
+
+        service.adminUpdate(3, update);
+
+        assertEquals("new-avatar", member.getPicture());
+        verify(userMapper).updateById(member);
+    }
+
+    @Test
+    void ownerCanResubmitUnchangedPictureButCannotChangeCrossSpaceUserPicture() {
+        UserContextHolder.set(UserContextDTO.builder().userId(1).username("owner1").build());
+        when(authorization.managedSpaceIds()).thenReturn(List.of(12));
+        User member = user(3, "member").setPicture("old-avatar");
+        when(userMapper.selectById(3)).thenReturn(member);
+        when(bindingMapper.selectList(any())).thenReturn(List.of(
+                binding(3, 12, 11), binding(3, 34, 11)));
+        when(roleMapper.selectBatchIds(any())).thenReturn(List.of(SysRole.builder().id(11L)
+                .roleCode(AuthorizationService.ROLE_SPACE_VIEWER).build()));
+        when(spaceMapper.selectBatchIds(any())).thenReturn(List.of());
+        AdminUserUpdateParam update = new AdminUserUpdateParam();
+        update.setPicture("old-avatar");
+
+        service.adminUpdate(3, update);
+
+        update.setPicture("new-avatar");
+        assertThrows(BusinessException.class, () -> service.adminUpdate(3, update));
+        assertEquals("old-avatar", member.getPicture());
+        verify(userMapper).updateById(member);
+    }
+
+    @Test
     void ownerCanCreateUserWithReadRoleInOwnedSpace() {
         UserContextHolder.set(UserContextDTO.builder().userId(1).username("owner1").build());
         when(authorization.managedSpaceIds()).thenReturn(List.of(12));

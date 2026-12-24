@@ -1553,7 +1553,8 @@ public class EntityServiceImpl implements EntityService {
             filterValue = keyword.trim();
             filterOp = "LIKE";
         } else if (StringUtils.isNotEmpty(propertyName) && propertyValue != null) {
-            var property = props.stream().filter(v -> v.getDisplayName().equals(propertyName)).findFirst();
+            var property = props.stream().filter(v -> v.getDisplayName().equals(propertyName)
+                    && (!needFilterVisibility || java.util.Objects.equals(v.getVisibility(), 1))).findFirst();
             PreconditionUtils.checkArgument(property.isPresent() && StringUtils.isNotEmpty(property.get().getDatasourceColumnName()), "属性名称不存在或没有关联数据源：" + propertyName, HttpStatus.BAD_REQUEST);
             columnName = property.get().getDatasourceColumnName();
             filterValue = OntologyDataTypeEnum.convert(property.get().getPropertyType(), propertyValue);
