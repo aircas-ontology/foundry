@@ -50,8 +50,8 @@ public class DatasourceConnectionController {
 
     private final DatasourceConnectionService datasourceConnectionService;
 
-    @Operation(summary = "分页查询数据源列表（keyword 按名称/数据库类型模糊匹配；status 不传查全部，1 启用 0 禁用；不返回密码）")
-    @RequireSpacePermission(value = AuthorizationService.ResourceType.OBJECT, operation = AuthorizationService.Operation.READ)
+    // 公用数据源列表只返回 space_id 为空的记录；所有已登录用户均可读取。
+    @Operation(summary = "分页查询公用数据源列表（keyword 按名称/数据库类型模糊匹配；status 不传查全部，1 启用 0 禁用；不返回密码）")
     @GetMapping("/list")
     public RestResult<IPage<DatasourceConnectionItemVO>> list(
             @RequestParam(required = false, defaultValue = "") @Parameter(description = "关键词：名称或数据库类型") String keyword,
