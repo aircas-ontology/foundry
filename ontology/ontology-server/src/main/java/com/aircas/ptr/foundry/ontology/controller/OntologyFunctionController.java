@@ -27,6 +27,7 @@ import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.Hidden;
 import org.springframework.web.bind.annotation.*;
 
 import jakarta.annotation.Resource;
@@ -145,8 +146,12 @@ public class OntologyFunctionController {
         return RestResult.ofData(scriptParamParseService.parseParams(param));
     }
 
+    /**
+     * 异步执行器回调，不是用户操作，也不作为 MCP/OpenAPI 工具开放。
+     * 执行器没有用户空间身份，此处有意不加 RequireSpacePermission。
+     */
     @PostMapping("/callback")
-    @Operation(summary = "异步函数执行结果回调")
+    @Hidden
     public RestResult functionCallback(@RequestBody @Valid FunctionCallbackParam param) {
         functionService.callback(param.getResult());
         return RestResult.success();

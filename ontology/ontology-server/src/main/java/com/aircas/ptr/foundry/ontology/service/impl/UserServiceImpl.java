@@ -18,6 +18,7 @@ import com.aircas.ptr.foundry.ontology.model.po.SysRole;
 import com.aircas.ptr.foundry.ontology.model.po.User;
 import com.aircas.ptr.foundry.ontology.model.po.UserSpaceRole;
 import com.aircas.ptr.foundry.ontology.model.vo.AdminUserVO;
+import com.aircas.ptr.foundry.ontology.model.vo.UserAssignableRoleVO;
 import com.aircas.ptr.foundry.ontology.model.vo.UserSpaceRoleVO;
 import com.aircas.ptr.foundry.ontology.model.vo.SpaceLoginPermissionVO;
 import com.aircas.ptr.foundry.ontology.model.vo.UserLoginDataVO;
@@ -178,19 +179,79 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
     }
 
     @Override
-    public List<AdminUserVO> adminList(String keyword) {
+    public List<AdminUserVO> adminList(String username, String userType, Integer spaceId, String roleCode) {
+        boolean admin = authorizationService.isAdmin();
+        Set<Integer> managedSpaces = managedSpacesForOperator(admin);
         var wrapper = new LambdaQueryWrapper<User>()
-                .like(org.apache.commons.lang3.StringUtils.isNotBlank(keyword), User::getUsername, keyword)
+                .like(StringUtils.isNotBlank(username), User::getUsername,
+                        username == null ? "" : username.trim())
+                .eq(StringUtils.isNotBlank(userType), User::getUserType,
+                        userType == null ? "" : userType.trim().toUpperCase())
                 .orderByDesc(User::getId);
         List<User> users = userMapper.selectList(wrapper);
         Map<Integer, List<UserSpaceRoleVO>> bindings = loadSpaceRoles(users);
-        return users.stream().map(user -> toAdminUserVO(user, bindings.getOrDefault(user.getId(), List.of())))
+        return users.stream()
+                .filter(user -> canViewUser(user, bindings.getOrDefault(user.getId(), List.of()), admin, managedSpaces))
+                .filter(user -> matchesUserRoleFilters(
+                        bindings.getOrDefault(user.getId(), List.of()), spaceId, roleCode,
+                        admin, managedSpaces))
+                .map(user -> toAdminUserVO(user, bindings.getOrDefault(user.getId(), List.of()), false,
+                        admin, managedSpaces))
                 .collect(Collectors.toList());
+    }
+
+    private boolean matchesUserRoleFilters(List<UserSpaceRoleVO> roles, Integer spaceId, String roleCode,
+                                           boolean admin, Set<Integer> managedSpaces) {
+        if (spaceId == null && StringUtils.isBlank(roleCode)) {
+            return true;
+        }
+        return roles.stream().anyMatch(role ->
+                (admin || managedSpaces.contains(role.getSpaceId()))
+                        && (spaceId == null || spaceId.equals(role.getSpaceId()))
+                        && (StringUtils.isBlank(roleCode) || (role.getRoleCode() != null
+                        && role.getRoleCode().toUpperCase().contains(roleCode.trim().toUpperCase()))));
+    }
+
+    @Override
+    public AdminUserVO adminDetail(Integer userId) {
+        boolean admin = authorizationService.isAdmin();
+        Set<Integer> managedSpaces = managedSpacesForOperator(admin);
+        User user = userMapper.selectById(userId);
+        PreconditionUtils.checkNotNull(user, "用户不存在", HttpStatus.NOT_FOUND);
+        List<UserSpaceRoleVO> bindings = loadSpaceRoles(List.of(user)).getOrDefault(userId, List.of());
+        if (!canViewUser(user, bindings, admin, managedSpaces)) {
+            denyUserManagement();
+        }
+        return toAdminUserVO(user, bindings, true, admin, managedSpaces);
+    }
+
+    @Override
+    public List<UserAssignableRoleVO> assignableRoles(String userType) {
+        boolean admin = authorizationService.isAdmin();
+        managedSpacesForOperator(admin);
+        String normalizedType = userType == null ? "SYSTEM_USER" : userType.trim().toUpperCase();
+        boolean openApi = UserTypeEnum.OPENAPI_USER.getValue().equals(normalizedType);
+        PreconditionUtils.checkArgument(openApi || UserTypeEnum.SYSTEM_USER.getValue().equals(normalizedType),
+                "用户类型只能是 SYSTEM_USER 或 OPENAPI_USER", HttpStatus.BAD_REQUEST);
+        String roleType = openApi ? "OPENAPI" : "USER";
+        LambdaQueryWrapper<SysRole> query = new LambdaQueryWrapper<SysRole>()
+                .eq(SysRole::getRoleType, roleType)
+                .orderByAsc(SysRole::getId);
+        if (!admin) {
+            query.in(SysRole::getRoleCode, openApi
+                    ? List.of(AuthorizationService.ROLE_SPACE_ALL_READ, AuthorizationService.ROLE_SPACE_ALL_WRITE)
+                    : List.of(AuthorizationService.ROLE_SPACE_VIEWER, AuthorizationService.ROLE_SPACE_EDITOR));
+        }
+        return sysRoleMapper.selectList(query).stream()
+                .map(role -> new UserAssignableRoleVO(role.getRoleCode(), role.getRoleName(), role.getRoleType()))
+                .toList();
     }
 
     @Transactional(transactionManager = "mainTransactionManager")
     @Override
     public AdminUserVO adminCreate(AdminUserCreateParam param) {
+        boolean admin = authorizationService.isAdmin();
+        Set<Integer> managedSpaces = managedSpacesForOperator(admin);
         String userType = param.getUserType() == null || param.getUserType().isBlank()
                 ? UserTypeEnum.SYSTEM_USER.getValue()
                 : param.getUserType().trim().toUpperCase();
@@ -204,6 +265,8 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
         } else {
             PreconditionUtils.checkArgument(StringUtils.isNotBlank(username),
                     "系统用户必须设置用户名", HttpStatus.BAD_REQUEST);
+            PreconditionUtils.checkArgument(!"admin".equalsIgnoreCase(username.trim()),
+                    "admin 是保留用户名", HttpStatus.BAD_REQUEST);
             var existUser = userMapper.selectOne(new LambdaQueryWrapper<User>()
                     .eq(User::getUsername, username));
             PreconditionUtils.checkIsNull(existUser, "用户名已存在", HttpStatus.CONFLICT);
@@ -221,21 +284,30 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
                 .picture(param.getPicture())
                 .build();
         userMapper.insert(user);
-        assignSpaceRoles(user, param.getSpaceRoles(), currentUserId());
+        assignSpaceRoles(user, param.getSpaceRoles(), currentUserId(), admin, managedSpaces);
         List<UserSpaceRoleVO> spaceRoles = loadSpaceRoles(List.of(user)).getOrDefault(user.getId(), List.of());
-        return toAdminUserVO(user, spaceRoles);
+        return toAdminUserVO(user, spaceRoles, true, admin, managedSpaces);
     }
 
     @Transactional(transactionManager = "mainTransactionManager")
     @Override
     public void adminUpdate(Integer userId, AdminUserUpdateParam param) {
+        boolean admin = authorizationService.isAdmin();
+        Set<Integer> managedSpaces = managedSpacesForOperator(admin);
         var user = userMapper.selectById(userId);
         PreconditionUtils.checkNotNull(user, "用户不存在", HttpStatus.NOT_FOUND);
+        List<UserSpaceRoleVO> bindings = loadSpaceRoles(List.of(user)).getOrDefault(userId, List.of());
+        if (!canEditUser(user, bindings, admin, managedSpaces)) {
+            denyUserManagement();
+        }
+        if (!admin && param.getPicture() != null) {
+            denyUserManagement();
+        }
         if (param.getPicture() != null) {
             user.setPicture(param.getPicture());
         }
         if (param.getSpaceRoles() != null) {
-            boolean wasAdmin = hasPlatformAdmin(userId);
+            boolean wasAdmin = admin && hasPlatformAdmin(userId);
             boolean willBeAdmin = param.getSpaceRoles().stream().anyMatch(item -> item != null
                     && AuthorizationService.ROLE_PLATFORM_ADMIN.equalsIgnoreCase(
                     item.getRoleCode() == null ? null : item.getRoleCode().trim()));
@@ -244,8 +316,9 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
                         "不能移除最后一个平台管理员", HttpStatus.BAD_REQUEST);
             }
             userSpaceRoleMapper.delete(new LambdaQueryWrapper<UserSpaceRole>()
-                    .eq(UserSpaceRole::getUserId, userId));
-            assignSpaceRoles(user, param.getSpaceRoles(), currentUserId());
+                    .eq(UserSpaceRole::getUserId, userId)
+                    .in(!admin, UserSpaceRole::getSpaceId, managedSpaces));
+            assignSpaceRoles(user, param.getSpaceRoles(), currentUserId(), admin, managedSpaces);
         }
         userMapper.updateById(user);
     }
@@ -253,11 +326,14 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
     @Transactional(transactionManager = "mainTransactionManager")
     @Override
     public void adminDelete(Integer userId) {
-        var current = UserContextHolder.get();
-        PreconditionUtils.checkArgument(current == null || !userId.equals(current.getUserId()),
-                "不能删除当前登录用户", HttpStatus.BAD_REQUEST);
+        boolean admin = authorizationService.isAdmin();
+        Set<Integer> managedSpaces = managedSpacesForOperator(admin);
         var user = userMapper.selectById(userId);
         PreconditionUtils.checkNotNull(user, "用户不存在", HttpStatus.NOT_FOUND);
+        List<UserSpaceRoleVO> bindings = loadSpaceRoles(List.of(user)).getOrDefault(userId, List.of());
+        if (!canDeleteUser(user, bindings, admin, managedSpaces)) {
+            denyUserManagement();
+        }
         if (hasPlatformAdmin(userId)) {
             PreconditionUtils.checkArgument(countPlatformAdminsExcluding(userId) > 0,
                     "不能删除最后一个平台管理员", HttpStatus.BAD_REQUEST);
@@ -270,14 +346,31 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
     @Transactional(transactionManager = "mainTransactionManager")
     @Override
     public void resetPassword(Integer userId, AdminUserPasswordParam param) {
+        boolean admin = authorizationService.isAdmin();
+        Set<Integer> managedSpaces = managedSpacesForOperator(admin);
         var user = userMapper.selectById(userId);
         PreconditionUtils.checkNotNull(user, "用户不存在", HttpStatus.NOT_FOUND);
+        List<UserSpaceRoleVO> bindings = loadSpaceRoles(List.of(user)).getOrDefault(userId, List.of());
+        if (!canEditUser(user, bindings, admin, managedSpaces)) {
+            denyUserManagement();
+        }
         PreconditionUtils.checkArgument(!UserTypeEnum.OPENAPI_USER.getValue().equalsIgnoreCase(user.getUserType()),
                 "OpenAPI 用户无需设置密码", HttpStatus.BAD_REQUEST);
         userMapper.updateById(user.setPassword(passwordEncoder.encode(param.getPassword())));
     }
 
-    private void assignSpaceRoles(User user, List<UserSpaceRoleParam> assignments, Integer grantedBy) {
+    @Override
+    public void changeOwnPassword(String oldPassword, String newPassword) {
+        User user = authorizationService.currentUser();
+        PreconditionUtils.checkArgument(!UserTypeEnum.OPENAPI_USER.getValue().equalsIgnoreCase(user.getUserType()),
+                "OpenAPI 用户没有登录密码", HttpStatus.BAD_REQUEST);
+        PreconditionUtils.checkArgument(passwordEncoder.matches(oldPassword, user.getPassword()),
+                "原密码错误", HttpStatus.BAD_REQUEST);
+        userMapper.updateById(user.setPassword(passwordEncoder.encode(newPassword)));
+    }
+
+    private void assignSpaceRoles(User user, List<UserSpaceRoleParam> assignments, Integer grantedBy,
+                                  boolean admin, Set<Integer> managedSpaces) {
         if (assignments == null || assignments.isEmpty()) {
             return;
         }
@@ -289,6 +382,17 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
                             && !assignment.getRoleCode().isBlank(),
                     "角色不能为空", HttpStatus.BAD_REQUEST);
             String roleCode = assignment.getRoleCode().trim().toUpperCase();
+            if (!admin) {
+                String readRole = openApi ? AuthorizationService.ROLE_SPACE_ALL_READ
+                        : AuthorizationService.ROLE_SPACE_VIEWER;
+                String writeRole = openApi ? AuthorizationService.ROLE_SPACE_ALL_WRITE
+                        : AuthorizationService.ROLE_SPACE_EDITOR;
+                PreconditionUtils.checkArgument(readRole.equals(roleCode) || writeRole.equals(roleCode),
+                        "空间管理员只能添加空间读或空间写角色", HttpStatus.FORBIDDEN);
+                PreconditionUtils.checkArgument(assignment.getSpaceId() != null
+                                && managedSpaces.contains(assignment.getSpaceId()),
+                        "只能选择自己管理的空间", HttpStatus.FORBIDDEN);
+            }
             SysRole role = sysRoleMapper.selectOne(new LambdaQueryWrapper<SysRole>()
                     .eq(SysRole::getRoleCode, roleCode)
                     .last("limit 1"));
@@ -427,14 +531,59 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
                 }, Collectors.toList())));
     }
 
-    private AdminUserVO toAdminUserVO(User user, List<UserSpaceRoleVO> spaceRoles) {
+    private Set<Integer> managedSpacesForOperator(boolean admin) {
+        if (admin) {
+            return Set.of();
+        }
+        List<Integer> ids = authorizationService.managedSpaceIds();
+        if (ids == null || ids.isEmpty()) {
+            denyUserManagement();
+        }
+        return new HashSet<>(ids);
+    }
+
+    private boolean canViewUser(User user, List<UserSpaceRoleVO> roles, boolean admin,
+                                Set<Integer> managedSpaces) {
+        return admin || roles.stream().anyMatch(role -> managedSpaces.contains(role.getSpaceId()));
+    }
+
+    private boolean canEditUser(User user, List<UserSpaceRoleVO> roles, boolean admin,
+                                Set<Integer> managedSpaces) {
+        if (user.getId().equals(currentUserId()) || "admin".equalsIgnoreCase(user.getUsername())) {
+            return false;
+        }
+        if (admin) {
+            return true;
+        }
+        return canViewUser(user, roles, false, managedSpaces)
+                && roles.stream().noneMatch(role -> AuthorizationService.ROLE_SPACE_ADMIN.equals(role.getRoleCode())
+                        || AuthorizationService.ROLE_PLATFORM_ADMIN.equals(role.getRoleCode()));
+    }
+
+    private boolean canDeleteUser(User user, List<UserSpaceRoleVO> roles, boolean admin,
+                                  Set<Integer> managedSpaces) {
+        if (!canEditUser(user, roles, admin, managedSpaces)) {
+            return false;
+        }
+        return admin || (roles.size() == 1 && managedSpaces.contains(roles.get(0).getSpaceId()));
+    }
+
+    private void denyUserManagement() {
+        throw new BusinessException("无权管理该用户", ResultCode.NO_PERMISSION, HttpStatus.FORBIDDEN);
+    }
+
+    private AdminUserVO toAdminUserVO(User user, List<UserSpaceRoleVO> spaceRoles, boolean includeKey,
+                                       boolean admin, Set<Integer> managedSpaces) {
         return AdminUserVO.builder()
                 .id(user.getId())
                 .username(user.getUsername())
                 .userType(user.getUserType())
-                .openapiKey(user.getOpenapiKey())
+                .openapiKey(includeKey ? user.getOpenapiKey() : null)
+                .editable(canEditUser(user, spaceRoles, admin, managedSpaces))
+                .deletable(canDeleteUser(user, spaceRoles, admin, managedSpaces))
                 .picture(user.getPicture())
-                .spaceRoles(spaceRoles)
+                .spaceRoles(admin ? spaceRoles : spaceRoles.stream()
+                        .filter(role -> managedSpaces.contains(role.getSpaceId())).toList())
                 .createTime(user.getCreateTime())
                 .updateTime(user.getUpdateTime())
                 .build();

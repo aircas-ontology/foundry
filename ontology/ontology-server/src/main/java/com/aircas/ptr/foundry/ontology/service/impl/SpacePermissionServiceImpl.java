@@ -67,18 +67,31 @@ public class SpacePermissionServiceImpl implements SpacePermissionService {
     }
 
     @Override
-    public List<SpacePermissionVO> listSpaceUsers(Integer spaceId) {
+    public List<SpacePermissionVO> listSpaceUsers(Integer spaceId, String username, String userType,
+                                                 String roleCode) {
         authorizationService.requireSpaceManager(spaceId);
-        List<User> users = userMapper.selectList(new LambdaQueryWrapper<User>().orderByAsc(User::getId));
         Map<Integer, UserSpaceRole> byUser = userSpaceRoleMapper.selectList(new LambdaQueryWrapper<UserSpaceRole>()
                         .eq(UserSpaceRole::getSpaceId, spaceId))
                 .stream().collect(Collectors.toMap(UserSpaceRole::getUserId, b -> b, (a, b) -> a));
+        if (byUser.isEmpty()) {
+            return List.of();
+        }
+        List<User> users = userMapper.selectList(new LambdaQueryWrapper<User>()
+                .in(User::getId, byUser.keySet())
+                .like(username != null && !username.isBlank(), User::getUsername,
+                        username == null ? "" : username.trim())
+                .eq(userType != null && !userType.isBlank(), User::getUserType,
+                        userType == null ? "" : userType.trim().toUpperCase())
+                .orderByAsc(User::getId));
         Map<Long, SysRole> roles = loadRoles(byUser.values());
         return users.stream().map(user -> {
             UserSpaceRole binding = byUser.get(user.getId());
             SysRole role = binding == null ? null : roles.get(binding.getRoleId());
             return toVO(spaceId, user, binding, role);
-        }).toList();
+        }).filter(user -> roleCode == null || roleCode.isBlank()
+                || (user.getRoleCode() != null
+                && user.getRoleCode().toUpperCase().contains(roleCode.trim().toUpperCase())))
+                .toList();
     }
 
     @Override
@@ -86,6 +99,9 @@ public class SpacePermissionServiceImpl implements SpacePermissionService {
         authorizationService.requireSpaceManager(spaceId);
         User user = getUser(userId);
         UserSpaceRole binding = findBinding(spaceId, userId);
+        if (!authorizationService.isAdmin() && binding == null) {
+            denyOwnerOperation();
+        }
         SysRole role = binding == null ? null : roleMapper.selectById(binding.getRoleId());
         return toVO(spaceId, user, binding, role);
     }
@@ -118,12 +134,32 @@ public class SpacePermissionServiceImpl implements SpacePermissionService {
     public void updatePermission(Integer spaceId, Integer userId, SpacePermissionUpdateParam param) {
         authorizationService.requireSpaceManager(spaceId);
         User target = getUser(userId);
+        if (authorizationService.currentUser().getId().equals(userId)
+                || "admin".equalsIgnoreCase(target.getUsername())) {
+            denyOwnerOperation();
+        }
+        boolean admin = authorizationService.isAdmin();
+        UserSpaceRole existing = findBinding(spaceId, userId);
+        if (!admin) {
+            if (existing == null) {
+                denyOwnerOperation();
+            }
+            if (isProtectedForOwner(target) || authorizationService.currentUser().getId().equals(userId)) {
+                denyOwnerOperation();
+            }
+            String allowedRead = UserTypeEnum.OPENAPI_USER.getValue().equalsIgnoreCase(target.getUserType())
+                    ? AuthorizationService.ROLE_SPACE_ALL_READ : AuthorizationService.ROLE_SPACE_VIEWER;
+            String allowedWrite = UserTypeEnum.OPENAPI_USER.getValue().equalsIgnoreCase(target.getUserType())
+                    ? AuthorizationService.ROLE_SPACE_ALL_WRITE : AuthorizationService.ROLE_SPACE_EDITOR;
+            PreconditionUtils.checkArgument(allowedRead.equalsIgnoreCase(param.getRoleCode())
+                            || allowedWrite.equalsIgnoreCase(param.getRoleCode()),
+                    "空间管理员只能设置空间读或空间写角色", HttpStatus.FORBIDDEN);
+        }
         SysRole role = findRole(param.getRoleCode().trim().toUpperCase());
         PreconditionUtils.checkArgument(role != null, "角色不存在", HttpStatus.BAD_REQUEST);
         PreconditionUtils.checkArgument(!AuthorizationService.ROLE_PLATFORM_ADMIN.equals(role.getRoleCode()),
                 "平台管理员不能在空间中绑定，请在用户管理中设置", HttpStatus.BAD_REQUEST);
         validateRoleForUser(target, role);
-        UserSpaceRole existing = findBinding(spaceId, userId);
         SysRole existingRole = existing == null ? null : roleMapper.selectById(existing.getRoleId());
         boolean touchesSpaceAdmin = AuthorizationService.ROLE_SPACE_ADMIN.equals(role.getRoleCode())
                 || (existingRole != null
@@ -131,13 +167,6 @@ public class SpacePermissionServiceImpl implements SpacePermissionService {
         if (touchesSpaceAdmin && !authorizationService.isAdmin()) {
             throw new BusinessException("空间管理员只能由平台管理员调整",
                     ResultCode.NO_PERMISSION, HttpStatus.FORBIDDEN);
-        }
-        if (existingRole != null && AuthorizationService.ROLE_SPACE_ADMIN.equals(existingRole.getRoleCode())
-                && !AuthorizationService.ROLE_SPACE_ADMIN.equals(role.getRoleCode())) {
-            long adminCount = userSpaceRoleMapper.selectCount(new LambdaQueryWrapper<UserSpaceRole>()
-                    .eq(UserSpaceRole::getSpaceId, spaceId)
-                    .eq(UserSpaceRole::getRoleId, existingRole.getId()));
-            PreconditionUtils.checkArgument(adminCount > 1, "空间至少需要保留一个空间管理员", HttpStatus.BAD_REQUEST);
         }
         Integer operatorId = authorizationService.currentUser().getId();
         if (existing == null) {
@@ -157,6 +186,12 @@ public class SpacePermissionServiceImpl implements SpacePermissionService {
     @Override
     public void deletePermission(Integer spaceId, Integer userId) {
         authorizationService.requireSpaceManager(spaceId);
+        User target = getUser(userId);
+        if (authorizationService.currentUser().getId().equals(userId)
+                || "admin".equalsIgnoreCase(target.getUsername())
+                || (!authorizationService.isAdmin() && isProtectedForOwner(target))) {
+            denyOwnerOperation();
+        }
         UserSpaceRole existing = findBinding(spaceId, userId);
         if (existing == null) {
             return;
@@ -167,10 +202,6 @@ public class SpacePermissionServiceImpl implements SpacePermissionService {
                 throw new BusinessException("空间管理员只能由平台管理员调整",
                         ResultCode.NO_PERMISSION, HttpStatus.FORBIDDEN);
             }
-            long adminCount = userSpaceRoleMapper.selectCount(new LambdaQueryWrapper<UserSpaceRole>()
-                    .eq(UserSpaceRole::getSpaceId, spaceId)
-                    .eq(UserSpaceRole::getRoleId, role.getId()));
-            PreconditionUtils.checkArgument(adminCount > 1, "空间至少需要保留一个空间管理员", HttpStatus.BAD_REQUEST);
         }
         userSpaceRoleMapper.deleteById(existing.getId());
     }
@@ -179,6 +210,20 @@ public class SpacePermissionServiceImpl implements SpacePermissionService {
         User user = userMapper.selectById(userId);
         PreconditionUtils.checkNotNull(user, "用户不存在", HttpStatus.NOT_FOUND);
         return user;
+    }
+
+    private boolean isProtectedForOwner(User user) {
+        if (authorizationService.isAdmin(user.getId())) {
+            return true;
+        }
+        SysRole ownerRole = findRole(AuthorizationService.ROLE_SPACE_ADMIN);
+        return ownerRole != null && userSpaceRoleMapper.selectCount(new LambdaQueryWrapper<UserSpaceRole>()
+                .eq(UserSpaceRole::getUserId, user.getId())
+                .eq(UserSpaceRole::getRoleId, ownerRole.getId())) > 0;
+    }
+
+    private void denyOwnerOperation() {
+        throw new BusinessException("只能管理本空间的普通成员", ResultCode.NO_PERMISSION, HttpStatus.FORBIDDEN);
     }
 
     private UserSpaceRole findBinding(Integer spaceId, Integer userId) {

@@ -14,6 +14,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 @Tag(name = "空间权限管理")
@@ -39,8 +40,11 @@ public class OntologySpacePermissionController {
 
     @GetMapping("/spaces/{spaceId}/users")
     @Operation(summary = "查询空间用户权限")
-    public RestResult<?> listSpaceUsers(@PathVariable Integer spaceId) {
-        return RestResult.ofData(permissionService.listSpaceUsers(spaceId));
+    public RestResult<?> listSpaceUsers(@PathVariable Integer spaceId,
+                                        @RequestParam(required = false) String username,
+                                        @RequestParam(required = false) String userType,
+                                        @RequestParam(required = false) String roleCode) {
+        return RestResult.ofData(permissionService.listSpaceUsers(spaceId, username, userType, roleCode));
     }
 
     @GetMapping("/spaces/{spaceId}/users/{userId}")

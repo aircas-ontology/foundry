@@ -10,7 +10,6 @@ import co.elastic.clients.elasticsearch.core.search.SourceConfig;
 import co.elastic.clients.elasticsearch.core.search.SourceFilter;
 import com.aircas.ptr.foundry.common.base.ResultCode;
 import com.aircas.ptr.foundry.common.exception.BusinessException;
-import com.aircas.ptr.foundry.ontology.context.UserContextHolder;
 import com.aircas.ptr.foundry.ontology.model.dto.elasticsearch.EsOntologyInstanceDTO;
 import com.aircas.ptr.foundry.ontology.model.dto.elasticsearch.EsOntologyLinkGroupDTO;
 import com.aircas.ptr.foundry.ontology.model.dto.elasticsearch.EsOntologyMetaDTO;
@@ -27,6 +26,7 @@ import org.springframework.stereotype.Service;
 
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -116,30 +116,40 @@ public class GlobalSearchServiceImpl implements GlobalSearchService {
                 : Math.min(param.getSize(), MAX_SIZE);
         List<String> indices = resolveIndices(param.getSearchType());
         String escapedKeyword = escapeQuery(param.getKeyword());
-        // 可见范围：平台管理员不限；其余用户 = 角色绑定的空间 + 其本人创建的主题（及主题下内容）
-        var userContext = UserContextHolder.get();
-        String username = userContext == null ? null : userContext.getUsername();
-        List<Integer> visibleSpaceIds = authorizationService.visibleSpaceIds();
-        List<Long> accessibleIds = visibleSpaceIds == null ? null
-                : resolveAccessibleSpaceIds(visibleSpaceIds, username);
-        if (accessibleIds != null && accessibleIds.isEmpty()) {
+        Map<AuthorizationService.ResourceType, List<Integer>> readableIds =
+                new EnumMap<>(AuthorizationService.ResourceType.class);
+        Map<String, List<FieldValue>> scopeByIndex = new HashMap<>();
+        List<String> searchableIndices = new ArrayList<>();
+        for (String index : indices) {
+            AuthorizationService.ResourceType resourceType = resourceTypeForIndex(index);
+            if (!readableIds.containsKey(resourceType)) {
+                readableIds.put(resourceType, authorizationService.readableSpaceIds(resourceType));
+            }
+            List<Integer> ids = readableIds.get(resourceType);
+            if (ids != null && ids.isEmpty()) {
+                continue;
+            }
+            searchableIndices.add(index);
+            scopeByIndex.put(index, ids == null ? null
+                    : ids.stream().map(id -> FieldValue.of(id.longValue())).toList());
+        }
+        if (searchableIndices.isEmpty()) {
             return List.of();
         }
-        List<FieldValue> scopeIds = accessibleIds == null ? null
-                : accessibleIds.stream().map(FieldValue::of).toList();
         SearchRequest request = SearchRequest.of(b -> b
-                .index(indices)
+                .index(searchableIndices)
                 .size(size)
                 .source(includeSource(SOURCE_FIELDS))
                 .query(q -> q.bool(bool -> {
-                    indices.forEach(index -> {
+                    searchableIndices.forEach(index -> {
                         List<String> fields = INDEX_SEARCH_FIELDS.get(index);
                         bool.should(sh -> sh.bool(inner -> {
                             inner.must(m -> m.term(t -> t.field("_index").value(index)))
                                     .must(buildPhraseBoostQuery(fields, escapedKeyword));
-                            String spaceField = scopeIds == null ? null : INDEX_SPACE_FIELD.get(index);
-                            if (spaceField != null) {
-                                inner.filter(f -> f.terms(t -> t.field(spaceField).terms(v -> v.value(scopeIds))));
+                            List<FieldValue> scopeIds = scopeByIndex.get(index);
+                            if (scopeIds != null) {
+                                inner.filter(f -> f.terms(t -> t.field(INDEX_SPACE_FIELD.get(index))
+                                        .terms(v -> v.value(scopeIds))));
                             }
                             return inner;
                         }));
@@ -194,42 +204,14 @@ public class GlobalSearchServiceImpl implements GlobalSearchService {
         return List.of(index);
     }
 
-    /**
-     * 有角色绑定空间的用户可见 space id 集合：绑定空间本身 + 该用户创建的全部主题。
-     * <p>
-     * 主题与空间同为 ontology_space 的行（type=1），无父子外键，只能按 username 圈定本人主题；
-     * 主题下的对象/属性/实例/关系分组按其 space id 字段（= 主题 id）归属，故并入同一集合过滤。
-     */
-    private List<Long> resolveAccessibleSpaceIds(List<Integer> visibleSpaceIds, String username) {
-        List<Long> ids = new ArrayList<>();
-        for (Integer spaceId : visibleSpaceIds) {
-            if (spaceId != null) {
-                ids.add(spaceId.longValue());
-            }
+    private static AuthorizationService.ResourceType resourceTypeForIndex(String index) {
+        if (index.equals(indexNameOf(EsOntologySpaceDTO.class))) {
+            return AuthorizationService.ResourceType.SPACE;
         }
-        if (username == null || username.isBlank()) {
-            return ids;
+        if (index.equals(indexNameOf(EsOntologyLinkGroupDTO.class))) {
+            return AuthorizationService.ResourceType.RELATION;
         }
-        SearchRequest request = SearchRequest.of(b -> b
-                .index(indexNameOf(EsOntologySpaceDTO.class))
-                .size(MAX_SIZE)
-                .source(includeSource(List.of("id")))
-                .query(q -> q.bool(bool -> bool
-                        .filter(f -> f.term(t -> t.field("type").value(SPACE_TYPE_TOPIC)))
-                        .filter(f -> f.term(t -> t.field("username").value(username))))));
-        try {
-            SearchResponse<Map> response = elasticsearchClient.search(request, Map.class);
-            for (Hit<Map> hit : response.hits().hits()) {
-                Long topicId = hit.source() == null ? null : longOf(hit.source().get("id"));
-                if (topicId != null && !ids.contains(topicId)) {
-                    ids.add(topicId);
-                }
-            }
-        } catch (IOException e) {
-            log.error("检索用户可见主题失败, username={}", username, e);
-            throw new BusinessException("全局检索失败：" + e.getMessage(), ResultCode.ERROR);
-        }
-        return ids;
+        return AuthorizationService.ResourceType.OBJECT;
     }
 
     private static boolean isPropertyIndex(String index) {

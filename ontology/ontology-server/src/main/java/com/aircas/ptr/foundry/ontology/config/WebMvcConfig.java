@@ -17,6 +17,8 @@ public class WebMvcConfig implements WebMvcConfigurer {
         registry.addInterceptor(authInterceptor)
                 .addPathPatterns("/**")
                 .excludePathPatterns(
+                        // 异步执行器回调没有用户 JWT；产品规则允许其绕过用户登录拦截器，
+                        // 控制器有意不加空间权限注解，也不作为 MCP/OpenAPI 工具开放。
                         "/function/callback",
                         "/user/login",
                         // MCP 端点由 McpServiceTokenFilter 做服务令牌校验，不走用户 JWT 拦截器。

@@ -59,14 +59,24 @@ public class DatasourceMcpTools implements McpTools {
             .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
 
     @Tool(description = """
-            按关键词查询平台已配置的数据源（数据库连接）列表。
-            当用户需要选择数据源、查看有哪些可用数据源，或询问"有哪些数据库""某某数据源是否存在"时使用。
+            按空间查询可用数据源：该空间有预置绑定时只查询绑定的数据源；没有绑定时查询公用数据源。
+            选择数据源时先调用本工具，后续扫描仍传同一 spaceId 和返回的数据源 id。
             返回数据源的名称、类型、主机、端口、数据库名、Schema 及描述等信息（不含密码等敏感字段）。
-            关键词为空时返回全部启用中的数据源。
+            关键词为空时返回该范围内全部启用中的数据源；绑定存在但关键词不匹配时不回退公用数据源。
             """)
     public List<DatasourceConnectionVO> searchDatasources(
             @ToolParam(description = "对象空间 id（spaceId），必传") Integer spaceId,
             @ToolParam(description = "搜索关键词，可为空；按数据源名称或数据库类型模糊匹配，为空时返回全部启用数据源", required = false) String keyword) {
+        requireNonNull(spaceId, "spaceId（对象空间 id）");
+        return datasourceConnectionService.searchAvailableBySpace(spaceId, keyword);
+    }
+
+    @Tool(description = """
+            查询公用数据源目录（space_id 为空），无需空间 id。仅查询启用的数据源，不返回预置绑定空间的数据源。
+            公用数据源的创建、编辑和删除使用本工具返回的 id；空间内选源请使用 searchDatasources。
+            """)
+    public List<DatasourceConnectionVO> searchPublicDatasources(
+            @ToolParam(description = "搜索关键词，可为空", required = false) String keyword) {
         return datasourceConnectionService.searchByKeyword(keyword);
     }
 
@@ -79,6 +89,7 @@ public class DatasourceMcpTools implements McpTools {
     public List<TableCommentVO> scanTableComments(
             @ToolParam(description = "对象空间 id（spaceId），必传") Integer spaceId,
             @ToolParam(description = "数据源 id（datasource_connection 表主键）") Integer datasourceId) {
+        spaceAccessGuard.requireAvailableDatasourceInSpace(datasourceId, spaceId);
         return datasourceConnectionService.listTableComments(datasourceId);
     }
 
@@ -93,15 +104,16 @@ public class DatasourceMcpTools implements McpTools {
             @ToolParam(description = "对象空间 id（spaceId），必传") Integer spaceId,
             @ToolParam(description = "数据源 id（datasource_connection 表主键）") Integer datasourceId,
             @ToolParam(description = "表名（区分大小写，需与 scanTableComments 返回的 tableName 一致）") String tableName) {
+        spaceAccessGuard.requireAvailableDatasourceInSpace(datasourceId, spaceId);
         return datasourceConnectionService.listTableColumns(datasourceId, tableName);
     }
 
     // ==================== 数据源连接配置管理（/datasource/connection） ====================
 
     @Tool(description = """
-            分页查询数据源连接配置列表（管理端完整视图）。
+            分页查询公用数据源连接配置列表（space_id 为空，管理端完整视图）。无需空间 id。
             当用户需要管理数据源（查看含禁用在内的全部数据源、核对 JDBC URL / 驱动 / 用户名等连接配置）时使用；
-            只需给 Agent 挑选启用数据源时用 searchDatasources 更轻量。
+            只需查看启用中的公用数据源时用 searchPublicDatasources 更轻量；空间内选源用 searchDatasources。
             参数：keyword 按名称/数据库类型模糊匹配，可为空；status 过滤状态（1=启用，0=禁用，不传查全部）；
             pageNum 页码从 1 开始（默认 1）；pageSize 每页条数（默认 20）。
             返回 MyBatis-Plus 分页对象：records 为数据源列表（含 id、spaceId、name、dbType、driverClass、jdbcUrl、
@@ -109,7 +121,6 @@ public class DatasourceMcpTools implements McpTools {
             任何查询都不返回密码。records 为空数组表示无匹配数据源。按更新时间倒序。
             """)
     public IPage<DatasourceConnectionItemVO> pageDatasources(
-            @ToolParam(description = "对象空间 id（spaceId），必传") Integer spaceId,
             @ToolParam(description = "关键词：按数据源名称或数据库类型模糊匹配，可为空", required = false) String keyword,
             @ToolParam(description = "状态过滤：1=启用，0=禁用；不传查全部", required = false) Integer status,
             @ToolParam(description = "页码，从 1 开始，默认 1", required = false) Integer pageNum,
@@ -120,39 +131,36 @@ public class DatasourceMcpTools implements McpTools {
     }
 
     @Tool(description = """
-            查询单个数据源连接配置的完整信息（编辑回显用）。
+            查询单个公用数据源连接配置的完整信息（编辑回显用）。预置的空间绑定数据源不可通过此工具查询。
             当用户需要查看某个数据源的详细连接配置（JDBC URL、驱动类、用户名、schema、状态等）时使用。
             返回该数据源的完整配置 VO（含 id、spaceId、name、dbType、driverClass、jdbcUrl、host、port、
             dbName、schemaName、username、description、status、创建/更新时间），不返回密码。
             id 不存在时抛业务异常（404 语义）。
             """)
     public DatasourceConnectionItemVO getDatasourceDetail(
-            @ToolParam(description = "对象空间 id（spaceId），必传") Integer spaceId,
             @ToolParam(description = "数据源 id（datasource_connection 表主键，数字字符串）") String id) {
         Integer datasourceId = parseId(id, "数据源 id");
-        spaceAccessGuard.requireDatasourceInSpace(datasourceId, spaceId);
+        spaceAccessGuard.requirePublicDatasource(datasourceId);
         return datasourceConnectionService.getDatasource(datasourceId);
     }
 
     @Tool(description = """
-            新增数据源连接配置（写操作：向主库 ontology.datasource_connection 插入一条记录）。
+            新增公用数据源连接配置（写操作：向主库 ontology.datasource_connection 插入 space_id 为空的记录）。
             当用户要接入一个新的外部数据库时使用；建议先用 testDatasourceConnection 试连成功后再保存。
             paramJson 为 JSON 对象字符串，字段：
             - name：数据源名称，必填，最长 128 字（允许重名）；
             - dbType：数据库类型，必填，POSTGRESQL / MYSQL / MARIADB / ORACLE / SQLSERVER / SQLITE 等，不区分大小写（落库统一转大写）；
             - jdbcUrl：完整 JDBC URL，必填，如 jdbc:postgresql://host:5432/dbname；
             - username：连接用户名，除 SQLITE 外必填；password：连接密码，除 SQLITE 外新增必填。SQLITE 走库文件建连、没有账号密码，两者都不用传（服务端落空串）；
-            - spaceId：归属对象空间 id，可选（每个空间至多一条数据源记录，重复报错）；
             - driverClass：JDBC 驱动类全限定名，可选（留空依赖驱动 SPI 自动注册）；
             - host / port / dbName：冗余展示字段，可选；schemaName：可选，留空按厂商缺省（PG=public、SQLServer=dbo、Oracle=用户名）；
             - description：描述，可选；status：1 启用 0 禁用，可选，不传按启用落库。
             id 与创建/更新时间由后台生成，不接受传入。返回落库后的完整配置 VO（不含密码）。
             """)
     public DatasourceConnectionItemVO createDatasource(
-            @ToolParam(description = "对象空间 id（spaceId），必传") Integer spaceId,
             @ToolParam(description = "数据源连接配置 JSON 对象字符串，如 {\"name\":\"生产库\",\"dbType\":\"POSTGRESQL\",\"jdbcUrl\":\"jdbc:postgresql://h:5432/db\",\"username\":\"u\",\"password\":\"p\"}") String paramJson) {
         DatasourceConnectionParam param = parseParam(paramJson, DatasourceConnectionParam.class, "paramJson");
-        param.setSpaceId(spaceId);
+        param.setSpaceId(null);
         requireNotBlank(param.getName(), "name（数据源名称）");
         requireNotBlank(param.getDbType(), "dbType（数据库类型）");
         requireNotBlank(param.getJdbcUrl(), "jdbcUrl（JDBC URL）");
@@ -166,23 +174,22 @@ public class DatasourceMcpTools implements McpTools {
     }
 
     @Tool(description = """
-            修改数据源连接配置（写操作：按入参覆盖库中记录）。
+            修改公用数据源连接配置（写操作：按入参覆盖库中记录）。预置的空间绑定数据源不可通过此工具修改。
             当用户要改数据源的连接地址、账号、schema、描述或启停状态时使用。
             注意覆盖语义：除密码外其余字段一律按入参覆盖，JSON 里给空值就是清空该列（如 description、schemaName），
             所以应先 getDatasourceDetail 取回现值、改动目标字段后整体传入；
             password 留空/不传表示沿用库中原密码（密码任何查询接口都不返回）。
             paramJson 字段同 createDatasource：name / dbType / jdbcUrl 必填，username 除 SQLITE 外必填（SQLITE 不用传、落空串），
-            spaceId / driverClass / host / port / dbName / schemaName / description / status 可选。
+            driverClass / host / port / dbName / schemaName / description / status 可选；传入的 spaceId 不用于绑定。
             返回修改后的完整配置 VO（不含密码）；id 不存在时抛业务异常。
             """)
     public DatasourceConnectionItemVO updateDatasource(
-            @ToolParam(description = "对象空间 id（spaceId），必传") Integer spaceId,
             @ToolParam(description = "要修改的数据源 id（数字字符串）") String id,
             @ToolParam(description = "数据源连接配置 JSON 对象字符串（除 password 外按入参覆盖，password 留空沿用原密码）") String paramJson) {
         Integer datasourceId = parseId(id, "数据源 id");
-        spaceAccessGuard.requireDatasourceInSpace(datasourceId, spaceId);
+        spaceAccessGuard.requirePublicDatasource(datasourceId);
         DatasourceConnectionParam param = parseParam(paramJson, DatasourceConnectionParam.class, "paramJson");
-        param.setSpaceId(spaceId);
+        param.setSpaceId(null);
         requireNotBlank(param.getName(), "name（数据源名称）");
         requireNotBlank(param.getDbType(), "dbType（数据库类型）");
         requireNotBlank(param.getJdbcUrl(), "jdbcUrl（JDBC URL）");
@@ -193,17 +200,16 @@ public class DatasourceMcpTools implements McpTools {
     }
 
     @Tool(description = """
-            删除数据源连接配置（写操作：物理删除，不可逆）。
+            删除公用数据源连接配置（写操作：物理删除，不可逆）。预置的空间绑定数据源不可通过此工具删除。
             当用户明确要移除某个数据源配置时使用。只删除平台里的连接配置记录，不会动外部数据库本身；
             没有表引用本记录主键，删除不留悬挂引用。
             若只是临时下架，应改用 updateDatasource 把 status 置 0（禁用后 Agent 数据源检索不再返回该条），而不是删除。
             返回删除结果说明；id 不存在时抛业务异常。
             """)
     public String deleteDatasource(
-            @ToolParam(description = "对象空间 id（spaceId），必传") Integer spaceId,
             @ToolParam(description = "要删除的数据源 id（数字字符串）") String id) {
         Integer datasourceId = parseId(id, "数据源 id");
-        spaceAccessGuard.requireDatasourceInSpace(datasourceId, spaceId);
+        spaceAccessGuard.requirePublicDatasource(datasourceId);
         datasourceConnectionService.deleteDatasource(datasourceId);
         return "数据源删除成功（物理删除连接配置），id=" + datasourceId;
     }
@@ -264,7 +270,7 @@ public class DatasourceMcpTools implements McpTools {
             @ToolParam(description = "对象空间 id（spaceId），必传") Integer spaceId,
             @ToolParam(description = "数据源 id（datasource_connection 表主键，数字字符串）") String id) {
         Integer datasourceId = parseId(id, "数据源 id");
-        spaceAccessGuard.requireDatasourceInSpace(datasourceId, spaceId);
+        spaceAccessGuard.requireAvailableDatasourceInSpace(datasourceId, spaceId);
         return datasourceConnectionService.listSchemasByDatasource(datasourceId);
     }
 
@@ -279,7 +285,7 @@ public class DatasourceMcpTools implements McpTools {
             @ToolParam(description = "外部库 schema 名（MySQL/MariaDB 上作为 catalog；其余厂商作为 schema 参数）") String schemaName) {
         requireNotBlank(schemaName, "schemaName（外部库 schema 名）");
         Integer datasourceId = parseId(id, "数据源 id");
-        spaceAccessGuard.requireDatasourceInSpace(datasourceId, spaceId);
+        spaceAccessGuard.requireAvailableDatasourceInSpace(datasourceId, spaceId);
         return datasourceConnectionService.listTablesWithColumnCountByDatasource(datasourceId, schemaName);
     }
 
@@ -297,13 +303,13 @@ public class DatasourceMcpTools implements McpTools {
             @ToolParam(description = "表名集合：JSON 数组字符串如 [\"ship\",\"ship_weapon\"]，或逗号分隔串；区分大小写") String tableNames) {
         requireNotBlank(schemaName, "schemaName（外部库 schema 名）");
         Integer datasourceId = parseId(id, "数据源 id");
-        spaceAccessGuard.requireDatasourceInSpace(datasourceId, spaceId);
+        spaceAccessGuard.requireAvailableDatasourceInSpace(datasourceId, spaceId);
         return datasourceConnectionService.listTablesDetailByDatasource(datasourceId, schemaName,
                 parseTableNames(tableNames));
     }
 
     @Tool(description = """
-            测试数据源连通性（只读：建立一次 JDBC 连接读取数据库产品名与版本后关闭，不执行 SQL、不写库）。
+            测试公用数据源连通性（只读：建立一次 JDBC 连接读取数据库产品名与版本后关闭，不执行 SQL、不写库）。无需空间 id，已保存的空间绑定数据源不可通过此工具测试。
             当用户保存新数据源前想先验证连接参数，或编辑已有数据源后想复测时使用。
             两种用法：
             1) 只传 id：用库中已存配置直接试连；
@@ -313,7 +319,6 @@ public class DatasourceMcpTools implements McpTools {
             返回数据库产品名与版本字符串，如 "PostgreSQL 14.5"；连接失败抛业务异常并带原因。
             """)
     public String testDatasourceConnection(
-            @ToolParam(description = "对象空间 id（spaceId），必传") Integer spaceId,
             @ToolParam(description = "已保存的数据源 id（数字字符串），可不传", required = false) String id,
             @ToolParam(description = "连接配置 JSON 对象字符串（只传需覆盖的字段），可不传；与 id 至少传一个", required = false) String paramJson) {
         if (StringUtils.isBlank(id) && StringUtils.isBlank(paramJson)) {
@@ -321,12 +326,12 @@ public class DatasourceMcpTools implements McpTools {
         }
         Integer datasourceId = StringUtils.isBlank(id) ? null : parseId(id, "数据源 id");
         if (datasourceId != null) {
-            spaceAccessGuard.requireDatasourceInSpace(datasourceId, spaceId);
+            spaceAccessGuard.requirePublicDatasource(datasourceId);
         }
         DatasourceConnectionParam param = StringUtils.isBlank(paramJson) ? null
                 : parseParam(paramJson, DatasourceConnectionParam.class, "paramJson");
         if (param != null) {
-            param.setSpaceId(spaceId);
+            param.setSpaceId(null);
         }
         return datasourceConnectionService.testConnection(datasourceId, param);
     }
@@ -419,7 +424,7 @@ public class DatasourceMcpTools implements McpTools {
             paramJson 为 JSON 对象字符串，字段：
             - spaceId：对象空间 id，必填；
             - datasourceId：数据源 id（datasource_connection.id），可选：仅当请求里还有列没带 dataType 时，
-              才用这条数据源连外部库补扫类型与列注释（不要求 spaceId 已绑定数据源）；不传则回落到 spaceId 绑定的那条；
+              才用这条数据源连外部库补扫类型与列注释（需符合该空间绑定优先、否则公用的选源规则）；不传则回落到 spaceId 绑定的那条；
               两者都没有时不扫描，未带 dataType 的列落 String；
             - schemaName：外部库 schema 名，必填（与第②③步一致；需要补扫时用它，同时随管道消息标明源 schema）；
             - displayName：对象中文名，必填；apiName：对象 api 名，必填，须匹配 ^[a-zA-Z_$][a-zA-Z0-9_$]{0,62}$，同时作为主表物理表名；
