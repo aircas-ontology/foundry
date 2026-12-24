@@ -151,6 +151,7 @@ public class OntologyMetaController {
     public RestResult updateMeta(@RequestBody @Valid OntologyUpdateParam updateParam) {
         ontologyMetaService.updateMeta(updateParam);
         return RestResult.success();
+
     }
 
 
