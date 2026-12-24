@@ -752,6 +752,36 @@ public class AuthorizationService {
                 .collect(java.util.stream.Collectors.toList());
     }
 
+    /** 返回指定资源可读的空间 ID；平台管理员返回 null 表示全部。写权限同时具有读取能力。 */
+    public List<Integer> readableSpaceIds(ResourceType resourceType) {
+        User user = currentUser();
+        if (!isOpenApiKeyRequest() && isAdmin(user.getId())) {
+            return null;
+        }
+        List<UserSpaceRole> bindings = userSpaceRoleMapper.selectList(new LambdaQueryWrapper<UserSpaceRole>()
+                .eq(UserSpaceRole::getUserId, user.getId())
+                .isNotNull(UserSpaceRole::getSpaceId));
+        if (bindings.isEmpty()) {
+            return List.of();
+        }
+        List<Long> permissionIds = sysPermissionMapper.selectList(new LambdaQueryWrapper<SysPermission>()
+                        .in(SysPermission::getPermissionCode,
+                                resourceType.name() + "_READ", resourceType.name() + "_WRITE"))
+                .stream().map(SysPermission::getId).toList();
+        if (permissionIds.isEmpty()) {
+            return List.of();
+        }
+        Set<Long> readableRoleIds = sysRolePermissionMapper.selectList(new LambdaQueryWrapper<SysRolePermission>()
+                        .in(SysRolePermission::getPermissionId, permissionIds))
+                .stream().map(SysRolePermission::getRoleId)
+                .collect(java.util.stream.Collectors.toSet());
+        return bindings.stream()
+                .filter(binding -> readableRoleIds.contains(binding.getRoleId()))
+                .map(UserSpaceRole::getSpaceId)
+                .distinct()
+                .toList();
+    }
+
     /** 返回当前用户作为空间管理员的空间 ID；平台管理员返回 null 表示全部。 */
     public List<Integer> managedSpaceIds() {
         User user = currentUser();

@@ -49,15 +49,19 @@ public class McpToolSpaceAuthorizationAspect {
     @Around("@annotation(org.springframework.ai.tool.annotation.Tool)")
     public Object authorizeTool(ProceedingJoinPoint joinPoint) throws Throwable {
         var userContext = UserContextHolder.get();
-        if (userContext == null) {
+        if (userContext == null || userContext.getUserId() == null) {
             throw new BusinessException("MCP 工具调用缺少用户身份",
                     ResultCode.UNAUTHORIZED, HttpStatus.UNAUTHORIZED);
         }
 
         MethodSignature signature = (MethodSignature) joinPoint.getSignature();
         String className = ClassUtils.getUserClass(joinPoint.getTarget()).getSimpleName();
+        String methodName = signature.getMethod().getName();
+        if (McpToolPermissionRegistry.isUserOnly(className, methodName)) {
+            return joinPoint.proceed();
+        }
         McpToolPermissionRegistry.Requirement requirement =
-                McpToolPermissionRegistry.find(className, signature.getMethod().getName());
+                McpToolPermissionRegistry.find(className, methodName);
         if (requirement == null) {
             if (spaceAccessGuard.unrestricted()) {
                 return joinPoint.proceed();
@@ -219,7 +223,7 @@ public class McpToolSpaceAuthorizationAspect {
                             ResultCode.PARAM_ERROR, HttpStatus.BAD_REQUEST);
                 }
             } else if (isDatasourceIdName(key) && isIntegerValue(value)) {
-                spaceAccessGuard.requireDatasourceInSpace(integerValue(value), spaceId);
+                spaceAccessGuard.requireAvailableDatasourceInSpace(integerValue(value), spaceId);
             } else if (isContainerKeyName(key)) {
                 inspectTextValues(value, text -> spaceAccessGuard.requireContainerInSpace(text, spaceId));
             } else if (isGroupIdName(key)) {
@@ -234,7 +238,7 @@ public class McpToolSpaceAuthorizationAspect {
 
     private void checkNamedNumber(String name, int value, int spaceId) {
         if (isDatasourceIdName(name)) {
-            spaceAccessGuard.requireDatasourceInSpace(value, spaceId);
+            spaceAccessGuard.requireAvailableDatasourceInSpace(value, spaceId);
         }
     }
 

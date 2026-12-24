@@ -31,6 +31,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.Locale;
 import java.util.stream.Collectors;
 
 @Service
@@ -44,12 +45,29 @@ public class RoleServiceImpl extends ServiceImpl<SysRoleMapper, SysRole> impleme
     private final AuthorizationService authorizationService;
 
     @Override
-    public List<RoleVO> list(String roleType) {
-        authorizationService.requireAdmin();
-        List<SysPermission> allPermissions = loadAllPermissions();
+    public List<RoleVO> list(String roleType, String roleCode, String roleName) {
+        boolean admin = authorizationService.isAdmin();
+        if (!admin) {
+            List<Integer> managedSpaceIds = authorizationService.managedSpaceIds();
+            PreconditionUtils.checkArgument(managedSpaceIds != null && !managedSpaceIds.isEmpty(),
+                    "只有平台管理员或空间管理员可以查看角色", HttpStatus.FORBIDDEN);
+        }
+        List<SysPermission> allPermissions = admin ? loadAllPermissions() : List.of();
         String normalizedRoleType = roleType == null || roleType.isBlank() ? null : roleType.trim().toUpperCase();
-        return roleMapper.selectList(new LambdaQueryWrapper<SysRole>()
-                        .eq(normalizedRoleType != null, SysRole::getRoleType, normalizedRoleType)
+        LambdaQueryWrapper<SysRole> query = new LambdaQueryWrapper<SysRole>()
+                        .eq(normalizedRoleType != null, SysRole::getRoleType, normalizedRoleType);
+        if (!admin) {
+            query.in(SysRole::getRoleCode, List.of(
+                    AuthorizationService.ROLE_SPACE_VIEWER,
+                    AuthorizationService.ROLE_SPACE_EDITOR,
+                    AuthorizationService.ROLE_SPACE_ALL_READ,
+                    AuthorizationService.ROLE_SPACE_ALL_WRITE));
+        }
+        return roleMapper.selectList(query
+                        .like(roleCode != null && !roleCode.isBlank(), SysRole::getRoleCode,
+                                roleCode == null ? "" : roleCode.trim().toUpperCase(Locale.ROOT))
+                        .like(roleName != null && !roleName.isBlank(), SysRole::getRoleName,
+                                roleName == null ? "" : roleName.trim())
                         .orderByAsc(SysRole::getRoleType)
                         .orderByAsc(SysRole::getId))
                 .stream().map(role -> toVO(role, allPermissions)).toList();

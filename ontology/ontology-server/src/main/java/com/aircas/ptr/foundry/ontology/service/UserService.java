@@ -8,6 +8,7 @@ import com.aircas.ptr.foundry.ontology.model.param.UserCreateParam;
 import com.aircas.ptr.foundry.ontology.model.param.UserLoginParam;
 import com.aircas.ptr.foundry.ontology.model.po.User;
 import com.aircas.ptr.foundry.ontology.model.vo.AdminUserVO;
+import com.aircas.ptr.foundry.ontology.model.vo.UserAssignableRoleVO;
 import com.aircas.ptr.foundry.ontology.model.vo.UserLoginDataVO;
 import com.baomidou.mybatisplus.spring.service.IService;
 
@@ -22,7 +23,11 @@ public interface UserService extends IService<User> {
 
     void create(@Valid UserCreateParam param);
 
-    List<AdminUserVO> adminList(String keyword);
+    List<AdminUserVO> adminList(String username, String userType, Integer spaceId, String roleCode);
+
+    AdminUserVO adminDetail(Integer userId);
+
+    List<UserAssignableRoleVO> assignableRoles(String userType);
 
     AdminUserVO adminCreate(@Valid AdminUserCreateParam param);
 
@@ -31,4 +36,6 @@ public interface UserService extends IService<User> {
     void adminDelete(Integer userId);
 
     void resetPassword(Integer userId, @Valid AdminUserPasswordParam param);
+
+    void changeOwnPassword(String oldPassword, String newPassword);
 }

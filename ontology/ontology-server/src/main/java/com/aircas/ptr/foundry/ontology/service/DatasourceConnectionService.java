@@ -22,12 +22,15 @@ import java.util.List;
 public interface DatasourceConnectionService extends IService<DatasourceConnection> {
 
     /**
-     * 按关键词查询启用中（status=1）的数据源连接配置。
+     * 按关键词查询启用中的公用数据源连接配置（space_id 为空）。
      *
-     * @param keyword 搜索关键词，可为空（空则返回全部启用数据源）；按名称 / 数据库类型模糊匹配
+     * @param keyword 搜索关键词，可为空（空则返回全部启用的公用数据源）；按名称 / 数据库类型模糊匹配
      * @return 数据源列表（仅暴露 Agent 所需核心字段，不含密码等敏感信息）
      */
     List<DatasourceConnectionVO> searchByKeyword(String keyword);
+
+    /** 按空间选择数据源：有绑定只返回该空间的数据源，否则返回公用数据源。 */
+    List<DatasourceConnectionVO> searchAvailableBySpace(Integer spaceId, String keyword);
 
     /**
      * 分页查询数据源连接配置（管理端列表，含 jdbcUrl / driverClass / username 等完整字段，不含密码）。

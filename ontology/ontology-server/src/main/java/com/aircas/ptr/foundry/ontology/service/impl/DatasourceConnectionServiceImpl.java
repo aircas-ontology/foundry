@@ -101,8 +101,25 @@ public class DatasourceConnectionServiceImpl
 
     @Override
     public List<DatasourceConnectionVO> searchByKeyword(String keyword) {
-        List<DatasourceConnection> list = baseMapper.searchByKeyword(keyword);
-        return list.stream().map(this::toVO).toList();
+        return searchDatasourceConnections(null, keyword).stream().map(this::toVO).toList();
+    }
+
+    @Override
+    public List<DatasourceConnectionVO> searchAvailableBySpace(Integer spaceId, String keyword) {
+        PreconditionUtils.checkNotNull(spaceId, "spaceId is null", HttpStatus.BAD_REQUEST);
+        Integer sourceSpaceId = existsBySpace(spaceId) ? spaceId : null;
+        return searchDatasourceConnections(sourceSpaceId, keyword).stream().map(this::toVO).toList();
+    }
+
+    private List<DatasourceConnection> searchDatasourceConnections(Integer sourceSpaceId, String keyword) {
+        return baseMapper.selectList(new LambdaQueryWrapper<DatasourceConnection>()
+                .eq(sourceSpaceId != null, DatasourceConnection::getSpaceId, sourceSpaceId)
+                .isNull(sourceSpaceId == null, DatasourceConnection::getSpaceId)
+                .eq(DatasourceConnection::getStatus, STATUS_ENABLED)
+                .and(StringUtils.isNotBlank(keyword), q -> q
+                        .like(DatasourceConnection::getName, keyword)
+                        .or().like(DatasourceConnection::getDbType, keyword))
+                .orderByDesc(DatasourceConnection::getUpdateTime));
     }
 
     @Override

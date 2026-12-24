@@ -10,7 +10,7 @@ import com.baomidou.mybatisplus.spring.service.IService;
 import java.util.List;
 
 public interface RoleService extends IService<SysRole> {
-    List<RoleVO> list(String roleType);
+    List<RoleVO> list(String roleType, String roleCode, String roleName);
 
     RoleVO create(RoleCreateParam param);
 

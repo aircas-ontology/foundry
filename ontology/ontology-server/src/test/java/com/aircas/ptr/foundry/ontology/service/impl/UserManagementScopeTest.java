@@ -1,0 +1,214 @@
+package com.aircas.ptr.foundry.ontology.service.impl;
+
+import com.aircas.ptr.foundry.ontology.context.UserContextHolder;
+import com.aircas.ptr.foundry.common.exception.BusinessException;
+import com.aircas.ptr.foundry.ontology.model.dto.UserContextDTO;
+import com.aircas.ptr.foundry.ontology.model.param.AdminUserCreateParam;
+import com.aircas.ptr.foundry.ontology.model.param.AdminUserUpdateParam;
+import com.aircas.ptr.foundry.ontology.model.param.UserSpaceRoleParam;
+import com.aircas.ptr.foundry.ontology.model.po.OntologySpace;
+import com.aircas.ptr.foundry.ontology.model.po.SysRole;
+import com.aircas.ptr.foundry.ontology.model.po.User;
+import com.aircas.ptr.foundry.ontology.model.po.UserSpaceRole;
+import com.aircas.ptr.foundry.ontology.model.vo.AdminUserVO;
+import com.aircas.ptr.foundry.ontology.repository.mainMapper.OntologySpaceMapper;
+import com.aircas.ptr.foundry.ontology.repository.mainMapper.SysRoleMapper;
+import com.aircas.ptr.foundry.ontology.repository.mainMapper.UserMapper;
+import com.aircas.ptr.foundry.ontology.repository.mainMapper.UserSpaceRoleMapper;
+import com.aircas.ptr.foundry.ontology.service.AuthorizationService;
+import com.aircas.ptr.foundry.ontology.utils.JwtUtil;
+import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import org.apache.ibatis.builder.MapperBuilderAssistant;
+import org.apache.ibatis.session.Configuration;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+import org.mockito.ArgumentCaptor;
+
+class UserManagementScopeTest {
+
+    private final UserMapper userMapper = mock(UserMapper.class);
+    private final UserSpaceRoleMapper bindingMapper = mock(UserSpaceRoleMapper.class);
+    private final SysRoleMapper roleMapper = mock(SysRoleMapper.class);
+    private final OntologySpaceMapper spaceMapper = mock(OntologySpaceMapper.class);
+    private final AuthorizationService authorization = mock(AuthorizationService.class);
+    private final UserServiceImpl service = new UserServiceImpl(userMapper, bindingMapper, roleMapper,
+            spaceMapper, mock(JwtUtil.class), authorization);
+
+    @BeforeAll
+    static void initMybatisMetadata() {
+        Configuration configuration = new Configuration();
+        configuration.setMapUnderscoreToCamelCase(true);
+        MapperBuilderAssistant assistant = new MapperBuilderAssistant(configuration, "");
+        TableInfoHelper.initTableInfo(assistant, User.class);
+        TableInfoHelper.initTableInfo(assistant, UserSpaceRole.class);
+    }
+
+    @AfterEach
+    void clearContext() {
+        UserContextHolder.clear();
+    }
+
+    @Test
+    void ownerSeesMembersAndOtherOwnersButCannotEditOwners() {
+        UserContextHolder.set(UserContextDTO.builder().userId(1).username("owner1").build());
+        when(authorization.managedSpaceIds()).thenReturn(List.of(12));
+        when(userMapper.selectList(any())).thenReturn(List.of(
+                user(1, "owner1"), user(2, "owner2"), user(3, "member"), user(4, "outside")));
+        when(bindingMapper.selectList(any())).thenReturn(List.of(
+                binding(1, 12, 10), binding(2, 12, 10),
+                binding(3, 12, 11), binding(3, 34, 11), binding(4, 34, 11)));
+        when(roleMapper.selectBatchIds(any())).thenReturn(List.of(
+                SysRole.builder().id(10L).roleCode(AuthorizationService.ROLE_SPACE_ADMIN).build(),
+                SysRole.builder().id(11L).roleCode(AuthorizationService.ROLE_SPACE_VIEWER).build()));
+        when(spaceMapper.selectBatchIds(any())).thenReturn(List.of());
+
+        List<AdminUserVO> result = service.adminList(null, null, null, null);
+
+        assertEquals(List.of(1, 2, 3), result.stream().map(AdminUserVO::getId).toList());
+        assertFalse(result.get(0).isEditable());
+        assertFalse(result.get(1).isEditable());
+        assertTrue(result.get(2).isEditable());
+        assertFalse(result.get(2).isDeletable());
+        assertEquals(1, result.get(2).getSpaceRoles().size());
+        assertEquals(List.of(1, 2, 3), service.adminList(null, "SYSTEM_USER", null, null)
+                .stream().map(AdminUserVO::getId).toList());
+        assertTrue(service.adminList(null, null, 34, null).isEmpty());
+        assertEquals(List.of(3), service.adminList(null, null, 12,
+                AuthorizationService.ROLE_SPACE_VIEWER).stream().map(AdminUserVO::getId).toList());
+
+        when(userMapper.selectById(3)).thenReturn(User.builder().id(3).username("member")
+                .userType("OPENAPI_USER").openapiKey("fk_other_space_secret").build());
+        assertEquals("fk_other_space_secret", service.adminDetail(3).getOpenapiKey());
+
+        UserContextHolder.set(UserContextDTO.builder().userId(2).username("owner2").build());
+        assertTrue(service.adminList(null, null, null, null).stream()
+                .filter(item -> item.getId().equals(3)).findFirst().orElseThrow().isEditable());
+    }
+
+    @Test
+    void unassignedOpenApiUserIsVisibleToAdminOnlyAndKeyIsDetailOnly() {
+        UserContextHolder.set(UserContextDTO.builder().userId(1).username("owner1").build());
+        when(authorization.managedSpaceIds()).thenReturn(List.of(12));
+        when(userMapper.insert(any(User.class))).thenAnswer(invocation -> {
+            User created = invocation.getArgument(0);
+            created.setId(9);
+            return 1;
+        });
+        when(bindingMapper.selectList(any())).thenReturn(List.of());
+        AdminUserCreateParam param = new AdminUserCreateParam();
+        param.setUserType("OPENAPI_USER");
+
+        AdminUserVO created = service.adminCreate(param);
+        assertNotNull(created.getOpenapiKey());
+        User stored = User.builder().id(9).username(created.getUsername())
+                .userType("OPENAPI_USER").openapiKey(created.getOpenapiKey()).build();
+        when(userMapper.selectList(any())).thenReturn(List.of(stored));
+        when(userMapper.selectById(9)).thenReturn(stored);
+
+        assertTrue(service.adminList(null, null, null, null).isEmpty());
+
+        when(authorization.isAdmin()).thenReturn(true);
+        UserContextHolder.set(UserContextDTO.builder().userId(99).username("platformAdmin").build());
+        assertNull(service.adminList(null, null, null, null).get(0).getOpenapiKey());
+        assertEquals(created.getOpenapiKey(), service.adminDetail(9).getOpenapiKey());
+    }
+
+    @Test
+    @SuppressWarnings({"rawtypes", "unchecked"})
+    void ownerCannotDeleteCrossSpaceUserAndUpdateKeepsOtherSpaceBinding() {
+        UserContextHolder.set(UserContextDTO.builder().userId(1).username("owner1").build());
+        when(authorization.managedSpaceIds()).thenReturn(List.of(12));
+        when(userMapper.selectById(3)).thenReturn(user(3, "member"));
+        when(bindingMapper.selectList(any())).thenReturn(List.of(
+                binding(3, 12, 11), binding(3, 34, 11)));
+        SysRole viewer = SysRole.builder().id(11L)
+                .roleCode(AuthorizationService.ROLE_SPACE_VIEWER).roleType("USER").build();
+        when(roleMapper.selectBatchIds(any())).thenReturn(List.of(viewer));
+        when(roleMapper.selectOne(any())).thenReturn(viewer);
+        when(spaceMapper.selectBatchIds(any())).thenReturn(List.of());
+        when(spaceMapper.selectById(12)).thenReturn(OntologySpace.builder().id(12).build());
+
+        assertThrows(BusinessException.class, () -> service.adminDelete(3));
+        verify(userMapper, never()).deleteById(3);
+
+        UserSpaceRoleParam assignment = new UserSpaceRoleParam();
+        assignment.setSpaceId(12);
+        assignment.setRoleCode(AuthorizationService.ROLE_SPACE_VIEWER);
+        AdminUserUpdateParam update = new AdminUserUpdateParam();
+        update.setSpaceRoles(List.of(assignment));
+        service.adminUpdate(3, update);
+
+        ArgumentCaptor<LambdaQueryWrapper> deleteScope = ArgumentCaptor.forClass(LambdaQueryWrapper.class);
+        verify(bindingMapper).delete(deleteScope.capture());
+        String sql = deleteScope.getValue().getSqlSegment().toLowerCase();
+        assertTrue(sql.contains("space_id in"), sql);
+        assertTrue(sql.contains("user_id ="), sql);
+    }
+
+    @Test
+    void ownerCanCreateUserWithReadRoleInOwnedSpace() {
+        UserContextHolder.set(UserContextDTO.builder().userId(1).username("owner1").build());
+        when(authorization.managedSpaceIds()).thenReturn(List.of(12));
+        when(userMapper.insert(any(User.class))).thenAnswer(invocation -> {
+            User created = invocation.getArgument(0);
+            created.setId(9);
+            return 1;
+        });
+        when(roleMapper.selectOne(any())).thenReturn(SysRole.builder().id(11L)
+                .roleCode(AuthorizationService.ROLE_SPACE_VIEWER).roleType("USER").build());
+        when(spaceMapper.selectById(12)).thenReturn(OntologySpace.builder().id(12).build());
+        when(bindingMapper.selectList(any())).thenReturn(List.of());
+
+        AdminUserCreateParam param = userCreation(12, AuthorizationService.ROLE_SPACE_VIEWER);
+        service.adminCreate(param);
+
+        verify(bindingMapper).insert(any(UserSpaceRole.class));
+    }
+
+    @Test
+    void ownerCannotAssignRoleOutsideOwnedSpaceOrAssignOwnerRole() {
+        UserContextHolder.set(UserContextDTO.builder().userId(1).username("owner1").build());
+        when(authorization.managedSpaceIds()).thenReturn(List.of(12));
+
+        assertThrows(BusinessException.class, () ->
+                service.adminCreate(userCreation(34, AuthorizationService.ROLE_SPACE_VIEWER)));
+        assertThrows(BusinessException.class, () ->
+                service.adminCreate(userCreation(12, AuthorizationService.ROLE_SPACE_ADMIN)));
+        verify(bindingMapper, never()).insert(any(UserSpaceRole.class));
+    }
+
+    private AdminUserCreateParam userCreation(int spaceId, String roleCode) {
+        UserSpaceRoleParam assignment = new UserSpaceRoleParam();
+        assignment.setSpaceId(spaceId);
+        assignment.setRoleCode(roleCode);
+        AdminUserCreateParam param = new AdminUserCreateParam();
+        param.setUsername("new-member");
+        param.setPassword("password");
+        param.setSpaceRoles(List.of(assignment));
+        return param;
+    }
+
+    private User user(int id, String name) {
+        return User.builder().id(id).username(name).userType("SYSTEM_USER").build();
+    }
+
+    private UserSpaceRole binding(int userId, int spaceId, long roleId) {
+        return UserSpaceRole.builder().userId(userId).spaceId(spaceId).roleId(roleId).build();
+    }
+}

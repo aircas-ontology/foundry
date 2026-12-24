@@ -30,7 +30,7 @@
         SELECT
         <include refid="Base_Column_List"/>
         FROM datasource_connection
-        WHERE status = 1
+        WHERE status = 1 AND space_id IS NULL
         <if test="keyword != null and keyword != ''">
             AND (name LIKE CONCAT('%', #{keyword}, '%') OR db_type LIKE CONCAT('%', #{keyword}, '%'))
         </if>

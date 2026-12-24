@@ -4,7 +4,6 @@ import com.aircas.ptr.foundry.common.base.RestResult;
 import com.aircas.ptr.foundry.ontology.model.param.AdminUserCreateParam;
 import com.aircas.ptr.foundry.ontology.model.param.AdminUserPasswordParam;
 import com.aircas.ptr.foundry.ontology.model.param.AdminUserUpdateParam;
-import com.aircas.ptr.foundry.ontology.service.AuthorizationService;
 import com.aircas.ptr.foundry.ontology.service.UserService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -29,19 +28,31 @@ import org.springframework.web.bind.annotation.RestController;
 public class OntologyUserAdminController {
 
     private final UserService userService;
-    private final AuthorizationService authorizationService;
 
     @GetMapping
     @Operation(summary = "查询用户列表")
-    public RestResult<?> list(@RequestParam(required = false) String keyword) {
-        authorizationService.requireAdmin();
-        return RestResult.ofData(userService.adminList(keyword));
+    public RestResult<?> list(@RequestParam(required = false) String username,
+                              @RequestParam(required = false) String userType,
+                              @RequestParam(required = false) Integer spaceId,
+                              @RequestParam(required = false) String roleCode) {
+        return RestResult.ofData(userService.adminList(username, userType, spaceId, roleCode));
+    }
+
+    @GetMapping("/assignable-roles")
+    @Operation(summary = "查询当前用户可分配的角色；空间 owner 仅返回空间读写角色")
+    public RestResult<?> assignableRoles(@RequestParam(defaultValue = "SYSTEM_USER") String userType) {
+        return RestResult.ofData(userService.assignableRoles(userType));
+    }
+
+    @GetMapping("/{userId}")
+    @Operation(summary = "查询用户详情；有权查看时返回 OpenAPI Key")
+    public RestResult<?> detail(@PathVariable Integer userId) {
+        return RestResult.ofData(userService.adminDetail(userId));
     }
 
     @PostMapping
     @Operation(summary = "创建用户")
     public RestResult<?> create(@RequestBody @Valid AdminUserCreateParam param) {
-        authorizationService.requireAdmin();
         return RestResult.ofData(userService.adminCreate(param));
     }
 
@@ -49,7 +60,6 @@ public class OntologyUserAdminController {
     @Operation(summary = "修改用户")
     public RestResult<?> update(@PathVariable Integer userId,
                                 @RequestBody @Valid AdminUserUpdateParam param) {
-        authorizationService.requireAdmin();
         userService.adminUpdate(userId, param);
         return RestResult.success();
     }
@@ -57,7 +67,6 @@ public class OntologyUserAdminController {
     @DeleteMapping("/{userId}")
     @Operation(summary = "删除用户")
     public RestResult<?> delete(@PathVariable Integer userId) {
-        authorizationService.requireAdmin();
         userService.adminDelete(userId);
         return RestResult.success();
     }
@@ -66,7 +75,6 @@ public class OntologyUserAdminController {
     @Operation(summary = "重置用户密码")
     public RestResult<?> resetPassword(@PathVariable Integer userId,
                                        @RequestBody @Valid AdminUserPasswordParam param) {
-        authorizationService.requireAdmin();
         userService.resetPassword(userId, param);
         return RestResult.success();
     }

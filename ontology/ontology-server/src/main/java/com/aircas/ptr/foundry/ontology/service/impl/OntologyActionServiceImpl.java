@@ -7988,6 +7988,7 @@ public class OntologyActionServiceImpl extends ServiceImpl<OntologyActionMapper,
 
     @Override
     public Page<ActionSchedulingInfoVO> listScheduling(Integer pageNum, Integer pageSize, String name, ActionSchedulingTypeEnum type, Integer ontologySpaceId) {
+        PreconditionUtils.checkNotNull(ontologySpaceId, "空间 id 不能为空", HttpStatus.BAD_REQUEST);
         if (type != null) {
             checkSchedulingType(type);
         }
@@ -7995,10 +7996,12 @@ public class OntologyActionServiceImpl extends ServiceImpl<OntologyActionMapper,
         List<ActionHandleRule> rules = List.of();
         if (type == null || ActionSchedulingTypeEnum.TASK.equals(type)) {
             tasks = actionHandleTaskService.list(new LambdaQueryWrapper<ActionHandleTask>()
+                    .eq(ActionHandleTask::getOntologySpaceId, ontologySpaceId)
                     .like(StringUtils.isNotBlank(name), ActionHandleTask::getName, name));
         }
         if (type == null || ActionSchedulingTypeEnum.RULE.equals(type)) {
             rules = actionHandleRuleService.list(new LambdaQueryWrapper<ActionHandleRule>()
+                    .eq(ActionHandleRule::getOntologySpaceId, ontologySpaceId)
                     .like(StringUtils.isNotBlank(name), ActionHandleRule::getName, name));
         }
         if (tasks.isEmpty() && rules.isEmpty()) {
@@ -8010,7 +8013,7 @@ public class OntologyActionServiceImpl extends ServiceImpl<OntologyActionMapper,
                 .filter(StringUtils::isNotBlank).distinct().collect(Collectors.toList());
         Map<String, OntologyAction> actionMap = actionApis.isEmpty() ? Map.of()
                 : actionMapper.selectList(new LambdaQueryWrapper<OntologyAction>().in(OntologyAction::getApi, actionApis)
-                        .eq(ontologySpaceId != null, OntologyAction::getOntologySpaceId, ontologySpaceId))
+                        .eq(OntologyAction::getOntologySpaceId, ontologySpaceId))
                 .stream().collect(Collectors.toMap(v -> v.getApi(), v -> v, (existingValue, newValue) -> existingValue));
 
         List<String> ontologyUniqIds = Stream.concat(
@@ -8045,10 +8048,6 @@ public class OntologyActionServiceImpl extends ServiceImpl<OntologyActionMapper,
         }
         for (var v : rules) {
             var action = v.getActionApi() == null ? null : actionMap.get(v.getActionApi());
-            // 指定空间时 actionMap 只含该空间行为，查不到即不属于该空间
-            if (ontologySpaceId != null && action == null) {
-                continue;
-            }
             // 监控对象可能推导为空，仅影响展示名称，不应把规则行整条丢掉
             var ontologyMeta = v.getOntologyIdentifier() == null ? null : ontologyMap.get(v.getOntologyIdentifier());
             all.add(ActionSchedulingInfoVO.builder()

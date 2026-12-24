@@ -19,6 +19,8 @@ import java.util.List;
 
 /**
  * 限流配置模板接口：模板的增删改查与启停管理。
+ * 产品规则：模板为平台共享配置，任意已登录用户均可增删改查和启停；身份由 AuthInterceptor 校验，
+ * 此处有意不添加空间权限注解或平台管理员限制。
  */
 @Tag(name = "限流配置模板")
 @RestController
