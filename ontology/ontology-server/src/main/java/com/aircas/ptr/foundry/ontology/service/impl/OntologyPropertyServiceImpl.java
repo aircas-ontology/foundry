@@ -211,6 +211,8 @@ public class OntologyPropertyServiceImpl extends ServiceImpl<OntologyPropertyMap
                     throw new BusinessException("属性数据源冲突：" + datasource.getDatasourceId() + ":" + datasource.getDatasourceColumnName(), HttpStatus.BAD_REQUEST);
                 }
                 datasourceSet.add(dsKey);
+                validateDatasourceColumnType(ontologyId, p.getDisplayName(), p.getUniqueIdentifier(),
+                        p.getDataType(), datasource);
             }
             checkDatasourceColumnName(otherProps, p.getDatasource());
             //check titleKey
@@ -267,6 +269,56 @@ public class OntologyPropertyServiceImpl extends ServiceImpl<OntologyPropertyMap
         if (CollectionUtils.isNotEmpty(updateProperties)) {
             buildEntityNodes(ontologyId, titleKeyChanged);
         }
+    }
+
+    /**
+     * 数据源绑定时校验平台属性类型与数据湖物理列类型兼容，避免绑定成功后读写转换失败。
+     * 数据湖的列类型来自 PostgreSQL format_type，例如 character varying、text、date 和
+     * timestamp without time zone。
+     */
+    private void validateDatasourceColumnType(String ontologyId, String propertyDisplayName,
+                                              String propertyUniqueIdentifier, OntologyDataTypeEnum propertyType,
+                                              PropertyDatasourceParam datasource) {
+        if (datasource == null || StringUtils.isBlank(datasource.getDatasourceId())
+                || StringUtils.isBlank(datasource.getDatasourceColumnName())) {
+            return;
+        }
+        var schemaName = resolveSchemaName(ontologyId);
+        var columns = tableMetadataMapper.queryColumnMetadata(schemaName, datasource.getDatasourceId());
+        var column = columns.stream()
+                .filter(c -> datasource.getDatasourceColumnName().equalsIgnoreCase(c.getColumnName()))
+                .findFirst()
+                .orElseThrow(() -> new BusinessException(
+                        "数据源列不存在：" + schemaName + "." + datasource.getDatasourceId() + "."
+                                + datasource.getDatasourceColumnName(), HttpStatus.BAD_REQUEST));
+        var actual = normalizePhysicalType(column.getType());
+        var expected = compatiblePhysicalTypes(propertyType);
+        PreconditionUtils.checkArgument(expected.contains(actual),
+                "属性类型与数据源列类型不兼容：属性「" + propertyDisplayName + "」（" + propertyUniqueIdentifier
+                        + "）的属性类型为" + propertyType + "，数据源列"
+                        + datasource.getDatasourceId() + "." + datasource.getDatasourceColumnName()
+                        + "类型为" + column.getType() + "，允许类型为" + expected, HttpStatus.BAD_REQUEST);
+    }
+
+    private String normalizePhysicalType(String type) {
+        return StringUtils.lowerCase(StringUtils.trimToEmpty(type))
+                .replaceAll("\s+", " ");
+    }
+
+    private Set<String> compatiblePhysicalTypes(OntologyDataTypeEnum type) {
+        return switch (type) {
+            case Bool -> Set.of("boolean");
+            case Int -> Set.of("smallint", "integer");
+            case Long -> Set.of("bigint");
+            case Float -> Set.of("real");
+            case Double -> Set.of("double precision");
+            case Decimal -> Set.of("numeric", "decimal");
+            case String, MediaReference, Attachment, Geohash -> Set.of("text", "character varying");
+            case Date -> Set.of("date");
+            case Timestamp -> Set.of("timestamp without time zone");
+            case Byte -> Set.of("bytea");
+            default -> Set.of();
+        };
     }
 
     private void syncTableFieldMappings(String ontologyId, List<OntologyProperty> updateProperties,
