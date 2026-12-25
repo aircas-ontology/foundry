@@ -8,23 +8,43 @@ import com.aircas.ptr.foundry.ontology.converter.DataConverter;
 import com.aircas.ptr.foundry.ontology.context.UserContextHolder;
 import com.aircas.ptr.foundry.ontology.model.enums.OntologyLinkDirectionEnum;
 import com.aircas.ptr.foundry.ontology.model.enums.ActionParamSourceEnum;
+import com.aircas.ptr.foundry.ontology.model.enums.FunctionLanguageEnum;
+import com.aircas.ptr.foundry.ontology.model.enums.ScriptParseStatus;
 import com.aircas.ptr.foundry.ontology.model.enums.SpaceTypeEnum;
 import com.aircas.ptr.foundry.ontology.model.enums.Status;
 import com.aircas.ptr.foundry.ontology.model.po.Function;
 import com.aircas.ptr.foundry.ontology.model.po.OntologyAction;
+import com.aircas.ptr.foundry.ontology.model.po.ActionHandleTask;
+import com.aircas.ptr.foundry.ontology.model.po.ActionHandleRule;
 import com.aircas.ptr.foundry.ontology.model.param.FunctionExecuteParam;
+import com.aircas.ptr.foundry.ontology.model.param.FunctionCreateParam;
+import com.aircas.ptr.foundry.ontology.model.param.FunctionUpdateParam;
+import com.aircas.ptr.foundry.ontology.model.param.FunctionListQueryParam;
 import com.aircas.ptr.foundry.ontology.model.param.GlobalSearchParam;
+import com.aircas.ptr.foundry.ontology.model.param.ActionCreateOrUpdateParam;
+import com.aircas.ptr.foundry.ontology.model.param.ActionSchedulingCreateParam;
+import com.aircas.ptr.foundry.ontology.model.param.ActionSchedulingUpdateParam;
+import com.aircas.ptr.foundry.ontology.model.param.OntologyLinkCreateParam;
+import com.aircas.ptr.foundry.ontology.model.param.OntologyLinkUpdateParam;
 import com.aircas.ptr.foundry.ontology.model.param.OntologyActionExecuteParam;
 import com.aircas.ptr.foundry.ontology.model.param.OntologyMetaCreateParam;
+import com.aircas.ptr.foundry.ontology.model.param.OntologyPropertyCreateParam;
+import com.aircas.ptr.foundry.ontology.model.param.OntologyPropertyUpdateParam;
+import com.aircas.ptr.foundry.ontology.model.param.OntologyUpdateParam;
 import com.aircas.ptr.foundry.ontology.model.param.OpenApiActionExecuteParam;
 import com.aircas.ptr.foundry.ontology.model.param.OpenApiFunctionExecuteParam;
 import com.aircas.ptr.foundry.ontology.model.param.OpenApiObjectCreateParam;
+import com.aircas.ptr.foundry.ontology.model.param.OpenApiObjectUpdateParam;
 import com.aircas.ptr.foundry.ontology.model.param.OpenApiSpaceQueryParam;
+import com.aircas.ptr.foundry.ontology.model.param.ScriptParseParam;
+import com.aircas.ptr.foundry.ontology.model.dto.FunctionParamDTO;
 import com.aircas.ptr.foundry.ontology.model.po.OntologyLinkGroup;
 import com.aircas.ptr.foundry.ontology.model.po.OntologyMeta;
 import com.aircas.ptr.foundry.ontology.model.po.OntologyProperty;
 import com.aircas.ptr.foundry.ontology.model.vo.IdentifierVO;
 import com.aircas.ptr.foundry.ontology.model.vo.FunctionParameterVO;
+import com.aircas.ptr.foundry.ontology.model.vo.ScriptParseResultVO;
+import com.aircas.ptr.foundry.ontology.model.vo.ScriptParsedParamVO;
 import com.aircas.ptr.foundry.ontology.model.vo.ActionParamMappingVO;
 import com.aircas.ptr.foundry.ontology.model.vo.EntityPropertyDetailVO;
 import com.aircas.ptr.foundry.ontology.service.AuthorizationService;
@@ -34,9 +54,10 @@ import com.aircas.ptr.foundry.ontology.service.OntologyCategoryService;
 import com.aircas.ptr.foundry.ontology.service.OntologyGroupService;
 import com.aircas.ptr.foundry.ontology.service.OntologyLinkGroupService;
 import com.aircas.ptr.foundry.ontology.service.OntologySpaceService;
+import com.aircas.ptr.foundry.ontology.service.ScriptParamParseService;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
-import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 
@@ -47,7 +68,6 @@ import java.util.stream.Collectors;
 
 /** OpenAPI 白名单服务。每个空间查询先校验资源读权限，再校验资源归属。 */
 @Service
-@RequiredArgsConstructor
 public class OntologyOpenApiService {
 
     private final AuthorizationService authorizationService;
@@ -61,6 +81,57 @@ public class OntologyOpenApiService {
     private final OntologyMetaService metaService;
     private final FunctionService functionService;
     private final OntologyActionService ontologyActionService;
+    private final ActionHandleTaskService actionHandleTaskService;
+    private final ActionHandleRuleService actionHandleRuleService;
+    private final ScriptParamParseService scriptParamParseService;
+
+    @Autowired
+    public OntologyOpenApiService(AuthorizationService authorizationService,
+                                  OntologySpaceService spaceService,
+                                  OntologyGroupService groupService,
+                                  OntologyCategoryService categoryService,
+                                  OntologyPropertyService propertyService,
+                                  EntityService entityService,
+                                  OntologyLinkGroupService linkService,
+                                  GlobalSearchService globalSearchService,
+                                  OntologyMetaService metaService,
+                                  FunctionService functionService,
+                                  OntologyActionService ontologyActionService,
+                                  ActionHandleTaskService actionHandleTaskService,
+                                  ActionHandleRuleService actionHandleRuleService,
+                                  ScriptParamParseService scriptParamParseService) {
+        this.authorizationService = authorizationService;
+        this.spaceService = spaceService;
+        this.groupService = groupService;
+        this.categoryService = categoryService;
+        this.propertyService = propertyService;
+        this.entityService = entityService;
+        this.linkService = linkService;
+        this.globalSearchService = globalSearchService;
+        this.metaService = metaService;
+        this.functionService = functionService;
+        this.ontologyActionService = ontologyActionService;
+        this.actionHandleTaskService = actionHandleTaskService;
+        this.actionHandleRuleService = actionHandleRuleService;
+        this.scriptParamParseService = scriptParamParseService;
+    }
+
+    /** 兼容既有单元测试和内部构造方式；仅查询旧接口会用到这组依赖。 */
+    public OntologyOpenApiService(AuthorizationService authorizationService,
+                                  OntologySpaceService spaceService,
+                                  OntologyGroupService groupService,
+                                  OntologyCategoryService categoryService,
+                                  OntologyPropertyService propertyService,
+                                  EntityService entityService,
+                                  OntologyLinkGroupService linkService,
+                                  GlobalSearchService globalSearchService,
+                                  OntologyMetaService metaService,
+                                  FunctionService functionService,
+                                  OntologyActionService ontologyActionService) {
+        this(authorizationService, spaceService, groupService, categoryService, propertyService,
+                entityService, linkService, globalSearchService, metaService, functionService,
+                ontologyActionService, null, null, null);
+    }
 
     public RestResult<?> createObject(OpenApiObjectCreateParam param) {
         requireWrite(param.getSpaceId(), AuthorizationService.ResourceType.OBJECT);
@@ -84,6 +155,257 @@ public class OntologyOpenApiService {
         requireExistingObjectInSpace(spaceId, uniqueIdentifier);
         metaService.deleteOntology(uniqueIdentifier);
         return RestResult.success();
+    }
+
+    public RestResult<?> updateObject(OntologyUpdateParam param) {
+        OntologyMeta object = requireExistingObject(param.getOntologyIdentifier());
+        requireWrite(object.getOntologySpaceId(), AuthorizationService.ResourceType.OBJECT);
+        metaService.updateMeta(param);
+        return RestResult.success();
+    }
+
+    public RestResult<?> updateObject(OpenApiObjectUpdateParam param) {
+        OntologyMeta object = requireExistingObject(param.getUniqueIdentifier());
+        requireWrite(object.getOntologySpaceId(), AuthorizationService.ResourceType.OBJECT);
+        OntologyUpdateParam internal = OntologyUpdateParam.builder()
+                .ontologyIdentifier(param.getUniqueIdentifier())
+                .icon(param.getIcon())
+                .apiName(param.getApiName())
+                .displayName(param.getDisplayName())
+                .description(param.getDescription())
+                .groupIds(param.getGroupIds())
+                .categoryId(param.getCategoryId())
+                .build();
+        metaService.updateMeta(internal);
+        return RestResult.success();
+    }
+
+    public RestResult<?> listProperties(Integer spaceId, String ontologyUniqueIdentifier) {
+        requireRead(spaceId, AuthorizationService.ResourceType.OBJECT);
+        requireObjectInSpace(spaceId, ontologyUniqueIdentifier);
+        return RestResult.ofData(propertyService.getPropertyInfoByOntologyId(ontologyUniqueIdentifier));
+    }
+
+    public RestResult<?> propertyDetailsByObject(Integer spaceId, String ontologyUniqueIdentifier) {
+        requireRead(spaceId, AuthorizationService.ResourceType.OBJECT);
+        requireObjectInSpace(spaceId, ontologyUniqueIdentifier);
+        return RestResult.ofData(propertyService.getPropertyDetailByOntologyId(ontologyUniqueIdentifier));
+    }
+
+    public RestResult<?> getProperty(Integer spaceId, String uniqueIdentifier) {
+        requireRead(spaceId, AuthorizationService.ResourceType.OBJECT);
+        OntologyProperty property = requireExistingProperty(uniqueIdentifier);
+        requireObjectInSpace(spaceId, property.getOntologyUniqueIdentifier());
+        return RestResult.ofData(propertyService.getPropertyDetailById(uniqueIdentifier));
+    }
+
+    public RestResult<?> createProperty(OntologyPropertyCreateParam param) {
+        Integer spaceId = objectSpaceId(param.getOntologyIdentifier());
+        requireWrite(spaceId, AuthorizationService.ResourceType.OBJECT);
+        propertyService.createProperty(param);
+        return RestResult.success();
+    }
+
+    public RestResult<?> updateProperty(OntologyPropertyUpdateParam param) {
+        OntologyProperty property = requireExistingProperty(param.getUniqueIdentifier());
+        Integer spaceId = objectSpaceId(property.getOntologyUniqueIdentifier());
+        requireWrite(spaceId, AuthorizationService.ResourceType.OBJECT);
+        propertyService.updateProperty(param);
+        return RestResult.success();
+    }
+
+    public RestResult<?> deleteProperty(Integer spaceId, String uniqueIdentifier) {
+        requireWrite(spaceId, AuthorizationService.ResourceType.OBJECT);
+        OntologyProperty property = requireExistingProperty(uniqueIdentifier);
+        requireObjectInSpace(spaceId, property.getOntologyUniqueIdentifier());
+        propertyService.deleteProperty(uniqueIdentifier);
+        return RestResult.success();
+    }
+
+    public RestResult<?> listLinks(Integer spaceId, String relationName, Integer pageNum, Integer pageSize) {
+        requireRead(spaceId, AuthorizationService.ResourceType.RELATION);
+        return RestResult.ofData(linkService.pageGetLinkObjects(spaceId, relationName, pageNum, pageSize));
+    }
+
+    public RestResult<?> getLink(Integer spaceId, String uniqueIdentifier) {
+        requireRead(spaceId, AuthorizationService.ResourceType.RELATION);
+        OntologyLinkGroup link = requireExistingLink(uniqueIdentifier);
+        PreconditionUtils.checkArgument(spaceId.equals(link.getOntologySpaceId()),
+                "关系不存在或不属于指定空间", HttpStatus.NOT_FOUND);
+        return RestResult.ofData(linkService.getLinkByUniqueIdentifier(uniqueIdentifier));
+    }
+
+    public RestResult<?> createLink(OntologyLinkCreateParam param) {
+        requireWrite(param.getSpaceId(), AuthorizationService.ResourceType.RELATION);
+        requireObjectInSpace(param.getSpaceId(), param.getOntologyUniqueIdentifierFrom());
+        requireObjectInSpace(param.getSpaceId(), param.getOntologyUniqueIdentifierTo());
+        return RestResult.ofData(IdentifierVO.builder()
+                .uniqueIdentifier(linkService.createLink(param)).build());
+    }
+
+    public RestResult<?> updateLink(OntologyLinkUpdateParam param) {
+        OntologyLinkGroup link = requireExistingLink(param.getUniqueIdentifier());
+        requireWrite(link.getOntologySpaceId(), AuthorizationService.ResourceType.RELATION);
+        linkService.updateLink(param);
+        return RestResult.success();
+    }
+
+    public RestResult<?> deleteLink(Integer spaceId, String uniqueIdentifier) {
+        requireWrite(spaceId, AuthorizationService.ResourceType.RELATION);
+        OntologyLinkGroup link = requireExistingLink(uniqueIdentifier);
+        PreconditionUtils.checkArgument(spaceId.equals(link.getOntologySpaceId()),
+                "关系不存在或不属于指定空间", HttpStatus.NOT_FOUND);
+        linkService.deleteLinkByLinkUniqueIdentifier(uniqueIdentifier);
+        return RestResult.success();
+    }
+
+    public RestResult<?> listFunctions(FunctionListQueryParam param) {
+        requireRead(param.getOntologySpaceId(), AuthorizationService.ResourceType.FUNCTION);
+        return RestResult.ofData(functionService.getFunctions(param));
+    }
+
+    public RestResult<?> createFunction(FunctionCreateParam param) {
+        requireWrite(param.getOntologySpaceId(), AuthorizationService.ResourceType.FUNCTION);
+        parseFunctionParameters(param);
+        functionService.createFunction(param);
+        return RestResult.success();
+    }
+
+    public RestResult<?> updateFunction(FunctionUpdateParam param) {
+        requireWrite(param.getOntologySpaceId(), AuthorizationService.ResourceType.FUNCTION);
+        parseFunctionParameters(param);
+        functionService.updateFunction(param);
+        return RestResult.success();
+    }
+
+    public RestResult<?> deleteFunction(Integer spaceId, String functionApi, String version) {
+        requireWrite(spaceId, AuthorizationService.ResourceType.FUNCTION);
+        functionService.deleteByApi(spaceId, functionApi, version);
+        return RestResult.success();
+    }
+
+    public RestResult<?> publishFunction(Integer spaceId, String functionApi, String version) {
+        requireWrite(spaceId, AuthorizationService.ResourceType.FUNCTION);
+        functionService.publishFunction(spaceId, functionApi, version);
+        return RestResult.success();
+    }
+
+    public RestResult<?> unpublishFunction(Integer spaceId, String functionApi, String version) {
+        requireWrite(spaceId, AuthorizationService.ResourceType.FUNCTION);
+        functionService.unpublishFunction(spaceId, functionApi, version);
+        return RestResult.success();
+    }
+
+    public RestResult<?> createAction(ActionCreateOrUpdateParam param) {
+        requireWrite(param.getOntologySpaceId(), AuthorizationService.ResourceType.ACTION);
+        requireActionObjectsInSpace(param);
+        ontologyActionService.createAction(param);
+        return RestResult.success();
+    }
+
+    public RestResult<?> updateAction(ActionCreateOrUpdateParam param) {
+        requireWrite(param.getOntologySpaceId(), AuthorizationService.ResourceType.ACTION);
+        requireActionObjectsInSpace(param);
+        ontologyActionService.updateAction(param);
+        return RestResult.success();
+    }
+
+    public RestResult<?> deleteAction(Integer spaceId, String actionApi) {
+        requireWrite(spaceId, AuthorizationService.ResourceType.ACTION);
+        OntologyAction action = requireExistingAction(spaceId, actionApi);
+        ontologyActionService.deleteActionByApi(action.getOntologySpaceId(), action.getApi());
+        return RestResult.success();
+    }
+
+    public RestResult<?> createScheduling(ActionSchedulingCreateParam param) {
+        requireWrite(param.getSpaceId(), AuthorizationService.ResourceType.ACTION);
+        requireActionInSpace(param.getSpaceId(), param.getActionApi());
+        ontologyActionService.createScheduling(param);
+        return RestResult.success();
+    }
+
+    public RestResult<?> updateScheduling(ActionSchedulingUpdateParam param) {
+        requireWrite(param.getSpaceId(), AuthorizationService.ResourceType.ACTION);
+        Integer scheduleSpaceId = scheduleSpaceId(param.getType(), param.getId());
+        PreconditionUtils.checkArgument(param.getSpaceId().equals(scheduleSpaceId),
+                "调度不存在或不属于指定空间", HttpStatus.NOT_FOUND);
+        requireActionInSpace(param.getSpaceId(), param.getActionApi());
+        ontologyActionService.updateScheduling(param);
+        return RestResult.success();
+    }
+
+    public RestResult<?> listScheduling(Integer spaceId, Integer pageNum, Integer pageSize,
+                                        String name, com.aircas.ptr.foundry.ontology.model.enums.ActionSchedulingTypeEnum type) {
+        requireRead(spaceId, AuthorizationService.ResourceType.ACTION);
+        return RestResult.ofData(ontologyActionService.listScheduling(pageNum, pageSize, name, type, spaceId));
+    }
+
+    public RestResult<?> schedulingDetail(Integer spaceId, Long id,
+                                          com.aircas.ptr.foundry.ontology.model.enums.ActionSchedulingTypeEnum type) {
+        requireRead(spaceId, AuthorizationService.ResourceType.ACTION);
+        PreconditionUtils.checkArgument(spaceId.equals(scheduleSpaceId(type, id)),
+                "调度不存在或不属于指定空间", HttpStatus.NOT_FOUND);
+        return RestResult.ofData(ontologyActionService.getSchedulingDetailById(id, type));
+    }
+
+    public RestResult<?> deleteScheduling(Integer spaceId,
+                                          com.aircas.ptr.foundry.ontology.model.enums.ActionSchedulingTypeEnum type,
+                                          Long id) {
+        requireWrite(spaceId, AuthorizationService.ResourceType.ACTION);
+        PreconditionUtils.checkArgument(spaceId.equals(scheduleSpaceId(type, id)),
+                "调度不存在或不属于指定空间", HttpStatus.NOT_FOUND);
+        ontologyActionService.removeScheduling(type, id);
+        return RestResult.success();
+    }
+
+    public RestResult<?> startScheduling(Integer spaceId,
+                                         com.aircas.ptr.foundry.ontology.model.enums.ActionSchedulingTypeEnum type,
+                                         Long id) {
+        requireWrite(spaceId, AuthorizationService.ResourceType.ACTION);
+        PreconditionUtils.checkArgument(spaceId.equals(scheduleSpaceId(type, id)),
+                "调度不存在或不属于指定空间", HttpStatus.NOT_FOUND);
+        ontologyActionService.startScheduling(type, id);
+        return RestResult.success();
+    }
+
+    public RestResult<?> stopScheduling(Integer spaceId,
+                                        com.aircas.ptr.foundry.ontology.model.enums.ActionSchedulingTypeEnum type,
+                                        Long id) {
+        requireWrite(spaceId, AuthorizationService.ResourceType.ACTION);
+        PreconditionUtils.checkArgument(spaceId.equals(scheduleSpaceId(type, id)),
+                "调度不存在或不属于指定空间", HttpStatus.NOT_FOUND);
+        ontologyActionService.stopScheduling(type, id);
+        return RestResult.success();
+    }
+
+    public RestResult<?> schedulingResult(Integer spaceId, Long id,
+                                          com.aircas.ptr.foundry.ontology.model.enums.ActionSchedulingTypeEnum type,
+                                          com.aircas.ptr.foundry.ontology.model.enums.TaskStatusEnum taskStatus,
+                                          java.util.Date beginTime, java.util.Date endTime,
+                                          Integer pageNum, Integer pageSize) {
+        requireRead(spaceId, AuthorizationService.ResourceType.ACTION);
+        Integer ownerSpaceId;
+        if (com.aircas.ptr.foundry.ontology.model.enums.ActionSchedulingTypeEnum.MANUAL.equals(type)) {
+            OntologyAction action = ontologyActionService.getById(id);
+            PreconditionUtils.checkArgument(action != null, "行为不存在", HttpStatus.NOT_FOUND);
+            ownerSpaceId = action.getOntologySpaceId();
+        } else {
+            ownerSpaceId = scheduleSpaceId(type, id);
+        }
+        PreconditionUtils.checkArgument(spaceId.equals(ownerSpaceId), "调度不存在或不属于指定空间", HttpStatus.NOT_FOUND);
+        return RestResult.ofData(ontologyActionService.getSchedulingResult(id, type, taskStatus,
+                beginTime, endTime, pageNum, pageSize));
+    }
+
+    public RestResult<?> executeLogs(Integer spaceId, String actionApi,
+                                     com.aircas.ptr.foundry.ontology.model.enums.ActionSchedulingTypeEnum type,
+                                     com.aircas.ptr.foundry.ontology.model.enums.TaskStatusEnum taskStatus,
+                                     java.util.Date beginTime, java.util.Date endTime,
+                                     Integer pageNum, Integer pageSize) {
+        requireRead(spaceId, AuthorizationService.ResourceType.ACTION);
+        requireActionInSpace(spaceId, actionApi);
+        return RestResult.ofData(ontologyActionService.listExecuteLogs(spaceId, actionApi, type,
+                taskStatus, beginTime, endTime, pageNum, pageSize));
     }
 
     public RestResult<?> executeFunction(OpenApiFunctionExecuteParam param) {
@@ -351,6 +673,129 @@ public class OntologyOpenApiService {
                 .eq(OntologyMeta::getOntologySpaceId, spaceId)
                 .eq(OntologyMeta::getStatus, Status.ENABLE.getValue()));
         PreconditionUtils.checkArgument(object != null, "对象不存在或不属于指定空间", HttpStatus.NOT_FOUND);
+    }
+
+    private OntologyMeta requireExistingObject(String identifier) {
+        OntologyMeta object = metaService.getOne(new LambdaQueryWrapper<OntologyMeta>()
+                .eq(OntologyMeta::getUniqueIdentifier, identifier));
+        PreconditionUtils.checkArgument(object != null, "对象不存在", HttpStatus.NOT_FOUND);
+        return object;
+    }
+
+    private Integer objectSpaceId(String identifier) {
+        return requireExistingObject(identifier).getOntologySpaceId();
+    }
+
+    private OntologyProperty requireExistingProperty(String identifier) {
+        OntologyProperty property = propertyService.getOne(new LambdaQueryWrapper<OntologyProperty>()
+                .eq(OntologyProperty::getUniqueIdentifier, identifier));
+        PreconditionUtils.checkArgument(property != null, "属性不存在", HttpStatus.NOT_FOUND);
+        return property;
+    }
+
+    private OntologyLinkGroup requireExistingLink(String identifier) {
+        OntologyLinkGroup link = linkService.getOne(new LambdaQueryWrapper<OntologyLinkGroup>()
+                .eq(OntologyLinkGroup::getUniqueIdentifier, identifier));
+        PreconditionUtils.checkArgument(link != null, "关系不存在", HttpStatus.NOT_FOUND);
+        return link;
+    }
+
+    private OntologyAction requireExistingAction(Integer spaceId, String actionApi) {
+        OntologyAction action = ontologyActionService.getOne(new LambdaQueryWrapper<OntologyAction>()
+                .eq(OntologyAction::getOntologySpaceId, spaceId)
+                .eq(OntologyAction::getApi, actionApi));
+        PreconditionUtils.checkArgument(action != null, "行为不存在或不属于指定空间", HttpStatus.NOT_FOUND);
+        return action;
+    }
+
+    private void requireActionInSpace(Integer spaceId, String actionApi) {
+        requireExistingAction(spaceId, actionApi);
+    }
+
+    private void requireActionObjectsInSpace(ActionCreateOrUpdateParam param) {
+        if (param.getOntologyIdentifier() != null && !param.getOntologyIdentifier().isBlank()) {
+            requireObjectInSpace(param.getOntologySpaceId(), param.getOntologyIdentifier());
+        }
+    }
+
+    private Integer scheduleSpaceId(com.aircas.ptr.foundry.ontology.model.enums.ActionSchedulingTypeEnum type,
+                                    Long id) {
+        Object scheduling;
+        if (com.aircas.ptr.foundry.ontology.model.enums.ActionSchedulingTypeEnum.TASK.equals(type)) {
+            scheduling = actionHandleTaskService.getById(id);
+        } else if (com.aircas.ptr.foundry.ontology.model.enums.ActionSchedulingTypeEnum.RULE.equals(type)) {
+            scheduling = actionHandleRuleService.getById(id);
+        } else {
+            throw new BusinessException("调度类型只支持 TASK 或 RULE", ResultCode.PARAM_ERROR, HttpStatus.BAD_REQUEST);
+        }
+        PreconditionUtils.checkArgument(scheduling != null, "调度不存在", HttpStatus.NOT_FOUND);
+        if (scheduling instanceof ActionHandleTask task) {
+            return task.getOntologySpaceId();
+        }
+        return ((ActionHandleRule) scheduling).getOntologySpaceId();
+    }
+
+    private void parseFunctionParameters(FunctionCreateParam param) {
+        if (param.getType() != com.aircas.ptr.foundry.ontology.model.enums.FunctionTypeEnum.CUSTOMIZE
+                || param.getCode() == null || param.getCode().isBlank()) {
+            return;
+        }
+        FunctionLanguageEnum language = param.getLanguage() == null ? FunctionLanguageEnum.GROOVY : param.getLanguage();
+        ScriptParseResultVO result = scriptParamParseService.parseParams(
+                new ScriptParseParam().setLanguage(language).setCode(param.getCode()));
+        ensureParseSuccessful(result);
+        if (Boolean.TRUE.equals(result.getParsed())) {
+            param.setParameters(toFunctionParams(result.getParameters()));
+        }
+    }
+
+    private void parseFunctionParameters(FunctionUpdateParam param) {
+        if (param.getCode() == null || param.getCode().isBlank()) {
+            return;
+        }
+        Function function = functionService.getOne(new LambdaQueryWrapper<Function>()
+                .eq(Function::getOntologySpaceId, param.getOntologySpaceId())
+                .eq(Function::getApi, param.getFunctionApi())
+                .eq(Function::getVersion, param.getVersion()));
+        if (function == null || function.getType() != com.aircas.ptr.foundry.ontology.model.enums.FunctionTypeEnum.CUSTOMIZE) {
+            return;
+        }
+        FunctionLanguageEnum language = function.getLanguage() == null ? FunctionLanguageEnum.GROOVY : function.getLanguage();
+        ScriptParseResultVO result = scriptParamParseService.parseParams(
+                new ScriptParseParam().setLanguage(language).setCode(param.getCode()));
+        ensureParseSuccessful(result);
+        if (Boolean.TRUE.equals(result.getParsed())) {
+            param.setParameters(toFunctionParams(result.getParameters()));
+        }
+    }
+
+    private void ensureParseSuccessful(ScriptParseResultVO result) {
+        if (result == null || result.getStatus() != ScriptParseStatus.OK) {
+            throw new BusinessException("函数脚本参数解析失败：" +
+                    (result == null ? "未知错误" : result.getMessage()),
+                    ResultCode.PARAM_ERROR, HttpStatus.BAD_REQUEST);
+        }
+    }
+
+    private List<FunctionParamDTO> toFunctionParams(List<ScriptParsedParamVO> params) {
+        if (params == null) {
+            return List.of();
+        }
+        return params.stream().map(this::toFunctionParam).toList();
+    }
+
+    private FunctionParamDTO toFunctionParam(ScriptParsedParamVO param) {
+        return FunctionParamDTO.builder()
+                .paramName(param.getParamName())
+                .paramType(param.getParamType())
+                .category(param.getCategory())
+                .paramOrder(param.getParamOrder())
+                .referenceType(param.getReferenceType())
+                .paramSchema(param.getParamSchema())
+                .description(param.getDescription())
+                .fields(param.getFields() == null ? null : param.getFields().stream()
+                        .map(this::toFunctionParam).toList())
+                .build();
     }
 
     private void requireExistingObjectInSpace(Integer spaceId, String identifier) {

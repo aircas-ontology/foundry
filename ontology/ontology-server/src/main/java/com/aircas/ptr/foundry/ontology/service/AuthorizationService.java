@@ -202,6 +202,17 @@ public class AuthorizationService {
         }
     }
 
+    /** 需要平台管理员或至少管理一个空间的空间管理员。 */
+    public void requireSpaceManager() {
+        if (isOpenApiKeyRequest()) {
+            deny("OpenAPI Key 不能执行空间导入导出");
+        }
+        List<Integer> managedIds = managedSpaceIds();
+        if (managedIds != null && managedIds.isEmpty()) {
+            deny("只有平台管理员或空间管理员可以执行空间导入导出");
+        }
+    }
+
     public void requireSpacePermission(Integer spaceId, ResourceType resourceType, Operation operation) {
         requireExistingSpace(spaceId);
         User user = currentUser();

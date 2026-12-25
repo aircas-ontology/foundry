@@ -771,7 +771,7 @@ public class OntologySpaceServiceImpl extends ServiceImpl<OntologySpaceMapper, O
                     .committed(false)
                     .saved(zeroSummary())
                     .conflicts(allConflicts)
-                    .canvas(getSpaceCanvasContent(spaceId))
+                    .canvas(loadSpaceCanvasContent(spaceId))
                     .build();
         }
 
@@ -914,12 +914,18 @@ public class OntologySpaceServiceImpl extends ServiceImpl<OntologySpaceMapper, O
                 .committed(true)
                 .saved(summary)
                 .conflicts(allConflicts)
-                .canvas(getSpaceCanvasContent(spaceId))
+                .canvas(loadSpaceCanvasContent(spaceId))
                 .build();
     }
 
     @Override
     public OntologySpaceCanvasCreateParam getSpaceCanvasContent(Integer spaceId) {
+        authorizationService.requireSpaceManager(spaceId);
+        return loadSpaceCanvasContent(spaceId);
+    }
+
+    /** 读取画布的内部实现，调用方已经完成权限校验。 */
+    private OntologySpaceCanvasCreateParam loadSpaceCanvasContent(Integer spaceId) {
         var space = spaceMapper.selectById(spaceId);
         PreconditionUtils.checkNotNull(space, "空间id不存在", HttpStatus.BAD_REQUEST);
 
@@ -1830,18 +1836,18 @@ public class OntologySpaceServiceImpl extends ServiceImpl<OntologySpaceMapper, O
     @Override
     @SneakyThrows
     public List<String> importOntologySpace(MultipartFile file) {
-        authorizationService.requireAdmin();
+        authorizationService.requireSpaceManager();
         var spaceCreateDTO = readSpaceFile(file);
         //create ontology space
         var ontologySpace = spaceCreateDTO.getOntologySpace();
         if (ontologySpace == null) {
             return Lists.newArrayList();
         }
-        var spaceId = proxy.createSpace(OntologySpaceCreateParam.builder()
+        var spaceId = doCreateSpace(OntologySpaceCreateParam.builder()
                 .apiName(ontologySpace.getApiName())
                 .description(ontologySpace.getDescription())
                 .displayName(ontologySpace.getDisplayName())
-                .build());
+                .build(), SpaceTypeEnum.SPACE.getValue(), null);
         //create ontology category：挂到 createSpace 已默认创建的根分类"全部"下（用根 id 作 parentId），避免与其争用 parentId=0 而报"无效的parentId"
         var category = spaceCreateDTO.getOntologyCategory();
         if (category != null) {
@@ -1917,8 +1923,7 @@ public class OntologySpaceServiceImpl extends ServiceImpl<OntologySpaceMapper, O
     @Override
     @SneakyThrows
     public List<String> importOntologySpaceToTarget(Integer targetSpaceId, MultipartFile file) {
-        authorizationService.requireSpacePermission(targetSpaceId, AuthorizationService.ResourceType.SPACE,
-                AuthorizationService.Operation.WRITE);
+        authorizationService.requireSpaceManager(targetSpaceId);
         var spaceCreateDTO = readSpaceFile(file);
         
         // 验证目标空间存在
@@ -2079,8 +2084,7 @@ public class OntologySpaceServiceImpl extends ServiceImpl<OntologySpaceMapper, O
 
     @Override
     public OntologySpaceCreateDTO exportOntologySpace(Integer spaceId, OntologyExportTypeEnum exportType) {
-        authorizationService.requireSpacePermission(spaceId, AuthorizationService.ResourceType.SPACE,
-                AuthorizationService.Operation.READ);
+        authorizationService.requireSpaceManager(spaceId);
         var space = getById(spaceId);
         PreconditionUtils.checkNotNull(space, "对象空间不存在:" + spaceId);
 

@@ -59,7 +59,6 @@ public class OntologySpaceController {
             Set.of("NAME_CONFLICT", "PROPERTY_DELETE_FORBIDDEN");
 
 
-    @RequireSpacePermission(value = AuthorizationService.ResourceType.SPACE, operation = AuthorizationService.Operation.READ)
     @GetMapping("/export")
     @Operation(summary = "导出对象空间（含分类树、全部对象 schema，可选是否含实例数据）")
     public void exportOntologySpace(@RequestParam(name = "spaceId") Integer spaceId,
@@ -97,7 +96,6 @@ public class OntologySpaceController {
     }
 
 
-    @RequireSpacePermission(value = AuthorizationService.ResourceType.SPACE, operation = AuthorizationService.Operation.WRITE)
     @PostMapping("/import_to_space")
     @Operation(summary = "将空间数据导入到已存在的目标空间（覆盖同名对象，保留分类树结构）")
     public RestResult<List<String>> importOntologySpaceToTarget(
@@ -136,7 +134,7 @@ public class OntologySpaceController {
                     .saved(OntologySpaceCanvasCreateVO.CanvasSaveSummary.builder().build())
                     .conflicts(List.of(conflict))
                     .canvas(param.getSpaceId() == null ? null
-                            : ontologySpaceService.getSpaceCanvasContent(param.getSpaceId()))
+                            : null)
                     .build();
             return new RestResult<>(ResultCode.DUPLICATION, "画布保存失败，本次未写入任何数据", res);
         }
@@ -154,7 +152,6 @@ public class OntologySpaceController {
         return RestResult.ofData(res);
     }
 
-    @RequireSpacePermission(value = AuthorizationService.ResourceType.SPACE, operation = AuthorizationService.Operation.READ)
     @GetMapping("/canvas")
     @Operation(summary = "查询画布内容：返回空间下的全部对象、对象属性、对象关系",
             description = "与 POST /space/canvas 请求体同一结构，前端渲染画布、编辑后可直接回传")
