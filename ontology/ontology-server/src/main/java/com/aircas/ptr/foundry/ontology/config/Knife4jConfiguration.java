@@ -23,6 +23,15 @@ public class Knife4jConfiguration {
         return GroupedOpenApi.builder()
                 .group("ontology")
                 .packagesToScan("com.aircas.ptr.foundry.ontology.controller")
+                .pathsToExclude("/openapi/**")
+                .build();
+    }
+
+    @Bean
+    public GroupedOpenApi openApi() {
+        return GroupedOpenApi.builder()
+                .group("openapi")
+                .packagesToScan("com.aircas.ptr.foundry.ontology.controller.openapi")
                 .build();
     }
 }
