@@ -1,9 +1,9 @@
 package com.aircas.ptr.foundry.ontology.controller.openapi;
 
 import com.aircas.ptr.foundry.common.base.RestResult;
-import com.aircas.ptr.foundry.ontology.model.param.OpenApiObjectCreateParam;
-import com.aircas.ptr.foundry.ontology.model.param.OpenApiObjectUpdateParam;
-import com.aircas.ptr.foundry.ontology.service.OntologyOpenApiObjectService;
+import com.aircas.ptr.foundry.ontology.model.param.OpenApiMetaCreateParam;
+import com.aircas.ptr.foundry.ontology.model.param.OpenApiMetaUpdateParam;
+import com.aircas.ptr.foundry.ontology.service.OntologyOpenApiMetaService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -17,9 +17,9 @@ import org.springframework.web.bind.annotation.*;
 @RestController
 @RequestMapping("/openapi/v1")
 @RequiredArgsConstructor
-public class OntologyOpenApiObjectController {
+public class OntologyOpenApiMetaController {
 
-    private final OntologyOpenApiObjectService openApiService;
+    private final OntologyOpenApiMetaService openApiService;
 
     @GetMapping("/spaces")
     @Operation(summary = "查询可访问空间")
@@ -36,7 +36,7 @@ public class OntologyOpenApiObjectController {
         return openApiService.globalSearch(keyword, searchType, size);
     }
 
-    @GetMapping("/objects")
+    @GetMapping("/meta")
     @Operation(summary = "查询空间对象列表")
     public RestResult<?> list(@RequestParam @NotNull Integer spaceId,
                               @RequestParam(defaultValue = "1") Integer pageNum,
@@ -46,31 +46,31 @@ public class OntologyOpenApiObjectController {
         return openApiService.list(query, pageNum, pageSize);
     }
 
-    @GetMapping("/objects/detail")
+    @GetMapping("/meta/detail")
     @Operation(summary = "查询对象详情")
     public RestResult<?> detail(@RequestParam Integer spaceId, @RequestParam @NotBlank String uniqueIdentifier) {
         return openApiService.detail(spaceId, uniqueIdentifier);
     }
 
-    @PostMapping("/objects")
+    @PostMapping("/meta")
     @Operation(summary = "创建对象")
-    public RestResult<?> create(@RequestBody @Valid OpenApiObjectCreateParam param) {
+    public RestResult<?> create(@RequestBody @Valid OpenApiMetaCreateParam param) {
         return openApiService.create(param);
     }
 
-    @PutMapping("/objects")
+    @PutMapping("/meta")
     @Operation(summary = "修改对象")
-    public RestResult<?> update(@RequestBody @Valid OpenApiObjectUpdateParam param) {
+    public RestResult<?> update(@RequestBody @Valid OpenApiMetaUpdateParam param) {
         return openApiService.update(param);
     }
 
-    @DeleteMapping("/objects")
+    @DeleteMapping("/meta")
     @Operation(summary = "删除对象")
     public RestResult<?> delete(@RequestParam Integer spaceId, @RequestParam @NotBlank String uniqueIdentifier) {
         return openApiService.delete(spaceId, uniqueIdentifier);
     }
 
-    @GetMapping("/objects/search")
+    @GetMapping("/meta/search")
     @Operation(summary = "搜索对象")
     public RestResult<?> search(@RequestParam Integer spaceId, @RequestParam(required = false) String keyword,
                                 @RequestParam(defaultValue = "1") Integer pageNum,

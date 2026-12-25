@@ -9,7 +9,7 @@ import java.util.List;
 /** OpenAPI 对象更新参数，使用对外统一的 uniqueIdentifier 定位对象。 */
 @Data
 @Schema(description = "OpenAPI 对象更新参数")
-public class OpenApiObjectUpdateParam {
+public class OpenApiMetaUpdateParam {
     @NotBlank
     private String uniqueIdentifier;
     private String icon;

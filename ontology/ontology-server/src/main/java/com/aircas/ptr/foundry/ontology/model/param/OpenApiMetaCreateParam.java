@@ -10,7 +10,7 @@ import java.util.Set;
 /** OpenAPI 对象创建参数，只暴露对外允许的字段。 */
 @Data
 @Schema(description = "OpenAPI 对象创建参数")
-public class OpenApiObjectCreateParam {
+public class OpenApiMetaCreateParam {
 
     @NotNull
     @Schema(description = "空间 ID", required = true)
