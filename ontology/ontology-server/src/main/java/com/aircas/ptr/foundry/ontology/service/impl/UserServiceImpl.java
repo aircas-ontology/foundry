@@ -203,7 +203,7 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
                 .filter(user -> matchesUserRoleFilters(
                         bindings.getOrDefault(user.getId(), List.of()), spaceId, roleCode,
                         admin, managedSpaces))
-                .map(user -> toAdminUserVO(user, bindings.getOrDefault(user.getId(), List.of()), false,
+                .map(user -> toAdminUserVO(user, bindings.getOrDefault(user.getId(), List.of()), true,
                         admin, managedSpaces))
                 .collect(Collectors.toList());
     }
