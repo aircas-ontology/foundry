@@ -6,6 +6,7 @@ import com.aircas.ptr.foundry.ontology.model.dto.OntologyCreateDTO;
 import com.aircas.ptr.foundry.ontology.model.dto.OntologyMetaDataDTO;
 import com.aircas.ptr.foundry.ontology.model.dto.OntologyPropertyDTO;
 import com.aircas.ptr.foundry.ontology.model.dto.OntologyRelationDTO;
+import com.aircas.ptr.foundry.ontology.model.dto.OntologySpaceCreateDTO;
 import com.aircas.ptr.foundry.ontology.model.enums.OntologyLinkTypeEnum;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.semanticweb.owlapi.apibinding.OWLManager;
@@ -36,6 +37,8 @@ public class OntologyOwlCodec {
     private static final String VOCAB = "urn:aircas:foundry:owl:v1:";
     private static final String XSD = "http://www.w3.org/2001/XMLSchema#";
     private static final IRI OBJECT_PAYLOAD = IRI.create(VOCAB + "objectPayload");
+    private static final IRI SPACE_PAYLOAD = IRI.create(VOCAB + "spacePayload");
+    private static final IRI SPACE_RESOURCE = IRI.create(VOCAB + "space");
     private final ObjectMapper mapper;
 
     public OntologyOwlCodec(ObjectMapper mapper) {
@@ -57,9 +60,8 @@ public class OntologyOwlCodec {
 
         for (var object : objects) {
             var metadata = object.getMetadata();
-            var prefix = VOCAB + "class:" + segment(metadata.getOntologySpaceName())
-                    + ":" + segment(metadata.getApiName());
-            var type = factory.getOWLClass(IRI.create(prefix));
+            var type = factory.getOWLClass(objectIri(object));
+            var prefix = type.getIRI().toString();
             classes.put(List.of(metadata.getOntologySpaceName(), metadata.getDisplayName()), type);
             manager.addAxiom(ontology, factory.getOWLDeclarationAxiom(type));
             annotate(ontology, type.getIRI(), factory.getRDFSLabel(), metadata.getDisplayName());
@@ -97,9 +99,8 @@ public class OntologyOwlCodec {
             for (var relation : orEmpty(object.getRelations())) {
                 var from = classes.get(List.of(space, relation.getOntologyNameFrom()));
                 var to = classes.get(List.of(space, relation.getOntologyNameTo()));
-                var link = factory.getOWLObjectProperty(IRI.create(VOCAB + "link:" + segment(space)
-                        + ":" + segment(relation.getOntologyNameFrom()) + ":" + segment(relation.getOntologyNameTo())
-                        + ":" + segment(relation.getApiName())));
+                var link = factory.getOWLObjectProperty(linkIri(space, relation.getOntologyNameFrom(),
+                        relation.getOntologyNameTo(), relation.getApiName()));
                 manager.addAxiom(ontology, factory.getOWLDeclarationAxiom(link));
                 annotate(ontology, link.getIRI(), factory.getRDFSLabel(), relation.getName());
                 annotate(ontology, link.getIRI(), factory.getRDFSComment(), relation.getDescription());
@@ -114,6 +115,83 @@ public class OntologyOwlCodec {
         return ontology;
     }
 
+    public OWLOntology encodeSpace(OntologySpaceCreateDTO space) throws Exception {
+        var objects = orEmpty(space.getOntologies());
+        var ontology = encode(objects);
+        var manager = ontology.getOWLOntologyManager();
+        var factory = manager.getOWLDataFactory();
+        var config = OntologySpaceCreateDTO.builder().ontologySpace(space.getOntologySpace())
+                .ontologyCategory(space.getOntologyCategory()).linkCategory(space.getLinkCategory())
+                .links(space.getLinks()).functions(space.getFunctions())
+                .actionCategory(space.getActionCategory()).actions(space.getActions()).build();
+        var payload = factory.getOWLAnnotationProperty(SPACE_PAYLOAD);
+        manager.addAxiom(ontology, factory.getOWLDeclarationAxiom(payload));
+        annotate(ontology, SPACE_RESOURCE, payload, mapper.writeValueAsString(new SpacePayload(config,
+                objects.stream().map(object -> objectIri(object).toString()).toList())));
+        addSpaceLinks(ontology, space, objects);
+        return ontology;
+    }
+
+    private void addSpaceLinks(OWLOntology ontology, OntologySpaceCreateDTO space,
+                               List<OntologyCreateDTO> objects) throws Exception {
+        var manager = ontology.getOWLOntologyManager();
+        var factory = manager.getOWLDataFactory();
+        var classes = new LinkedHashMap<String, OWLClass>();
+        var instances = new LinkedHashMap<String, Map<String, OWLNamedIndividual>>();
+        for (var object : objects) {
+            var name = object.getMetadata().getDisplayName();
+            var type = factory.getOWLClass(objectIri(object));
+            classes.put(name, type);
+            if (object.getInstances() == null) {
+                continue;
+            }
+            var individuals = new LinkedHashMap<String, OWLNamedIndividual>();
+            for (var node : orEmpty(object.getInstances().getNodes())) {
+                individuals.put(String.valueOf(node.getPrimaryKey()), individual(factory, type, node.getPrimaryKey()));
+            }
+            instances.put(name, individuals);
+        }
+        for (var relation : orEmpty(space.getLinks())) {
+            var fromName = relation.getOntologyNameFrom();
+            var toName = relation.getOntologyNameTo();
+            var link = factory.getOWLObjectProperty(linkIri(space.getOntologySpace().getDisplayName(),
+                    fromName, toName, relation.getApiName()));
+            manager.addAxiom(ontology, factory.getOWLDeclarationAxiom(link));
+            annotate(ontology, link.getIRI(), factory.getRDFSLabel(), relation.getName());
+            annotate(ontology, link.getIRI(), factory.getRDFSComment(), relation.getDescription());
+            if (classes.containsKey(fromName)) {
+                manager.addAxiom(ontology, factory.getOWLObjectPropertyDomainAxiom(link, classes.get(fromName)));
+            }
+            if (classes.containsKey(toName)) {
+                manager.addAxiom(ontology, factory.getOWLObjectPropertyRangeAxiom(link, classes.get(toName)));
+            }
+            var sources = instances.getOrDefault(fromName, Map.of());
+            var targets = instances.getOrDefault(toName, Map.of());
+            for (var edge : orEmpty(relation.getEntityRelations())) {
+                var from = edge.getEntityPrimaryKeyFrom() == null ? null : sources.get(edge.getEntityPrimaryKeyFrom());
+                var to = edge.getEntityPrimaryKeyTo() == null ? null : targets.get(edge.getEntityPrimaryKeyTo());
+                if (from != null && to != null) {
+                    manager.addAxiom(ontology, factory.getOWLObjectPropertyAssertionAxiom(link, from, to));
+                }
+            }
+        }
+    }
+
+    private record SpacePayload(OntologySpaceCreateDTO config, List<String> objectIris) {}
+
+    private static IRI objectIri(OntologyCreateDTO object) {
+        var metadata = object.getMetadata();
+        return IRI.create(VOCAB + "class:" + segment(metadata.getOntologySpaceName()) + ":" + segment(metadata.getApiName()));
+    }
+
+    private static IRI linkIri(String space, String from, String to, String apiName) {
+        return IRI.create(VOCAB + "link:" + segment(space) + ":" + segment(from) + ":" + segment(to) + ":" + segment(apiName));
+    }
+
+    private OWLNamedIndividual individual(OWLDataFactory factory, OWLClass type, Object primaryKey) throws Exception {
+        return factory.getOWLNamedIndividual(IRI.create(type.getIRI() + ":instance:" + segment(mapper.writeValueAsString(primaryKey))));
+    }
+
     private void addInstances(OWLOntology ontology, OntologyCreateDTO object, OWLClass type,
                               Map<String, OWLDataProperty> properties) throws Exception {
         if (object.getInstances() == null) {
@@ -121,9 +199,8 @@ public class OntologyOwlCodec {
         }
         var manager = ontology.getOWLOntologyManager();
         var factory = manager.getOWLDataFactory();
-        var prefix = type.getIRI().toString() + ":instance:";
         for (var node : orEmpty(object.getInstances().getNodes())) {
-            var individual = factory.getOWLNamedIndividual(IRI.create(prefix + segment(mapper.writeValueAsString(node.getPrimaryKey()))));
+            var individual = individual(factory, type, node.getPrimaryKey());
             manager.addAxiom(ontology, factory.getOWLClassAssertionAxiom(type, individual));
             annotate(ontology, individual.getIRI(), factory.getRDFSLabel(), node.getDisplayName());
             addValues(ontology, individual, node.getProperties(), properties);
@@ -175,17 +252,9 @@ public class OntologyOwlCodec {
 
     public List<OntologyCreateDTO> decode(MultipartFile file, Integer spaceId) {
         try {
-            var bytes = file.getBytes();
-            verifyXml(bytes);
-            var manager = OWLManager.createOWLOntologyManager();
-            manager.getIRIMappers().add(iri -> IRI.create("urn:aircas:foundry:blocked-import"));
-            var source = new StreamDocumentSource(new ByteArrayInputStream(bytes),
-                    IRI.create(VOCAB + "upload"), new RDFXMLDocumentFormat(), null);
-            var ontology = manager.loadOntologyFromOntologyDocument(source, new OWLOntologyLoaderConfiguration()
-                    .setMissingImportHandlingStrategy(MissingImportHandlingStrategy.SILENT)
-                    .setEntityExpansionLimit("1"));
-            if (ontology.importsDeclarations().findAny().isPresent()) {
-                throw badRequest("OWL 文件须自包含，不能引用外部本体");
+            var ontology = load(file);
+            if (readAnnotation(ontology, SPACE_RESOURCE, SPACE_PAYLOAD) != null) {
+                throw badRequest("这是空间 OWL 文件，请通过空间导入接口上传");
             }
             var objects = new ArrayList<OntologyCreateDTO>();
             var classes = ontology.classesInSignature().filter(type -> !type.isBuiltIn())
@@ -193,15 +262,8 @@ public class OntologyOwlCodec {
             boolean foundry = ontology.annotationPropertiesInSignature()
                     .anyMatch(property -> property.getIRI().equals(OBJECT_PAYLOAD));
             for (var type : classes) {
-                var annotation = readAnnotation(ontology, type.getIRI(), OBJECT_PAYLOAD);
-                if (annotation != null) {
-                    var object = mapper.readValue(annotation, OntologyCreateDTO.class);
-                    var metadata = object == null ? null : object.getMetadata();
-                    if (metadata == null || metadata.getApiName() == null || metadata.getApiName().isBlank()
-                            || metadata.getDisplayName() == null || metadata.getDisplayName().isBlank()
-                            || metadata.getGroupNames() == null) {
-                        throw badRequest("OWL 文件包含不完整的 Foundry 对象定义");
-                    }
+                var object = readObject(ontology, type.getIRI());
+                if (object != null) {
                     objects.add(object);
                 }
             }
@@ -217,6 +279,65 @@ public class OntologyOwlCodec {
         } catch (Exception e) {
             throw badRequest("无法读取 OWL 文件，请检查 RDF/XML 格式及对象定义");
         }
+    }
+
+    public OntologySpaceCreateDTO decodeSpace(MultipartFile file) {
+        try {
+            var ontology = load(file);
+            var value = readAnnotation(ontology, SPACE_RESOURCE, SPACE_PAYLOAD);
+            if (value == null) {
+                throw badRequest("请上传通过 Foundry 空间导出接口生成的 OWL 文件");
+            }
+            var payload = mapper.readValue(value, SpacePayload.class);
+            if (payload == null || payload.config() == null || payload.config().getOntologySpace() == null
+                    || payload.objectIris() == null) {
+                throw badRequest("OWL 文件包含不完整的 Foundry 空间定义");
+            }
+            var objects = new ArrayList<OntologyCreateDTO>();
+            for (var iri : payload.objectIris()) {
+                var object = readObject(ontology, IRI.create(iri));
+                if (object == null) {
+                    throw badRequest("OWL 文件缺少空间中引用的对象定义");
+                }
+                objects.add(object);
+            }
+            return payload.config().setOntologies(objects);
+        } catch (BusinessException e) {
+            throw e;
+        } catch (Exception e) {
+            throw badRequest("无法读取空间 OWL 文件，请检查 RDF/XML 格式及空间定义");
+        }
+    }
+
+    private OWLOntology load(MultipartFile file) throws Exception {
+        var bytes = file.getBytes();
+        verifyXml(bytes);
+        var manager = OWLManager.createOWLOntologyManager();
+        manager.getIRIMappers().add(iri -> IRI.create("urn:aircas:foundry:blocked-import"));
+        var source = new StreamDocumentSource(new ByteArrayInputStream(bytes),
+                IRI.create(VOCAB + "upload"), new RDFXMLDocumentFormat(), null);
+        var ontology = manager.loadOntologyFromOntologyDocument(source, new OWLOntologyLoaderConfiguration()
+                .setMissingImportHandlingStrategy(MissingImportHandlingStrategy.SILENT)
+                .setEntityExpansionLimit("1"));
+        if (ontology.importsDeclarations().findAny().isPresent()) {
+            throw badRequest("OWL 文件须自包含，不能引用外部本体");
+        }
+        return ontology;
+    }
+
+    private OntologyCreateDTO readObject(OWLOntology ontology, IRI iri) throws Exception {
+        var annotation = readAnnotation(ontology, iri, OBJECT_PAYLOAD);
+        if (annotation == null) {
+            return null;
+        }
+        var object = mapper.readValue(annotation, OntologyCreateDTO.class);
+        var metadata = object == null ? null : object.getMetadata();
+        if (metadata == null || metadata.getApiName() == null || metadata.getApiName().isBlank()
+                || metadata.getDisplayName() == null || metadata.getDisplayName().isBlank()
+                || metadata.getGroupNames() == null) {
+            throw badRequest("OWL 文件包含不完整的 Foundry 对象定义");
+        }
+        return object;
     }
 
     private List<OntologyCreateDTO> decodeSchema(OWLOntology ontology, List<OWLClass> classes) {
@@ -296,8 +417,8 @@ public class OntologyOwlCodec {
                 .filter(axiom -> axiom.getProperty().getIRI().equals(property))
                 .flatMap(axiom -> axiom.getValue().asLiteral().stream())
                 .map(OWLLiteral::getLiteral).sorted().toList();
-        if (property.equals(OBJECT_PAYLOAD) && values.size() > 1) {
-            throw badRequest("OWL 中同一个对象包含多个 Foundry 定义");
+        if ((property.equals(OBJECT_PAYLOAD) || property.equals(SPACE_PAYLOAD)) && values.size() > 1) {
+            throw badRequest("OWL 中同一个资源包含多个 Foundry 定义");
         }
         return values.isEmpty() ? null : values.getFirst();
     }

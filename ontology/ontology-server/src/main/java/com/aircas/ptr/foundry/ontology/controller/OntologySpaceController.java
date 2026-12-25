@@ -8,6 +8,7 @@ import com.aircas.ptr.foundry.common.base.ResultCode;
 import com.aircas.ptr.foundry.common.util.DownloadUtil;
 import com.aircas.ptr.foundry.ontology.controller.validator.SpaceIdVerify;
 import com.aircas.ptr.foundry.ontology.model.enums.OntologyExportTypeEnum;
+import com.aircas.ptr.foundry.ontology.model.enums.OntologyFileFormat;
 import com.aircas.ptr.foundry.ontology.model.param.OntologySpaceCanvasCreateParam;
 import com.aircas.ptr.foundry.ontology.model.param.OntologySpaceCreateParam;
 import com.aircas.ptr.foundry.ontology.model.param.OntologySpaceUpdateParam;
@@ -18,6 +19,7 @@ import com.aircas.ptr.foundry.ontology.model.vo.OntologyTopicStatisticVO;
 import com.aircas.ptr.foundry.ontology.model.param.OntologySubspaceCreateParam;
 import com.aircas.ptr.foundry.ontology.model.vo.OntologySubspaceCreateVO;
 import com.aircas.ptr.foundry.ontology.service.OntologySpaceService;
+import com.aircas.ptr.foundry.ontology.service.OntologyOwlCodec;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -25,6 +27,8 @@ import io.swagger.v3.oas.annotations.Operation;
 import lombok.RequiredArgsConstructor;
 import org.apache.commons.collections4.CollectionUtils;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
@@ -32,6 +36,7 @@ import org.springframework.web.multipart.MultipartFile;
 import jakarta.servlet.http.HttpServletResponse;
 
 import jakarta.validation.Valid;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Set;
 
@@ -46,6 +51,8 @@ public class OntologySpaceController {
 
     private final ObjectMapper objectMapper;
 
+    private final OntologyOwlCodec ontologyOwlCodec;
+
     private static final Set<String> FIELD_LEVEL_CONFLICT_REASONS =
             Set.of("FIELD_CONFLICT", "DELETED_BY_OTHERS", "DELETE_CONFLICT");
     private static final Set<String> STATE_CONFLICT_REASONS =
@@ -59,18 +66,31 @@ public class OntologySpaceController {
                                     @RequestParam(name = "exportType", defaultValue = "INSTANCE")
                                     @Parameter(description = "导出类型：SCHEMA=仅结构, INSTANCE=含实例数据（默认）")
                                     OntologyExportTypeEnum exportType,
+                                    @RequestParam(name = "format", defaultValue = "JSON")
+                                    @Parameter(description = "文件格式：JSON（默认）或 OWL（RDF/XML）")
+                                    OntologyFileFormat format,
                                     HttpServletResponse response) throws Exception {
         var dto = ontologySpaceService.exportOntologySpace(spaceId, exportType);
         var apiName = dto.getOntologySpace() != null ? dto.getOntologySpace().getApiName() : null;
         var suffix = exportType == OntologyExportTypeEnum.SCHEMA ? "_schema" : "_space";
-        var fileName = (apiName == null || apiName.isEmpty() ? "space_" + spaceId : apiName) + suffix + ".json";
-        DownloadUtil.writeJsonAttachment(response, objectMapper, fileName, dto);
+        var fileName = (apiName == null || apiName.isEmpty() ? "space_" + spaceId : apiName) + suffix;
+        if (format == OntologyFileFormat.OWL) {
+            var ontology = ontologyOwlCodec.encodeSpace(dto);
+            response.setContentType("application/rdf+xml");
+            response.setHeader(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment()
+                    .filename(fileName + ".owl", StandardCharsets.UTF_8).build().toString());
+            ontologyOwlCodec.write(ontology, response.getOutputStream());
+            return;
+        }
+        DownloadUtil.writeJsonAttachment(response, objectMapper, fileName + ".json", dto);
     }
 
 
     @PostMapping("/import")
     @Operation(summary = "对象空间导入创建")
-    public RestResult<List<String>> importOntologySpace(@RequestParam(required = true, name = "file") MultipartFile file) {
+    public RestResult<List<String>> importOntologySpace(@RequestParam(required = true, name = "file")
+                                                        @Parameter(description = "JSON 或 Foundry 空间导出的 .owl 文件")
+                                                        MultipartFile file) {
         var failedOntology = ontologySpaceService.importOntologySpace(file);
         return CollectionUtils.isNotEmpty(failedOntology) ?
                 new RestResult<>(ResultCode.ERROR, "对象批量导入失败", failedOntology) : RestResult.success();
@@ -82,7 +102,8 @@ public class OntologySpaceController {
     @Operation(summary = "将空间数据导入到已存在的目标空间（覆盖同名对象，保留分类树结构）")
     public RestResult<List<String>> importOntologySpaceToTarget(
             @RequestParam(required = true, name = "spaceId") @Parameter(description = "目标空间 ID") Integer spaceId,
-            @RequestParam(required = true, name = "file") MultipartFile file) {
+            @RequestParam(required = true, name = "file")
+            @Parameter(description = "JSON 或 Foundry 空间导出的 .owl 文件") MultipartFile file) {
         var failedOntology = ontologySpaceService.importOntologySpaceToTarget(spaceId, file);
         return CollectionUtils.isNotEmpty(failedOntology) ?
                 new RestResult<>(ResultCode.ERROR, "对象导入失败", failedOntology) : RestResult.success();

@@ -3,10 +3,18 @@ package com.aircas.ptr.foundry.ontology.service;
 import com.aircas.ptr.foundry.common.constant.OntologyDataTypeEnum;
 import com.aircas.ptr.foundry.common.exception.BusinessException;
 import com.aircas.ptr.foundry.ontology.model.dto.EntityNodeExportDTO;
+import com.aircas.ptr.foundry.ontology.model.dto.EntityRelationExportDTO;
+import com.aircas.ptr.foundry.ontology.model.dto.OntologyActionExportDTO;
 import com.aircas.ptr.foundry.ontology.model.dto.OntologyCreateDTO;
+import com.aircas.ptr.foundry.ontology.model.dto.OntologyFunctionDTO;
 import com.aircas.ptr.foundry.ontology.model.dto.OntologyInstancesExportDTO;
+import com.aircas.ptr.foundry.ontology.model.dto.OntologyLinkDTO;
 import com.aircas.ptr.foundry.ontology.model.dto.OntologyMetaDataDTO;
 import com.aircas.ptr.foundry.ontology.model.dto.OntologyPropertyDTO;
+import com.aircas.ptr.foundry.ontology.model.dto.OntologySpaceCreateDTO;
+import com.aircas.ptr.foundry.ontology.model.dto.OntologySpaceDTO;
+import com.aircas.ptr.foundry.ontology.model.enums.Status;
+import com.aircas.ptr.foundry.ontology.model.param.OntologyCategoryCreateParam;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.semanticweb.owlapi.model.AxiomType;
@@ -23,6 +31,40 @@ import static org.junit.jupiter.api.Assertions.*;
 class OntologyOwlCodecTest {
 
     private final OntologyOwlCodec codec = new OntologyOwlCodec(new ObjectMapper());
+
+    @Test
+    void roundTripsSpaceWithLinksFunctionsAndActions() throws Exception {
+        var person = objectInSpace("person", "人员", 42);
+        var group = objectInSpace("group", "分组", "7");
+        var space = OntologySpaceCreateDTO.builder()
+                .ontologySpace(OntologySpaceDTO.builder().apiName("demo").displayName("测试空间").build())
+                .ontologyCategory(OntologyCategoryCreateParam.builder().name("分类").build())
+                .ontologies(List.of(person, group))
+                .links(List.of(OntologyLinkDTO.builder().apiName("membership").name("归属")
+                        .ontologyNameFrom("人员").ontologyNameTo("分组")
+                        .entityRelations(List.of(EntityRelationExportDTO.builder()
+                                .entityPrimaryKeyFrom("42").entityPrimaryKeyTo("7").status(Status.ENABLE).build()))
+                        .build()))
+                .functions(List.of(OntologyFunctionDTO.builder().functionApi("lookup").version("1").build()))
+                .actions(List.of(OntologyActionExportDTO.builder().actionApi("lookupAction").functionApi("lookup").build()))
+                .build();
+        var ontology = codec.encodeSpace(space);
+        assertEquals(1, ontology.getAxiomCount(AxiomType.OBJECT_PROPERTY_ASSERTION));
+        var output = new ByteArrayOutputStream();
+        codec.write(ontology, output);
+        var file = upload(output.toByteArray());
+        assertEquals(space, codec.decodeSpace(file));
+        assertThrows(BusinessException.class, () -> codec.decode(file, 1));
+    }
+
+    private OntologyCreateDTO objectInSpace(String apiName, String displayName, Object primaryKey) {
+        return OntologyCreateDTO.builder()
+                .metadata(OntologyMetaDataDTO.builder().apiName(apiName).displayName(displayName)
+                        .ontologySpaceName("测试空间").groupNames(Set.of()).build())
+                .instances(OntologyInstancesExportDTO.builder().nodes(List.of(
+                        EntityNodeExportDTO.builder().primaryKey(primaryKey).build())).build())
+                .build();
+    }
 
     @Test
     void roundTripsObjectWithGroupedInstances() throws Exception {
@@ -46,6 +88,7 @@ class OntologyOwlCodecTest {
         var output = new ByteArrayOutputStream();
         codec.write(ontology, output);
         assertEquals(List.of(object), codec.decode(upload(output.toByteArray()), null));
+        assertThrows(BusinessException.class, () -> codec.decodeSpace(upload(output.toByteArray())));
     }
 
     @Test

@@ -65,6 +65,7 @@ import com.aircas.ptr.foundry.ontology.service.OntologyLinkCategoryService;
 import com.aircas.ptr.foundry.ontology.service.OntologyPropertyService;
 import com.aircas.ptr.foundry.ontology.service.PropertyCategoryService;
 import com.aircas.ptr.foundry.ontology.service.OntologySpaceService;
+import com.aircas.ptr.foundry.ontology.service.OntologyOwlCodec;
 import com.aircas.ptr.foundry.ontology.service.AuthorizationService;
 import com.aircas.ptr.foundry.ontology.service.TableMetadataService;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
@@ -91,7 +92,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
 import jakarta.annotation.Resource;
-import java.io.InputStream;
+import java.io.IOException;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -195,6 +196,9 @@ public class OntologySpaceServiceImpl extends ServiceImpl<OntologySpaceMapper, O
     private final SysRoleMapper sysRoleMapper;
 
     private final AuthorizationService authorizationService;
+
+    @Resource
+    private OntologyOwlCodec ontologyOwlCodec;
 
     // 导入的是历史导出文件，字段会随版本增删，未知字段一律忽略
     private final ObjectMapper jsonMapper = new ObjectMapper()
@@ -1827,9 +1831,7 @@ public class OntologySpaceServiceImpl extends ServiceImpl<OntologySpaceMapper, O
     @SneakyThrows
     public List<String> importOntologySpace(MultipartFile file) {
         authorizationService.requireAdmin();
-        InputStream inputStream = file.getInputStream();
-        var spaceCreateDTO = jsonMapper.readValue(inputStream, new TypeReference<OntologySpaceCreateDTO>() {
-        });
+        var spaceCreateDTO = readSpaceFile(file);
         //create ontology space
         var ontologySpace = spaceCreateDTO.getOntologySpace();
         if (ontologySpace == null) {
@@ -1917,9 +1919,7 @@ public class OntologySpaceServiceImpl extends ServiceImpl<OntologySpaceMapper, O
     public List<String> importOntologySpaceToTarget(Integer targetSpaceId, MultipartFile file) {
         authorizationService.requireSpacePermission(targetSpaceId, AuthorizationService.ResourceType.SPACE,
                 AuthorizationService.Operation.WRITE);
-        InputStream inputStream = file.getInputStream();
-        var spaceCreateDTO = jsonMapper.readValue(inputStream, new TypeReference<OntologySpaceCreateDTO>() {
-        });
+        var spaceCreateDTO = readSpaceFile(file);
         
         // 验证目标空间存在
         var targetSpace = spaceMapper.selectById(targetSpaceId);
@@ -2065,6 +2065,15 @@ public class OntologySpaceServiceImpl extends ServiceImpl<OntologySpaceMapper, O
                     .eq(OntologyMeta::getUniqueIdentifier, childUid)
                     .set(OntologyMeta::getParentUniqueIdentifier, parentUid));
             log.info("继承关系导入成功：{} -> {}", childDisplayName, parentDisplayName);
+        }
+    }
+
+    private OntologySpaceCreateDTO readSpaceFile(MultipartFile file) throws IOException {
+        if (ontologyOwlCodec.supports(file)) {
+            return ontologyOwlCodec.decodeSpace(file);
+        }
+        try (var input = file.getInputStream()) {
+            return jsonMapper.readValue(input, OntologySpaceCreateDTO.class);
         }
     }
 
