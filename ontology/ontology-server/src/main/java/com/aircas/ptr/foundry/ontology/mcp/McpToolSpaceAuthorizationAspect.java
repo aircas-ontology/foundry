@@ -3,6 +3,7 @@ package com.aircas.ptr.foundry.ontology.mcp;
 import com.aircas.ptr.foundry.common.base.ResultCode;
 import com.aircas.ptr.foundry.common.exception.BusinessException;
 import com.aircas.ptr.foundry.ontology.context.UserContextHolder;
+import com.aircas.ptr.foundry.ontology.context.OntologyLogContext;
 import com.aircas.ptr.foundry.ontology.service.AuthorizationService;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -58,6 +59,9 @@ public class McpToolSpaceAuthorizationAspect {
         String className = ClassUtils.getUserClass(joinPoint.getTarget()).getSimpleName();
         String methodName = signature.getMethod().getName();
         if (McpToolPermissionRegistry.isUserOnly(className, methodName)) {
+            if (McpToolPermissionRegistry.isUserOnlyWrite(className, methodName)) {
+                OntologyLogContext.markWrite(null, null);
+            }
             return joinPoint.proceed();
         }
         McpToolPermissionRegistry.Requirement requirement =

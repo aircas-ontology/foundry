@@ -2,6 +2,7 @@ package com.aircas.ptr.foundry.ontology.service;
 
 import com.aircas.ptr.foundry.common.base.ResultCode;
 import com.aircas.ptr.foundry.common.exception.BusinessException;
+import com.aircas.ptr.foundry.ontology.context.OntologyLogContext;
 import com.aircas.ptr.foundry.ontology.context.UserContextHolder;
 import com.aircas.ptr.foundry.ontology.model.po.ActionHandleRule;
 import com.aircas.ptr.foundry.ontology.model.po.ActionHandleTask;
@@ -133,9 +134,26 @@ public class AuthorizationService {
     }
 
     public void requireAdmin() {
+        OntologyLogContext.markAdminWrite();
         if (!isAdmin()) {
             deny("只有平台管理员可以执行此操作");
         }
+    }
+
+    /** 返回当前操作人在指定空间中的角色，供操作日志保存快照。 */
+    public String currentOperatorRole(Integer spaceId) {
+        var context = UserContextHolder.get();
+        if (context == null || context.getUserId() == null) {
+            return null;
+        }
+        if (Boolean.TRUE.equals(context.getOpenApi())) {
+            return "OPENAPI_USER";
+        }
+        if (isAdmin(context.getUserId())) {
+            return ROLE_PLATFORM_ADMIN;
+        }
+        SysRole role = getSpaceRole(spaceId, context.getUserId());
+        return role == null ? null : role.getRoleCode();
     }
 
     public SysRole getSpaceRole(Integer spaceId, Integer userId) {
@@ -214,6 +232,9 @@ public class AuthorizationService {
     }
 
     public void requireSpacePermission(Integer spaceId, ResourceType resourceType, Operation operation) {
+        if (operation == Operation.WRITE) {
+            OntologyLogContext.markWrite(resourceType, spaceId);
+        }
         requireExistingSpace(spaceId);
         User user = currentUser();
         if (!isOpenApiKeyRequest() && isAdmin(user.getId())) {

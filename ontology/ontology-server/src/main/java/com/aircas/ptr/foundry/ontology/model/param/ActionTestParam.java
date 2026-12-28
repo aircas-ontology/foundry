@@ -126,7 +126,7 @@ public class ActionTestParam {
             + "（绑定行配了 rowLimit 的按行数）；子级位置自己给了行主键时以行主键为准。"
             + "对象、笛卡尔积、分组三种执行方式都能用：只选实例不选子级时按规则取行，同一入参有多列子表行数不一致时"
             + "按最短的对齐；逐元素给位置的入参不能用规则，同时传会直接报错",
-            example = "{\"tracks.time\":{\"rowCount\":20,\"orderByProperty\":\"create_time\",\"sort\":\"ASC\"},"
+            example = "{\"tracks.time\":{\"rowCount\":-1,\"orderByProperty\":\"create_time\",\"sort\":\"ASC\"},"
                     + "\"history.time\":{\"rowCount\":5}}")
     private Map<String, ActionTestListReadRuleParam> listReadRules;
 }

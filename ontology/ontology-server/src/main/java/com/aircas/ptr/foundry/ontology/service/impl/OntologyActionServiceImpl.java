@@ -5673,8 +5673,10 @@ public class OntologyActionServiceImpl extends ServiceImpl<OntologyActionMapper,
         if (rule.getRowCount() == null) {
             return;
         }
-        PreconditionUtils.checkArgument(rule.getRowCount() > 0,
-                "子表读取规则的行数必须大于 0：键[" + key + "]填的是 " + rule.getRowCount(), HttpStatus.BAD_REQUEST);
+        PreconditionUtils.checkArgument(rule.getRowCount() == ActionTestListReadRuleParam.ALL_ROWS
+                        || rule.getRowCount() > 0,
+                "子表读取规则的行数必须大于 0，或传 -1 表示全部：键[" + key + "]填的是 "
+                        + rule.getRowCount(), HttpStatus.BAD_REQUEST);
         PreconditionUtils.checkArgument(def.paramTypeEnum() == FunctionParamTypeEnum.LIST,
                 "入参[" + owner + "]不是列表入参，一次只用到一行，rowCount 不会生效：要取最新或最早的那一行"
                         + "请用 orderByProperty 加 sort，把 rowCount 去掉：" + key, HttpStatus.BAD_REQUEST);
@@ -5727,7 +5729,9 @@ public class OntologyActionServiceImpl extends ServiceImpl<OntologyActionMapper,
     /** 规则内容的简述，只用于「同一张子表被重复指定」的报错文案 */
     private String describeListReadRule(ActionTestListReadRuleParam rule) {
         var parts = new ArrayList<String>();
-        parts.add(rule.getRowCount() == null ? "默认行数" : "行数 " + rule.getRowCount());
+        parts.add(rule.getRowCount() == null ? "默认行数"
+                : rule.getRowCount() == ActionTestListReadRuleParam.ALL_ROWS ? "全部"
+                : "行数 " + rule.getRowCount());
         parts.add(StringUtils.isEmpty(rule.getOrderByProperty()) ? "按行主键排序"
                 : "按 " + rule.getOrderByProperty() + " " + (rule.getSort() == null ? "DESC" : rule.getSort().name()));
         return String.join("、", parts);

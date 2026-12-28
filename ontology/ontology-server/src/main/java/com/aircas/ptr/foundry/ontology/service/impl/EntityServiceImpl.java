@@ -581,6 +581,10 @@ public class EntityServiceImpl implements EntityService {
                     var readRule = readRuleFor(listReadRules, storageGroup);
                     var ruleOrderColumn = readRule == null ? null
                             : ruleOrderColumn(entry.getValue(), readRule, storageGroup);
+                    var rowCount = readRule == null ? null : readRule.getRowCount();
+                    var queryLimit = rowCount != null && rowCount == ActionTestListReadRuleParam.ALL_ROWS
+                            ? null
+                            : rowCount != null ? rowCount : groupRowLimit(entry.getValue(), maxRowsByProperty);
                     otherData = objectMapper.queryByJoinTable(
                             pk.getDatasourceSchema(),
                             joinKey,
@@ -588,8 +592,7 @@ public class EntityServiceImpl implements EntityService {
                             columns,
                             tableMapping.getTargetColumnName(),
                             StringUtils.isNotEmpty(ruleOrderColumn) ? ruleOrderColumn : orderBy,
-                            readRule != null && readRule.getRowCount() != null ? readRule.getRowCount()
-                                    : groupRowLimit(entry.getValue(), maxRowsByProperty),
+                            queryLimit,
                             readRule != null && readRule.getSort() != null ? readRule.getSort().name()
                                     : QuerySortEnum.DESC.getValue()
                     );

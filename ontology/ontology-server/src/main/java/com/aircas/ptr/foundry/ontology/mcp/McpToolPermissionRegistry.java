@@ -18,6 +18,11 @@ final class McpToolPermissionRegistry {
             "DatasourceMcpTools#deleteDatasource",
             "DatasourceMcpTools#testDatasourceConnection");
 
+    private static final Set<String> USER_ONLY_WRITE = Set.of(
+            "DatasourceMcpTools#createDatasource",
+            "DatasourceMcpTools#updateDatasource",
+            "DatasourceMcpTools#deleteDatasource");
+
     record Requirement(AuthorizationService.ResourceType type, AuthorizationService.Operation operation) {
     }
 
@@ -207,6 +212,10 @@ final class McpToolPermissionRegistry {
 
     static boolean isUserOnly(String className, String methodName) {
         return USER_ONLY.contains(className + "#" + methodName);
+    }
+
+    static boolean isUserOnlyWrite(String className, String methodName) {
+        return USER_ONLY_WRITE.contains(className + "#" + methodName);
     }
 
     private static Requirement req(AuthorizationService.ResourceType type, AuthorizationService.Operation operation) {

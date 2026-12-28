@@ -1,0 +1,274 @@
+package com.aircas.ptr.foundry.ontology.service;
+
+import com.aircas.ptr.foundry.ontology.context.OntologyLogContext;
+import com.aircas.ptr.foundry.common.filter.LoggingFilter;
+import com.aircas.ptr.foundry.common.util.IdGenerator;
+import com.aircas.ptr.foundry.ontology.model.dto.UserContextDTO;
+import com.aircas.ptr.foundry.ontology.model.po.OntologyLog;
+import com.aircas.ptr.foundry.ontology.repository.mainMapper.OntologyLogMapper;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import jakarta.servlet.http.HttpServletRequest;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.aspectj.lang.JoinPoint;
+import org.aspectj.lang.reflect.MethodSignature;
+import org.springframework.stereotype.Service;
+import org.springframework.util.ClassUtils;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
+import org.springframework.web.multipart.MultipartFile;
+import org.slf4j.MDC;
+import com.baomidou.mybatisplus.core.metadata.IPage;
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import org.springframework.util.StringUtils;
+import com.aircas.ptr.foundry.common.util.PreconditionUtils;
+import org.springframework.http.HttpStatus;
+
+import java.lang.reflect.Array;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Date;
+
+@Service
+@RequiredArgsConstructor
+@Slf4j
+public class OntologyLogService {
+
+    private static final int PARAMS_LIMIT = 16 * 1024;
+    private static final int MESSAGE_LIMIT = 500;
+
+    private final OntologyLogMapper ontologyLogMapper;
+    private final ObjectMapper objectMapper;
+    private final AuthorizationService authorizationService;
+
+    public IPage<OntologyLog> page(String sourceType, String resourceType, String operationName,
+                                   Integer userId, String username, Integer spaceId, String status,
+                                   Date startTime, Date endTime,
+                                   Integer pageNum, Integer pageSize) {
+        authorizationService.requireAdmin();
+        int current = pageNum == null || pageNum < 1 ? 1 : pageNum;
+        int size = pageSize == null || pageSize < 1 ? 20 : Math.min(pageSize, 100);
+        LambdaQueryWrapper<OntologyLog> wrapper = new LambdaQueryWrapper<OntologyLog>()
+                .eq(StringUtils.hasText(sourceType), OntologyLog::getSourceType, trim(sourceType))
+                .eq(StringUtils.hasText(resourceType), OntologyLog::getResourceType, trim(resourceType))
+                .like(StringUtils.hasText(operationName), OntologyLog::getOperationName, trim(operationName))
+                .eq(userId != null, OntologyLog::getUserId, userId)
+                .like(StringUtils.hasText(username), OntologyLog::getUsername, trim(username))
+                .eq(spaceId != null, OntologyLog::getSpaceId, spaceId)
+                .eq(StringUtils.hasText(status), OntologyLog::getStatus, trim(status))
+                .ge(startTime != null, OntologyLog::getCreateTime, startTime)
+                .lt(endTime != null, OntologyLog::getCreateTime, endTime)
+                .orderByDesc(OntologyLog::getCreateTime)
+                .orderByDesc(OntologyLog::getId);
+        return ontologyLogMapper.selectPage(new Page<>(current, size), wrapper);
+    }
+
+    public OntologyLog detail(Long id) {
+        authorizationService.requireAdmin();
+        OntologyLog record = ontologyLogMapper.selectById(id);
+        PreconditionUtils.checkNotNull(record, "操作日志不存在", HttpStatus.NOT_FOUND);
+        return record;
+    }
+
+    private String trim(String value) {
+        return value == null ? null : value.trim();
+    }
+
+    public void record(JoinPoint joinPoint, OntologyLogContext.Marker marker,
+                       Throwable failure, long durationMs) {
+        HttpServletRequest request = currentRequest();
+        UserContextDTO user = com.aircas.ptr.foundry.ontology.context.UserContextHolder.get();
+        if (request == null || user == null || user.getUserId() == null) {
+            return;
+        }
+
+        String sourceType = sourceType(request, user);
+        String operationName = operationName(joinPoint);
+        String status = status(failure);
+        String message = failure == null ? null : limit(failure.getMessage(), MESSAGE_LIMIT);
+        String requestParams = serializeArguments(joinPoint);
+        String role = operatorRole(user, marker == null ? null : marker.spaceId());
+
+        String requestId = request.getHeader(LoggingFilter.LOG_ID_HEADER);
+        if (requestId == null || requestId.isBlank()) {
+            requestId = MDC.get(LoggingFilter.LOG_ID_KEY);
+        }
+        if (requestId == null || requestId.isBlank()) {
+            requestId = IdGenerator.generateLogId();
+        }
+
+        OntologyLog record = OntologyLog.builder()
+                .sourceType(sourceType)
+                .resourceType(marker != null && marker.resourceType() != null
+                        ? marker.resourceType().name() : null)
+                .operationName(operationName)
+                .userId(user.getUserId())
+                .username(user.getUsername())
+                .operatorRole(role)
+                .spaceId(marker == null ? null : marker.spaceId())
+                .requestId(requestId)
+                .requestUri(request.getRequestURI())
+                .requestParams(requestParams)
+                .status(status)
+                .message(message)
+                .durationMs(durationMs)
+                .clientIp(clientIp(request))
+                .build();
+        try {
+            ontologyLogMapper.insert(record);
+        } catch (Exception e) {
+            // 审计日志不能影响原业务请求，只记录失败原因。
+            log.warn("写入 ontology_log 失败，operation={}, source={}", operationName, sourceType, e);
+        }
+    }
+
+    private String operatorRole(UserContextDTO user, Integer spaceId) {
+        try {
+            if (Boolean.TRUE.equals(user.getOpenApi())) {
+                return "OPENAPI_USER";
+            }
+            return authorizationService.currentOperatorRole(spaceId);
+        } catch (Exception ignored) {
+            return null;
+        }
+    }
+
+    private String sourceType(HttpServletRequest request, UserContextDTO user) {
+        if (Boolean.TRUE.equals(user.getOpenApi())) {
+            return "OPENAPI";
+        }
+        String uri = request.getRequestURI();
+        if (uri != null && (uri.contains("/mcp") || uri.endsWith("/sse"))) {
+            return "MCP";
+        }
+        return "WEB";
+    }
+
+    private String operationName(JoinPoint joinPoint) {
+        String className = ClassUtils.getUserClass(joinPoint.getTarget()).getSimpleName();
+        return className + "#" + joinPoint.getSignature().getName();
+    }
+
+    private String status(Throwable failure) {
+        if (failure == null) {
+            return "SUCCESS";
+        }
+        if (failure instanceof com.aircas.ptr.foundry.common.exception.BusinessException businessException
+                && (businessException.getHttpStatus().value() == 401
+                || businessException.getHttpStatus().value() == 403)) {
+            return "DENIED";
+        }
+        return "FAIL";
+    }
+
+    private String serializeArguments(JoinPoint joinPoint) {
+        try {
+            MethodSignature signature = (MethodSignature) joinPoint.getSignature();
+            String[] names = signature.getParameterNames();
+            Object[] values = joinPoint.getArgs();
+            Map<String, Object> params = new LinkedHashMap<>();
+            for (int i = 0; i < values.length; i++) {
+                String name = names != null && i < names.length && names[i] != null
+                        ? names[i] : "arg" + i;
+                params.put(name, sanitize(values[i], name));
+            }
+            String result = objectMapper.writeValueAsString(params);
+            return limit(result, PARAMS_LIMIT);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private Object sanitize(Object value, String fieldName) {
+        if (value == null || isSensitive(fieldName)) {
+            return isSensitive(fieldName) ? "***" : null;
+        }
+        if (value instanceof MultipartFile file) {
+            return Map.of("fileName", file.getOriginalFilename(),
+                    "fileSize", file.getSize(), "contentType", file.getContentType());
+        }
+        if (value instanceof byte[]) {
+            return "[binary:" + ((byte[]) value).length + " bytes]";
+        }
+        if (value.getClass().isArray()) {
+            int length = Array.getLength(value);
+            List<Object> values = new java.util.ArrayList<>(length);
+            for (int i = 0; i < length; i++) {
+                values.add(sanitize(Array.get(value, i), fieldName));
+            }
+            return values;
+        }
+        if (value instanceof String text) {
+            String trimmed = text.trim();
+            if ((trimmed.startsWith("{") && trimmed.endsWith("}"))
+                    || (trimmed.startsWith("[") && trimmed.endsWith("]"))) {
+                try {
+                    JsonNode parsed = objectMapper.readTree(trimmed);
+                    redact(parsed);
+                    return parsed;
+                } catch (Exception ignored) {
+                    // 普通文本参数继续按文本保存。
+                }
+            }
+            if (text.length() > 4096) {
+                return text.substring(0, 4096) + "...(truncated)";
+            }
+        }
+        try {
+            JsonNode node = objectMapper.valueToTree(value);
+            redact(node);
+            return node;
+        } catch (Exception ignored) {
+            return String.valueOf(value);
+        }
+    }
+
+    private void redact(JsonNode node) {
+        if (node == null) {
+            return;
+        }
+        if (node.isObject()) {
+            var fields = node.fields();
+            while (fields.hasNext()) {
+                var entry = fields.next();
+                if (isSensitive(entry.getKey())) {
+                    ((com.fasterxml.jackson.databind.node.ObjectNode) node).put(entry.getKey(), "***");
+                } else {
+                    redact(entry.getValue());
+                }
+            }
+        } else if (node.isArray()) {
+            node.forEach(this::redact);
+        }
+    }
+
+    private boolean isSensitive(String name) {
+        String key = name == null ? "" : name.toLowerCase(Locale.ROOT);
+        return key.contains("password") || key.contains("token") || key.contains("secret")
+                || key.contains("apikey") || key.contains("openapikey")
+                || key.equals("authorization") || key.equals("cookie");
+    }
+
+    private String clientIp(HttpServletRequest request) {
+        String forwarded = request.getHeader("X-Forwarded-For");
+        return forwarded == null || forwarded.isBlank()
+                ? request.getRemoteAddr() : forwarded.split(",")[0].trim();
+    }
+
+    private String limit(String value, int maxLength) {
+        if (value == null || value.length() <= maxLength) {
+            return value;
+        }
+        return value.substring(0, maxLength) + "...(truncated)";
+    }
+
+    private HttpServletRequest currentRequest() {
+        var attributes = RequestContextHolder.getRequestAttributes();
+        return attributes instanceof ServletRequestAttributes servletAttributes
+                ? servletAttributes.getRequest() : null;
+    }
+}

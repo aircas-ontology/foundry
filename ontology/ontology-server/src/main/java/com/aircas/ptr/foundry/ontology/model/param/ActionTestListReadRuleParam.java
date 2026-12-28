@@ -19,7 +19,10 @@ import lombok.NoArgsConstructor;
 @NoArgsConstructor
 public class ActionTestListReadRuleParam {
 
-    @Schema(name = "rowCount", description = "这条键命中的子表本次读取的行数；不传按默认 10 行；"
+    /** rowCount 的特殊值：读取命中的子表全部行。 */
+    public static final int ALL_ROWS = -1;
+
+    @Schema(name = "rowCount", description = "这条键命中的子表本次读取的行数；不传按默认 10 行；传 -1 读取全部行；"
             + "非列表入参只用到一行，传了会报错", example = "10")
     private Integer rowCount;
 
