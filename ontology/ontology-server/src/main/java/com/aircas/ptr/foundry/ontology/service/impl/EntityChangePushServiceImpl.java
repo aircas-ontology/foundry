@@ -38,6 +38,7 @@ public class EntityChangePushServiceImpl implements EntityChangePushService {
 
     private static final String TOPIC_PREFIX = "ontology.push.";
     private static final String TOPIC_SUFFIX = ".entity";
+    private static final String CHILD_ROW_PRIMARY_KEY_COLUMN = "id";
 
     private final KafkaTemplate<String, String> kafkaTemplate;
     private final ObjectMapper objectMapper;
@@ -89,6 +90,11 @@ public class EntityChangePushServiceImpl implements EntityChangePushService {
                 log.warn("属性变更无法定位实体主键，跳过推送: table={}.{}, ontology={}", schema, table, entry.getKey());
                 continue;
             }
+            Object dataPrimaryKey = resolveDataPrimaryKey(schema, table, current, entityPrimaryKey);
+            if (dataPrimaryKey == null) {
+                log.warn("属性变更无法定位数据行主键，跳过推送: table={}.{}, ontology={}", schema, table, entry.getKey());
+                continue;
+            }
             List<Map<String, Object>> beforeProperties = propertyValues(entry.getValue(), before, op);
             List<Map<String, Object>> afterProperties = propertyValues(entry.getValue(), after, op);
             if (beforeProperties.isEmpty() && afterProperties.isEmpty()) {
@@ -103,7 +109,7 @@ public class EntityChangePushServiceImpl implements EntityChangePushService {
                 body.put("objectDisplayName", meta.getDisplayName());
                 body.put("changeType", "PROPERTY");
                 body.put("entityPrimaryKey", entityPrimaryKey);
-                body.put("dataPrimaryKey", entityPrimaryKey);
+                body.put("dataPrimaryKey", dataPrimaryKey);
                 body.put("op", externalOp(op));
                 body.put("before", beforeProperties.isEmpty() ? null : beforeProperties);
                 body.put("after", afterProperties.isEmpty() ? null : afterProperties);
@@ -173,6 +179,18 @@ public class EntityChangePushServiceImpl implements EntityChangePushService {
             values.add(value);
         }
         return values;
+    }
+
+    /**
+     * 主表的行主键就是实体主键；扩展分组表统一使用物理列 {@code id} 作为行主键。
+     */
+    private Object resolveDataPrimaryKey(String schema, String table, Map<String, Object> row,
+                                         Object entityPrimaryKey) {
+        // table_field_mapping 只记录扩展表；主表没有映射，行主键沿用实体主键。
+        if (tableFieldMappingMapper.selectByTargetTable(schema, table) == null) {
+            return entityPrimaryKey;
+        }
+        return row == null ? null : row.get(CHILD_ROW_PRIMARY_KEY_COLUMN);
     }
 
     private String externalOp(String op) {
