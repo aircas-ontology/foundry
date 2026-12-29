@@ -59,6 +59,7 @@ public class OntologySpaceController {
             Set.of("NAME_CONFLICT", "PROPERTY_DELETE_FORBIDDEN");
 
 
+    @RequireSpacePermission(value = AuthorizationService.ResourceType.SPACE, operation = AuthorizationService.Operation.WRITE)
     @GetMapping("/export")
     @Operation(summary = "导出对象空间（含分类树、全部对象 schema，可选是否含实例数据）")
     public void exportOntologySpace(@RequestParam(name = "spaceId") Integer spaceId,

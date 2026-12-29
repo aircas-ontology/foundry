@@ -61,7 +61,7 @@ public class OntologyMetaController {
     @Resource
     private OntologyOwlCodec ontologyOwlCodec;
 
-    @RequireSpacePermission(value = AuthorizationService.ResourceType.OBJECT, operation = AuthorizationService.Operation.READ)
+    @RequireSpacePermission(value = AuthorizationService.ResourceType.OBJECT, operation = AuthorizationService.Operation.WRITE)
     @GetMapping("/export")
     @Operation(summary = "导出对象（含 schema，可选是否含实例数据），支持多个对象")
     public void exportOntology(@RequestParam(name = "uniqueIdentifier")
