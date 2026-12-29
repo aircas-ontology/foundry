@@ -19,7 +19,14 @@ public class OntologyLogAspect {
 
     private final OntologyLogService ontologyLogService;
 
-    @Around("execution(* com.aircas.ptr.foundry.ontology.controller..*(..))"
+    /**
+     * 只拦截真正的 Spring MVC 控制器和 MCP Tool。
+     *
+     * <p>不能使用整个 {@code controller..} 包作为切点，因为参数校验器也位于该包下，
+     * 例如 {@code DatasourceValidator#isValid} 会被误记成业务操作日志。</p>
+     */
+    @Around("@within(org.springframework.web.bind.annotation.RestController)"
+            + " || @within(org.springframework.stereotype.Controller)"
             + " || @annotation(org.springframework.ai.tool.annotation.Tool)")
     public Object record(ProceedingJoinPoint joinPoint) throws Throwable {
         long start = System.currentTimeMillis();

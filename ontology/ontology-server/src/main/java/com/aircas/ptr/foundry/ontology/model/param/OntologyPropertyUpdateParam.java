@@ -29,6 +29,10 @@ public class OntologyPropertyUpdateParam extends IdentifierParam {
     @NotBlank(message = "displayName is empty")
     private String displayName;
 
+    @Schema(name = "apiName", description = "属性在代码里的名称；不传则保持原值", example = "name")
+    @Pattern(regexp = "^[a-zA-Z_$][a-zA-Z0-9_$]{0,62}$", message = "列名apiName格式不合法")
+    private String apiName;
+
 
     @Schema(name = "dataType", description = "数据类型", required = true, example = "Bool")
     @NotNull(message = "dataType is null")

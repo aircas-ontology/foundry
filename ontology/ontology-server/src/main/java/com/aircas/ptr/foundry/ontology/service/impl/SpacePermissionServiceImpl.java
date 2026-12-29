@@ -84,6 +84,14 @@ public class SpacePermissionServiceImpl implements SpacePermissionService {
         Map<Integer, UserSpaceRole> byUser = userSpaceRoleMapper.selectList(new LambdaQueryWrapper<UserSpaceRole>()
                         .eq(UserSpaceRole::getSpaceId, spaceId))
                 .stream().collect(Collectors.toMap(UserSpaceRole::getUserId, b -> b, (a, b) -> a));
+        // 平台管理员是全局绑定（space_id 为空），也需要出现在每个空间的用户列表中。
+        SysRole platformAdminRole = findRole(AuthorizationService.ROLE_PLATFORM_ADMIN);
+        if (platformAdminRole != null) {
+            userSpaceRoleMapper.selectList(new LambdaQueryWrapper<UserSpaceRole>()
+                            .eq(UserSpaceRole::getRoleId, platformAdminRole.getId())
+                            .isNull(UserSpaceRole::getSpaceId))
+                    .forEach(binding -> byUser.putIfAbsent(binding.getUserId(), binding));
+        }
         if (byUser.isEmpty()) {
             return List.of();
         }
@@ -113,6 +121,10 @@ public class SpacePermissionServiceImpl implements SpacePermissionService {
         boolean admin = authorizationService.isAdmin();
         requireVisibleToOperator(user, admin);
         UserSpaceRole binding = findBinding(spaceId, userId);
+        if (binding == null) {
+            // 平台管理员角色是全局绑定，详情接口也要返回它，和用户列表保持一致。
+            binding = findGlobalPlatformAdminBinding(userId);
+        }
         if (!admin && binding == null) {
             denyOwnerOperation();
         }
@@ -163,8 +175,9 @@ public class SpacePermissionServiceImpl implements SpacePermissionService {
                 denyOwnerOperation();
             }
             PreconditionUtils.checkArgument(AuthorizationService.ROLE_SPACE_VIEWER.equalsIgnoreCase(param.getRoleCode())
-                            || AuthorizationService.ROLE_SPACE_EDITOR.equalsIgnoreCase(param.getRoleCode()),
-                    "空间管理员只能设置空间读或空间写角色", HttpStatus.FORBIDDEN);
+                            || AuthorizationService.ROLE_SPACE_EDITOR.equalsIgnoreCase(param.getRoleCode())
+                            || AuthorizationService.ROLE_NO_PERMISSION.equalsIgnoreCase(param.getRoleCode()),
+                    "空间管理员只能设置无权限、空间读或空间写角色", HttpStatus.FORBIDDEN);
         }
         SysRole role = findRole(param.getRoleCode().trim().toUpperCase());
         PreconditionUtils.checkArgument(role != null, "角色不存在", HttpStatus.BAD_REQUEST);
@@ -254,6 +267,18 @@ public class SpacePermissionServiceImpl implements SpacePermissionService {
                 .eq(UserSpaceRole::getSpaceId, spaceId)
                 .eq(UserSpaceRole::getUserId, userId)
                 .orderByAsc(UserSpaceRole::getId)
+                .last("limit 1"));
+    }
+
+    private UserSpaceRole findGlobalPlatformAdminBinding(Integer userId) {
+        SysRole platformAdminRole = findRole(AuthorizationService.ROLE_PLATFORM_ADMIN);
+        if (platformAdminRole == null) {
+            return null;
+        }
+        return userSpaceRoleMapper.selectOne(new LambdaQueryWrapper<UserSpaceRole>()
+                .eq(UserSpaceRole::getUserId, userId)
+                .eq(UserSpaceRole::getRoleId, platformAdminRole.getId())
+                .isNull(UserSpaceRole::getSpaceId)
                 .last("limit 1"));
     }
 

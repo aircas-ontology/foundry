@@ -10,7 +10,7 @@ import java.util.List;
 @Schema(description = "平台管理员可创建系统用户和 OpenAPI 用户；空间 owner 只能创建系统用户，可暂不分配角色")
 public class AdminUserCreateParam {
 
-    @Schema(description = "用户名；SYSTEM_USER 必填，OPENAPI_USER 可不传，由后端生成")
+    @Schema(description = "用户名；SYSTEM_USER 和 OPENAPI_USER 均必填")
     private String username;
 
     @Schema(description = "密码；SYSTEM_USER 必填，OPENAPI_USER 不填")

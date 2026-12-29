@@ -1,37 +1,40 @@
 package com.aircas.ptr.foundry.ontology.service;
 
-import com.aircas.ptr.foundry.ontology.context.OntologyLogContext;
 import com.aircas.ptr.foundry.common.filter.LoggingFilter;
 import com.aircas.ptr.foundry.common.util.IdGenerator;
+import com.aircas.ptr.foundry.common.util.PreconditionUtils;
+import com.aircas.ptr.foundry.ontology.context.OntologyLogContext;
 import com.aircas.ptr.foundry.ontology.model.dto.UserContextDTO;
 import com.aircas.ptr.foundry.ontology.model.po.OntologyLog;
-import com.aircas.ptr.foundry.ontology.repository.mainMapper.OntologyLogMapper;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.baomidou.mybatisplus.core.metadata.IPage;
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.aspectj.lang.JoinPoint;
 import org.aspectj.lang.reflect.MethodSignature;
+import org.slf4j.MDC;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
+import org.springframework.data.elasticsearch.client.elc.NativeQuery;
+import org.springframework.data.elasticsearch.core.ElasticsearchOperations;
+import org.springframework.data.elasticsearch.core.SearchHit;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.util.ClassUtils;
+import org.springframework.util.StringUtils;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
 import org.springframework.web.multipart.MultipartFile;
-import org.slf4j.MDC;
-import com.baomidou.mybatisplus.core.metadata.IPage;
-import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
-import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
-import org.springframework.util.StringUtils;
-import com.aircas.ptr.foundry.common.util.PreconditionUtils;
-import org.springframework.http.HttpStatus;
 
 import java.lang.reflect.Array;
+import java.util.Date;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Date;
 
 @Service
 @RequiredArgsConstructor
@@ -41,7 +44,7 @@ public class OntologyLogService {
     private static final int PARAMS_LIMIT = 16 * 1024;
     private static final int MESSAGE_LIMIT = 500;
 
-    private final OntologyLogMapper ontologyLogMapper;
+    private final ElasticsearchOperations elasticsearchOperations;
     private final ObjectMapper objectMapper;
     private final AuthorizationService authorizationService;
 
@@ -52,24 +55,59 @@ public class OntologyLogService {
         authorizationService.requireAdmin();
         int current = pageNum == null || pageNum < 1 ? 1 : pageNum;
         int size = pageSize == null || pageSize < 1 ? 20 : Math.min(pageSize, 100);
-        LambdaQueryWrapper<OntologyLog> wrapper = new LambdaQueryWrapper<OntologyLog>()
-                .eq(StringUtils.hasText(sourceType), OntologyLog::getSourceType, trim(sourceType))
-                .eq(StringUtils.hasText(resourceType), OntologyLog::getResourceType, trim(resourceType))
-                .like(StringUtils.hasText(operationName), OntologyLog::getOperationName, trim(operationName))
-                .eq(userId != null, OntologyLog::getUserId, userId)
-                .like(StringUtils.hasText(username), OntologyLog::getUsername, trim(username))
-                .eq(spaceId != null, OntologyLog::getSpaceId, spaceId)
-                .eq(StringUtils.hasText(status), OntologyLog::getStatus, trim(status))
-                .ge(startTime != null, OntologyLog::getCreateTime, startTime)
-                .lt(endTime != null, OntologyLog::getCreateTime, endTime)
-                .orderByDesc(OntologyLog::getCreateTime)
-                .orderByDesc(OntologyLog::getId);
-        return ontologyLogMapper.selectPage(new Page<>(current, size), wrapper);
+
+        NativeQuery query = NativeQuery.builder()
+                .withQuery(q -> q.bool(bool -> {
+                    if (StringUtils.hasText(sourceType)) {
+                        bool.filter(f -> f.term(t -> t.field("source_type").value(trim(sourceType))));
+                    }
+                    if (StringUtils.hasText(resourceType)) {
+                        bool.filter(f -> f.term(t -> t.field("resource_type").value(trim(resourceType))));
+                    }
+                    if (StringUtils.hasText(operationName)) {
+                        bool.filter(f -> f.wildcard(w -> w.field("operation_name")
+                                .value("*" + trim(operationName) + "*")));
+                    }
+                    if (userId != null) {
+                        bool.filter(f -> f.term(t -> t.field("user_id").value(userId.longValue())));
+                    }
+                    if (StringUtils.hasText(username)) {
+                        bool.filter(f -> f.wildcard(w -> w.field("username")
+                                .value("*" + trim(username) + "*")));
+                    }
+                    if (spaceId != null) {
+                        bool.filter(f -> f.term(t -> t.field("space_id").value(spaceId.longValue())));
+                    }
+                    if (StringUtils.hasText(status)) {
+                        bool.filter(f -> f.term(t -> t.field("status").value(trim(status))));
+                    }
+                    if (startTime != null || endTime != null) {
+                        bool.filter(f -> f.range(r -> r.date(d -> {
+                            d.field("create_time");
+                            if (startTime != null) {
+                                d.gte(startTime.toInstant().toString());
+                            }
+                            if (endTime != null) {
+                                d.lt(endTime.toInstant().toString());
+                            }
+                            return d;
+                        })));
+                    }
+                    return bool;
+                }))
+                .withPageable(PageRequest.of(current - 1, size))
+                .withSort(Sort.by(Sort.Order.desc("create_time"), Sort.Order.desc("_id")))
+                .build();
+
+        var hits = elasticsearchOperations.search(query, OntologyLog.class);
+        Page<OntologyLog> result = new Page<>(current, size, hits.getTotalHits());
+        result.setRecords(hits.getSearchHits().stream().map(SearchHit::getContent).toList());
+        return result;
     }
 
-    public OntologyLog detail(Long id) {
+    public OntologyLog detail(String id) {
         authorizationService.requireAdmin();
-        OntologyLog record = ontologyLogMapper.selectById(id);
+        OntologyLog record = elasticsearchOperations.get(id, OntologyLog.class);
         PreconditionUtils.checkNotNull(record, "操作日志不存在", HttpStatus.NOT_FOUND);
         return record;
     }
@@ -102,6 +140,7 @@ public class OntologyLogService {
         }
 
         OntologyLog record = OntologyLog.builder()
+                .id(IdGenerator.generateUUID())
                 .sourceType(sourceType)
                 .resourceType(marker != null && marker.resourceType() != null
                         ? marker.resourceType().name() : null)
@@ -117,12 +156,13 @@ public class OntologyLogService {
                 .message(message)
                 .durationMs(durationMs)
                 .clientIp(clientIp(request))
+                .createTime(new Date())
                 .build();
         try {
-            ontologyLogMapper.insert(record);
+            elasticsearchOperations.save(record);
         } catch (Exception e) {
             // 审计日志不能影响原业务请求，只记录失败原因。
-            log.warn("写入 ontology_log 失败，operation={}, source={}", operationName, sourceType, e);
+            log.warn("写入 Elasticsearch 操作日志失败，operation={}, source={}", operationName, sourceType, e);
         }
     }
 

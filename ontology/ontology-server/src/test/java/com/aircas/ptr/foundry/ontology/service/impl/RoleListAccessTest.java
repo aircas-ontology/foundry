@@ -60,6 +60,7 @@ class RoleListAccessTest {
         assertTrue(values.contains("USER"));
         assertTrue(values.contains(AuthorizationService.ROLE_SPACE_VIEWER));
         assertTrue(values.contains(AuthorizationService.ROLE_SPACE_EDITOR));
+        assertTrue(values.contains(AuthorizationService.ROLE_NO_PERMISSION));
         assertFalse(values.contains(AuthorizationService.ROLE_SPACE_ALL_READ));
         assertFalse(values.contains(AuthorizationService.ROLE_SPACE_ALL_WRITE));
     }

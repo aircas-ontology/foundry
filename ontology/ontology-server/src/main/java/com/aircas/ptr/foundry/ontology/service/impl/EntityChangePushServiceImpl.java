@@ -18,8 +18,11 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
+import org.apache.kafka.clients.admin.AdminClient;
+import org.apache.kafka.clients.admin.AdminClientConfig;
 import org.apache.kafka.clients.producer.ProducerRecord;
 import org.apache.kafka.common.header.internals.RecordHeader;
+import org.springframework.boot.kafka.autoconfigure.KafkaProperties;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.stereotype.Service;
 
@@ -30,6 +33,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.TimeUnit;
 
 @Slf4j
 @Service
@@ -41,6 +45,7 @@ public class EntityChangePushServiceImpl implements EntityChangePushService {
     private static final String CHILD_ROW_PRIMARY_KEY_COLUMN = "id";
 
     private final KafkaTemplate<String, String> kafkaTemplate;
+    private final KafkaProperties kafkaProperties;
     private final ObjectMapper objectMapper;
     private final OntologyPropertyMapper propertyMapper;
     private final OntologyMetaMapper metaMapper;
@@ -159,6 +164,31 @@ public class EntityChangePushServiceImpl implements EntityChangePushService {
         Map<String, String> headers = commonHeaders(space, fromMeta, "RELATION", externalOp(op));
         headers.put("linkUniqueIdentifier", link.getUniqueIdentifier());
         send(space.getApiName(), fromMeta.getApiName() + "|" + fromPk, headers, body);
+    }
+
+    @Override
+    public void deleteSpaceTopic(String spaceApi) {
+        if (StringUtils.isBlank(spaceApi)) {
+            return;
+        }
+        List<String> bootstrapServers = kafkaProperties.getBootstrapServers();
+        if (bootstrapServers == null || bootstrapServers.isEmpty()) {
+            log.warn("未配置 Kafka 地址，无法删除空间数据推送 topic，spaceApi={}", spaceApi);
+            return;
+        }
+        String topic = TOPIC_PREFIX + spaceApi + TOPIC_SUFFIX;
+        Map<String, Object> properties = new LinkedHashMap<>();
+        properties.put(AdminClientConfig.BOOTSTRAP_SERVERS_CONFIG, String.join(",", bootstrapServers));
+        properties.put(AdminClientConfig.CLIENT_ID_CONFIG, "ontology-space-topic-cleaner");
+        try (AdminClient adminClient = AdminClient.create(properties)) {
+            if (!adminClient.listTopics().names().get(10, TimeUnit.SECONDS).contains(topic)) {
+                return;
+            }
+            adminClient.deleteTopics(List.of(topic)).all().get(10, TimeUnit.SECONDS);
+            log.info("空间数据推送 topic 已删除，spaceApi={}, topic={}", spaceApi, topic);
+        } catch (Exception e) {
+            log.warn("删除空间数据推送 topic 失败，spaceApi={}, topic={}", spaceApi, topic, e);
+        }
     }
 
     private List<Map<String, Object>> propertyValues(List<OntologyProperty> properties,

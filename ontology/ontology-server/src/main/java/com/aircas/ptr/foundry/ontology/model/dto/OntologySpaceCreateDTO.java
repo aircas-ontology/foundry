@@ -52,4 +52,9 @@ public class OntologySpaceCreateDTO {
      */
     private List<OntologyActionExportDTO> actions;
 
+    /**
+     * 空间下的行为调度（定时调度与规则调度），只导出绑定的行为已随空间导出的调度；导入后默认停用
+     */
+    private List<OntologySchedulingExportDTO> schedulings;
+
 }

@@ -64,7 +64,8 @@ public class RoleServiceImpl extends ServiceImpl<SysRoleMapper, SysRole> impleme
             query.eq(SysRole::getRoleType, "USER");
             query.in(SysRole::getRoleCode, List.of(
                     AuthorizationService.ROLE_SPACE_VIEWER,
-                    AuthorizationService.ROLE_SPACE_EDITOR));
+                    AuthorizationService.ROLE_SPACE_EDITOR,
+                    AuthorizationService.ROLE_NO_PERMISSION));
         }
         return roleMapper.selectList(query
                         .like(roleCode != null && !roleCode.isBlank(), SysRole::getRoleCode,
@@ -76,7 +77,8 @@ public class RoleServiceImpl extends ServiceImpl<SysRoleMapper, SysRole> impleme
                 .stream()
                 .filter(role -> admin || ("USER".equals(role.getRoleType())
                         && (AuthorizationService.ROLE_SPACE_VIEWER.equals(role.getRoleCode())
-                        || AuthorizationService.ROLE_SPACE_EDITOR.equals(role.getRoleCode()))))
+                        || AuthorizationService.ROLE_SPACE_EDITOR.equals(role.getRoleCode())
+                        || AuthorizationService.ROLE_NO_PERMISSION.equals(role.getRoleCode()))))
                 .map(role -> toVO(role, allPermissions)).toList();
     }
 

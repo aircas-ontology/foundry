@@ -44,7 +44,7 @@ public class OntologyLogController {
 
     @GetMapping("/{id}")
     @Operation(summary = "查询操作日志详情")
-    public RestResult<OntologyLog> detail(@PathVariable Long id) {
+    public RestResult<OntologyLog> detail(@PathVariable String id) {
         return RestResult.ofData(ontologyLogService.detail(id));
     }
 }

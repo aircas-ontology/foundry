@@ -103,6 +103,7 @@ ON CONFLICT (permission_code) DO NOTHING;
 INSERT INTO ontology.sys_role (role_code, role_name, role_type, is_builtin)
 VALUES
     ('PLATFORM_ADMIN', '平台管理员',        'USER',    true),
+    ('NO_PERMISSION',  '无',                'USER',    true),
     ('SPACE_VIEWER',   '空间读角色',        'USER',    true),
     ('SPACE_EDITOR',   '空间写角色',        'USER',    true),
     ('SPACE_ADMIN',    '空间管理员',        'USER',    true),

@@ -121,6 +121,8 @@ class UserManagementScopeTest {
         AdminUserCreateParam param = new AdminUserCreateParam();
         param.setUserType("OPENAPI_USER");
 
+        assertThrows(BusinessException.class, () -> service.adminCreate(param));
+        param.setUsername("api-user");
         AdminUserVO created = service.adminCreate(param);
         assertNotNull(created.getOpenapiKey());
         User stored = User.builder().id(9).username(created.getUsername())

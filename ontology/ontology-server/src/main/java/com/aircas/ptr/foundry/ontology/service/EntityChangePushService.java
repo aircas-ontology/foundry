@@ -12,4 +12,7 @@ public interface EntityChangePushService {
                            Map<String, Object> after, String op, Long timestamp);
 
     void publishRelation(OntologyLinkGroup link, EntityRelation relation, String op);
+
+    /** 删除空间对应的数据推送 Kafka Topic。 */
+    void deleteSpaceTopic(String spaceApi);
 }

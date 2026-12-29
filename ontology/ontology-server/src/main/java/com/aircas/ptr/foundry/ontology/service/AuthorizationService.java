@@ -68,6 +68,7 @@ public class AuthorizationService {
     public static final String ROLE_SPACE_ADMIN = "SPACE_ADMIN";
     public static final String ROLE_SPACE_VIEWER = "SPACE_VIEWER";
     public static final String ROLE_SPACE_EDITOR = "SPACE_EDITOR";
+    public static final String ROLE_NO_PERMISSION = "NO_PERMISSION";
     public static final String ROLE_SPACE_ALL_READ = "SPACE_ALL_READ";
     public static final String ROLE_SPACE_ALL_WRITE = "SPACE_ALL_WRITE";
 

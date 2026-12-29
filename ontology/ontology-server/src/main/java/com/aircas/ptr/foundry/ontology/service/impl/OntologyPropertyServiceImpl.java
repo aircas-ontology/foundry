@@ -104,6 +104,9 @@ public class OntologyPropertyServiceImpl extends ServiceImpl<OntologyPropertyMap
         var otherProps = list(new LambdaQueryWrapper<OntologyProperty>()
                 .eq(OntologyProperty::getOntologyUniqueIdentifier, originalProperty.getOntologyUniqueIdentifier()))
                 .stream().filter(v -> !v.getUniqueIdentifier().equals(param.getUniqueIdentifier())).collect(Collectors.toList());
+        var newApiName = StringUtils.isBlank(param.getApiName())
+                ? originalProperty.getApiName() : param.getApiName();
+        checkApiName(otherProps, newApiName);
         //check columnName
         checkDatasourceColumnName(otherProps, param.getDatasource());
         //check titleKey
@@ -131,6 +134,7 @@ public class OntologyPropertyServiceImpl extends ServiceImpl<OntologyPropertyMap
                 .setDatasourceId(param.getDatasource() != null ? param.getDatasource().getDatasourceId() : null)
                 .setDescription(param.getDescription())
                 .setDisplayName(param.getDisplayName())
+                .setApiName(newApiName)
                 .setPropertyType(param.getDataType())
                 .setIsTitleKey(param.getIsTitleKey() ? 1 : 0)
                 .setIsPrimaryKey(param.getIsPrimaryKey() ? 1 : 0)
@@ -191,6 +195,7 @@ public class OntologyPropertyServiceImpl extends ServiceImpl<OntologyPropertyMap
         var hasTitleKey = false;
         var hasPrimaryKey = false;
         var updatePropMap = updateProperties.stream().collect(Collectors.toMap(v -> v.getUniqueIdentifier(), v -> v));
+        var updateApiNames = Sets.newTreeSet(String.CASE_INSENSITIVE_ORDER);
         //获取属性元数据schema
         var schema = getMetadataSchema(ontologyId);
         //get all categoryIds
@@ -238,6 +243,10 @@ public class OntologyPropertyServiceImpl extends ServiceImpl<OntologyPropertyMap
                 clearMetadataIds.add(p.getUniqueIdentifier());
             }
             var prop = updatePropMap.get(p.getUniqueIdentifier());
+            var newApiName = StringUtils.isBlank(p.getApiName()) ? prop.getApiName() : p.getApiName();
+            PreconditionUtils.checkArgument(updateApiNames.add(newApiName),
+                    "属性apiName冲突：" + newApiName, HttpStatus.BAD_REQUEST);
+            checkApiName(otherProps, newApiName);
             if (isTitleKeyChanged(prop, p)) {
                 titleKeyChanged = true;
             }
@@ -247,6 +256,7 @@ public class OntologyPropertyServiceImpl extends ServiceImpl<OntologyPropertyMap
                     .setIsPrimaryKey(p.getIsPrimaryKey() ? 1 : 0)
                     .setDescription(p.getDescription())
                     .setDisplayName(p.getDisplayName())
+                    .setApiName(newApiName)
                     .setDatasourceId(p.getDatasource() != null ? p.getDatasource().getDatasourceId() : "")
                     .setDatasourceColumnName(p.getDatasource() != null ? p.getDatasource().getDatasourceColumnName() : "")
                     .setDatasourceSchema(p.getDatasource() != null ? p.getDatasource().getSchemaName() : null)

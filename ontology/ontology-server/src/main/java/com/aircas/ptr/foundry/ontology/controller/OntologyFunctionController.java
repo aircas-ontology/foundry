@@ -139,7 +139,7 @@ public class OntologyFunctionController {
     }
 
 
-    @RequireSpacePermission(value = AuthorizationService.ResourceType.FUNCTION, operation = AuthorizationService.Operation.READ)
+    // 脚本解析工具，只读不落库、不依赖任何空间数据，登录用户均可调用
     @PostMapping("/parse_params")
     @Operation(summary = "解析脚本输入/输出参数（后端 AST 解析，Java/Groovy 进程内、Python/TS 走 runner）")
     public RestResult<ScriptParseResultVO> parseParams(@RequestBody @Valid ScriptParseParam param) {

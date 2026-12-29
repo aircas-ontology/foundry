@@ -264,17 +264,13 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
         PreconditionUtils.checkArgument(!openApi || admin,
                 "只有平台管理员可以创建 OpenAPI 用户", HttpStatus.FORBIDDEN);
         String username = param.getUsername();
-        if (openApi && StringUtils.isBlank(username)) {
-            username = generateOpenApiUsername();
-        } else {
-            PreconditionUtils.checkArgument(StringUtils.isNotBlank(username),
-                    "系统用户必须设置用户名", HttpStatus.BAD_REQUEST);
-            PreconditionUtils.checkArgument(!"admin".equalsIgnoreCase(username.trim()),
-                    "admin 是保留用户名", HttpStatus.BAD_REQUEST);
-            var existUser = userMapper.selectOne(new LambdaQueryWrapper<User>()
-                    .eq(User::getUsername, username));
-            PreconditionUtils.checkIsNull(existUser, "用户名已存在", HttpStatus.CONFLICT);
-        }
+        PreconditionUtils.checkArgument(StringUtils.isNotBlank(username),
+                openApi ? "OpenAPI 用户必须设置用户名" : "系统用户必须设置用户名", HttpStatus.BAD_REQUEST);
+        PreconditionUtils.checkArgument(!"admin".equalsIgnoreCase(username.trim()),
+                "admin 是保留用户名", HttpStatus.BAD_REQUEST);
+        var existUser = userMapper.selectOne(new LambdaQueryWrapper<User>()
+                .eq(User::getUsername, username));
+        PreconditionUtils.checkIsNull(existUser, "用户名已存在", HttpStatus.CONFLICT);
         if (!openApi) {
             PreconditionUtils.checkArgument(param.getPassword() != null && !param.getPassword().isBlank(),
                     "系统用户必须设置密码", HttpStatus.BAD_REQUEST);
@@ -404,8 +400,9 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
             String roleCode = assignment.getRoleCode().trim().toUpperCase();
             if (!admin) {
                 PreconditionUtils.checkArgument(AuthorizationService.ROLE_SPACE_VIEWER.equals(roleCode)
-                                || AuthorizationService.ROLE_SPACE_EDITOR.equals(roleCode),
-                        "空间管理员只能添加空间读或空间写角色", HttpStatus.FORBIDDEN);
+                                || AuthorizationService.ROLE_SPACE_EDITOR.equals(roleCode)
+                                || AuthorizationService.ROLE_NO_PERMISSION.equals(roleCode),
+                        "空间管理员只能添加无权限、空间读或空间写角色", HttpStatus.FORBIDDEN);
                 PreconditionUtils.checkArgument(assignment.getSpaceId() != null
                                 && managedSpaces.contains(assignment.getSpaceId()),
                         "只能选择自己管理的空间", HttpStatus.FORBIDDEN);
@@ -484,24 +481,6 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
             }
         }
         throw new BusinessException("生成 OpenAPI Key 失败", HttpStatus.INTERNAL_SERVER_ERROR);
-    }
-
-    private String generateOpenApiUsername() {
-        for (int i = 0; i < 5; i++) {
-            byte[] bytes = new byte[6];
-            secureRandom.nextBytes(bytes);
-            StringBuilder name = new StringBuilder("openapi_");
-            for (byte b : bytes) {
-                name.append(String.format("%02x", b));
-            }
-            String value = name.toString();
-            boolean exists = userMapper.selectCount(new LambdaQueryWrapper<User>()
-                    .eq(User::getUsername, value)) > 0;
-            if (!exists) {
-                return value;
-            }
-        }
-        throw new BusinessException("生成 OpenAPI 用户名失败", HttpStatus.INTERNAL_SERVER_ERROR);
     }
 
     private Integer currentUserId() {

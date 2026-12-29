@@ -2,17 +2,20 @@ package com.aircas.ptr.foundry.ontology.service.impl;
 
 import com.aircas.ptr.foundry.common.util.IdGenerator;
 import com.aircas.ptr.foundry.common.util.PreconditionUtils;
+import com.aircas.ptr.foundry.ontology.client.XxlJobClient;
 import com.aircas.ptr.foundry.ontology.constant.FunctionConstant;
 import com.aircas.ptr.foundry.ontology.context.UserContextHolder;
 import com.aircas.ptr.foundry.ontology.model.common.VisibilityWindow;
 import com.aircas.ptr.foundry.ontology.model.dto.OntologyActionExportDTO;
 import com.aircas.ptr.foundry.ontology.model.dto.OntologyCreateDTO;
 import com.aircas.ptr.foundry.ontology.model.dto.OntologyFunctionDTO;
+import com.aircas.ptr.foundry.ontology.model.dto.OntologySchedulingExportDTO;
 import com.aircas.ptr.foundry.ontology.model.dto.OntologySpaceCreateDTO;
 import com.aircas.ptr.foundry.ontology.model.dto.OntologySpaceDTO;
 import com.aircas.ptr.foundry.ontology.model.enums.ActionKindEnum;
 import com.aircas.ptr.foundry.ontology.model.enums.ActionOutputModeEnum;
 import com.aircas.ptr.foundry.ontology.model.enums.ActionParamSourceEnum;
+import com.aircas.ptr.foundry.ontology.model.enums.ActionSchedulingTypeEnum;
 import com.aircas.ptr.foundry.ontology.model.enums.ActionStatusEnum;
 import com.aircas.ptr.foundry.ontology.model.enums.ActionSubjectTypeEnum;
 import com.aircas.ptr.foundry.ontology.model.enums.FunctionParamCategoryEnum;
@@ -20,10 +23,15 @@ import com.aircas.ptr.foundry.ontology.model.enums.FunctionTypeEnum;
 import com.aircas.ptr.foundry.ontology.model.enums.OntologyExportTypeEnum;
 import com.aircas.ptr.foundry.ontology.model.enums.OntologyLinkTypeEnum;
 import com.aircas.ptr.foundry.ontology.model.enums.OntologySourceEnum;
+import com.aircas.ptr.foundry.ontology.model.enums.RuleOperateType;
+import com.aircas.ptr.foundry.ontology.model.enums.ScheduleStatus;
 import com.aircas.ptr.foundry.ontology.model.enums.SpaceTypeEnum;
 import com.aircas.ptr.foundry.ontology.model.enums.Status;
 import com.aircas.ptr.foundry.ontology.model.param.ActionBasicFunctionConfig;
 import com.aircas.ptr.foundry.ontology.model.param.OntologyLinkCreateParam;
+import com.aircas.ptr.foundry.ontology.model.param.RuleJudgeGroupParam;
+import com.aircas.ptr.foundry.ontology.model.param.RuleOperateParam;
+import com.aircas.ptr.foundry.ontology.model.param.XxlJobActionExecuteParam;
 import com.aircas.ptr.foundry.ontology.model.param.OntologyMetaCreateParam;
 import com.aircas.ptr.foundry.ontology.model.param.OntologyPropertyCreateParam;
 import com.aircas.ptr.foundry.ontology.model.param.OntologyPropertyUpdateParam;
@@ -75,6 +83,7 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.google.common.collect.Lists;
 import lombok.AllArgsConstructor;
@@ -110,6 +119,7 @@ import com.aircas.ptr.foundry.ontology.model.po.SubspacePropertyFilter;
 import com.aircas.ptr.foundry.ontology.model.vo.OntologySubspaceCreateVO;
 import com.aircas.ptr.foundry.ontology.repository.mainMapper.SubspacePropertyFilterMapper;
 import com.aircas.ptr.foundry.ontology.service.EntityService;
+import com.aircas.ptr.foundry.ontology.service.EntityChangePushService;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -144,6 +154,12 @@ public class OntologySpaceServiceImpl extends ServiceImpl<OntologySpaceMapper, O
     private static final String REASON_INVALID_BASE = "INVALID_BASE";
     private static final String REASON_PROPERTY_DELETE_FORBIDDEN = "PROPERTY_DELETE_FORBIDDEN";
     private static final String REASON_PARENT_DELETED = "PARENT_DELETED";
+
+    // 调度 entityJson 里承载对象/属性唯一标识的字段；只对这些字段做名称↔新标识转换，用户入参 params 子树不碰
+    private static final Set<String> ENTITY_OBJECT_REF_FIELDS = Set.of(
+            "ontologyUniqueIdentifier", "ontologyIdentifier", "linkedOntologyUniqueIdentifier");
+    private static final Set<String> ENTITY_PROPERTY_REF_FIELDS = Set.of(
+            "propertyId", "propertyUniqueIdentifier");
 
     private final OntologyMetaMapper metaMapper;
 
@@ -189,6 +205,8 @@ public class OntologySpaceServiceImpl extends ServiceImpl<OntologySpaceMapper, O
 
     private final EntityService entityService;
 
+    private final EntityChangePushService entityChangePushService;
+
     private final SubspacePropertyFilterMapper subspacePropertyFilterMapper;
 
     private final UserSpaceRoleMapper userSpaceRoleMapper;
@@ -196,6 +214,8 @@ public class OntologySpaceServiceImpl extends ServiceImpl<OntologySpaceMapper, O
     private final SysRoleMapper sysRoleMapper;
 
     private final AuthorizationService authorizationService;
+
+    private final XxlJobClient xxlJobClient;
 
     @Resource
     private OntologyOwlCodec ontologyOwlCodec;
@@ -1253,20 +1273,14 @@ public class OntologySpaceServiceImpl extends ServiceImpl<OntologySpaceMapper, O
                 .setDisplayName(update.finalDisplayName())
                 .setDataType(update.finalDataType())
                 .setDescription(update.finalDescription())
+                .setApiName(update.writes.containsKey("apiName")
+                        ? (String) update.writes.get("apiName") : null)
                 .setIsTitleKey(update.finalTitleKey())
                 .setIsPrimaryKey(update.finalPrimaryKey())
                 .setDefaultValue(update.finalDefaultValue())
                 .setStorageGroup(update.finalStorageGroup());
         param.setUniqueIdentifier(update.uid);
         ontologyPropertyService.updateProperty(param);
-        // updateProperty 不支持改 apiName，这里补一次直接更新；只对未绑定数据源的属性放开
-        if (update.writes.containsKey("apiName")) {
-            var renameWrapper = new LambdaUpdateWrapper<OntologyProperty>()
-                    .eq(OntologyProperty::getUniqueIdentifier, update.uid)
-                    .set(OntologyProperty::getApiName, update.writes.get("apiName"))
-                    .set(OntologyProperty::getUpdateTime, new Date());
-            propertyMapper.update(null, renameWrapper);
-        }
     }
 
     /** 属性是否已绑定数据源列：绑定后 apiName 参与列映射，不能再改。 */
@@ -1830,6 +1844,7 @@ public class OntologySpaceServiceImpl extends ServiceImpl<OntologySpaceMapper, O
                 .eq(UserSpaceRole::getSpaceId, spaceId));
         //delete space
         removeById(spaceId);
+        entityChangePushService.deleteSpaceTopic(space.getApiName());
     }
 
     @Transactional(transactionManager = "mainTransactionManager")
@@ -1916,6 +1931,7 @@ public class OntologySpaceServiceImpl extends ServiceImpl<OntologySpaceMapper, O
         importSpaceFunctions(spaceId, spaceCreateDTO.getFunctions());
         importActionCategories(spaceId, spaceCreateDTO.getActionCategory());
         importSpaceActions(spaceId, spaceCreateDTO.getActions());
+        importSpaceSchedulings(spaceId, spaceCreateDTO.getSchedulings(), pkMappingByOntologyName);
         return failedOntology;
     }
 
@@ -2004,6 +2020,7 @@ public class OntologySpaceServiceImpl extends ServiceImpl<OntologySpaceMapper, O
         importSpaceFunctions(targetSpaceId, spaceCreateDTO.getFunctions());
         importActionCategories(targetSpaceId, spaceCreateDTO.getActionCategory());
         importSpaceActions(targetSpaceId, spaceCreateDTO.getActions());
+        importSpaceSchedulings(targetSpaceId, spaceCreateDTO.getSchedulings(), pkMappingByOntologyName);
 
         return failedOntology;
     }
@@ -2133,6 +2150,14 @@ public class OntologySpaceServiceImpl extends ServiceImpl<OntologySpaceMapper, O
         }
         var actionCategories = actionCategoryService.getCategoryList(space.getId());
         var functions = exportFunctions(space.getId());
+        var actions = exportActions(space, actionCategories, uidToDisplayName, functions,
+                propertyPathByUid, propertyRefByUid);
+        var exportedActionApis = actions.stream()
+                .map(OntologyActionExportDTO::getActionApi)
+                .filter(StringUtils::isNotBlank)
+                .collect(Collectors.toSet());
+        var schedulings = exportSchedulings(space.getId(), exportedActionApis, uidToDisplayName,
+                propertyPathByUid, propertyRefByUid);
 
         return OntologySpaceCreateDTO.builder()
                 .ontologySpace(ontologySpace)
@@ -2141,8 +2166,8 @@ public class OntologySpaceServiceImpl extends ServiceImpl<OntologySpaceMapper, O
                 .links(exportOntologyLinks(space, linkCategories, uidToDisplayName, exportType))
                 .actionCategory(buildActionCategoryTree(actionCategories))
                 .functions(functions)
-                .actions(exportActions(space, actionCategories, uidToDisplayName, functions,
-                        propertyPathByUid, propertyRefByUid))
+                .actions(actions)
+                .schedulings(schedulings)
                 .ontologies(ontologies)
                 .build();
     }
@@ -2285,6 +2310,239 @@ public class OntologySpaceServiceImpl extends ServiceImpl<OntologySpaceMapper, O
             }
         }
         return result;
+    }
+
+    /**
+     * 导出空间内的行为调度：只导出绑定的行为已随空间导出的调度，名称、规则条件与实体执行参数里的
+     * 对象/属性标识都换成显示名/属性路径；调度状态不导出，导入后默认停用。
+     */
+    private List<OntologySchedulingExportDTO> exportSchedulings(Integer spaceId,
+                                                               Set<String> exportedActionApis,
+                                                               Map<String, String> uidToDisplayName,
+                                                               Map<String, String> propertyPathByUid,
+                                                               Map<String, OntologyActionExportDTO.PropertyRef> propertyRefByUid) {
+        var result = Lists.<OntologySchedulingExportDTO>newArrayList();
+        var tasks = taskMapper.selectList(new LambdaQueryWrapper<ActionHandleTask>()
+                .eq(ActionHandleTask::getOntologySpaceId, spaceId)
+                .orderByAsc(ActionHandleTask::getId));
+        for (var task : tasks) {
+            if (!exportedActionApis.contains(task.getActionApi())) {
+                log.warn("定时调度 {} 不导出：绑定的行为 {} 未随空间导出", task.getName(), task.getActionApi());
+                continue;
+            }
+            result.add(OntologySchedulingExportDTO.builder()
+                    .type(ActionSchedulingTypeEnum.TASK)
+                    .name(task.getName())
+                    .description(task.getDescription())
+                    .actionApi(task.getActionApi())
+                    .ontologyName(uidToDisplayName.get(task.getOntologyIdentifier()))
+                    .task(OntologySchedulingExportDTO.Task.builder()
+                            .taskCronExpression(task.getCron())
+                            .periodType(task.getPeriodType())
+                            .entityJson(translateEntityJsonForExport(task.getEntityJson(),
+                                    uidToDisplayName, propertyPathByUid))
+                            .build())
+                    .build());
+        }
+        var rules = ruleMapper.selectList(new LambdaQueryWrapper<ActionHandleRule>()
+                .eq(ActionHandleRule::getOntologySpaceId, spaceId)
+                .orderByAsc(ActionHandleRule::getId));
+        for (var handleRule : rules) {
+            if (!exportedActionApis.contains(handleRule.getActionApi())) {
+                log.warn("规则调度 {} 不导出：绑定的行为 {} 未随空间导出", handleRule.getName(), handleRule.getActionApi());
+                continue;
+            }
+            List<RuleJudgeGroupParam> judgeRules;
+            if (StringUtils.isBlank(handleRule.getJudgeJson())) {
+                judgeRules = Lists.newArrayList();
+            } else {
+                try {
+                    judgeRules = jsonMapper.readValue(handleRule.getJudgeJson(),
+                            new TypeReference<List<RuleJudgeGroupParam>>() {
+                            });
+                } catch (Exception e) {
+                    log.warn("规则调度 {} 不导出：规则条件无法解析", handleRule.getName(), e);
+                    continue;
+                }
+            }
+            if (!ruleActionsExported(judgeRules, exportedActionApis)) {
+                log.warn("规则调度 {} 不导出：规则内执行的行为未随空间导出", handleRule.getName());
+                continue;
+            }
+            translateJudgeRulesForExport(judgeRules, uidToDisplayName, propertyPathByUid, propertyRefByUid);
+            result.add(OntologySchedulingExportDTO.builder()
+                    .type(ActionSchedulingTypeEnum.RULE)
+                    .name(handleRule.getName())
+                    .description(handleRule.getDescription())
+                    .actionApi(handleRule.getActionApi())
+                    .ontologyName(uidToDisplayName.get(handleRule.getOntologyIdentifier()))
+                    .rule(OntologySchedulingExportDTO.Rule.builder()
+                            .judgeRules(judgeRules)
+                            .flowDocument(handleRule.getFlowDocument())
+                            .build())
+                    .build());
+        }
+        return result;
+    }
+
+    private boolean ruleActionsExported(List<RuleJudgeGroupParam> groups, Set<String> exportedActionApis) {
+        for (var group : groups) {
+            if (group == null) {
+                continue;
+            }
+            var actionParam = group.getActionParam();
+            if (actionParam == null || StringUtils.isBlank(actionParam.getActionApi())
+                    || !exportedActionApis.contains(actionParam.getActionApi())) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private void translateJudgeRulesForExport(List<RuleJudgeGroupParam> groups,
+                                              Map<String, String> uidToDisplayName,
+                                              Map<String, String> propertyPathByUid,
+                                              Map<String, OntologyActionExportDTO.PropertyRef> propertyRefByUid) {
+        if (CollectionUtils.isEmpty(groups)) {
+            return;
+        }
+        for (var group : groups) {
+            if (group == null) {
+                continue;
+            }
+            if (group.getJudgeParams() != null) {
+                for (var item : group.getJudgeParams()) {
+                    if (item == null) {
+                        continue;
+                    }
+                    translateRuleOperateForExport(item.getLeftOperate(), uidToDisplayName, propertyRefByUid);
+                    translateRuleOperateForExport(item.getRightOperate(), uidToDisplayName, propertyRefByUid);
+                }
+            }
+            var actionParam = group.getActionParam();
+            if (actionParam == null) {
+                continue;
+            }
+            if (StringUtils.isNotBlank(actionParam.getOntologyIdentifier())) {
+                var displayName = uidToDisplayName.get(actionParam.getOntologyIdentifier());
+                if (StringUtils.isNotBlank(displayName)) {
+                    actionParam.setOntologyIdentifier(displayName);
+                }
+            }
+            actionParam.setEntityJson(translateEntityJsonForExport(actionParam.getEntityJson(),
+                    uidToDisplayName, propertyPathByUid));
+        }
+    }
+
+    private void translateRuleOperateForExport(RuleOperateParam operate,
+                                               Map<String, String> uidToDisplayName,
+                                               Map<String, OntologyActionExportDTO.PropertyRef> propertyRefByUid) {
+        if (operate == null || operate.getType() != RuleOperateType.DYNAMIC) {
+            return;
+        }
+        if (StringUtils.isNotBlank(operate.getOntologyId())) {
+            var displayName = uidToDisplayName.get(operate.getOntologyId());
+            if (StringUtils.isNotBlank(displayName)) {
+                operate.setOntologyId(displayName);
+            } else {
+                log.warn("规则条件引用的对象 {} 不在导出对象范围，导入时将无法解析", operate.getOntologyId());
+            }
+        }
+        if (StringUtils.isNotBlank(operate.getPropertyId())) {
+            var ref = propertyRefByUid.get(operate.getPropertyId());
+            if (ref != null) {
+                operate.setPropertyName(ref.getPropertyName());
+            } else if (StringUtils.isBlank(operate.getPropertyName())) {
+                log.warn("规则条件引用的属性 {} 不在导出属性范围，导入时将无法解析", operate.getPropertyId());
+            }
+            // 属性唯一标识跨空间会变，导出只保留 apiName，导入按对象+apiName 重新解析
+            operate.setPropertyId(null);
+        }
+    }
+
+    private String translateEntityJsonForExport(String entityJson,
+                                                Map<String, String> uidToDisplayName,
+                                                Map<String, String> propertyPathByUid) {
+        if (StringUtils.isBlank(entityJson)) {
+            return entityJson;
+        }
+        try {
+            var root = jsonMapper.readTree(entityJson);
+            if (root == null) {
+                return entityJson;
+            }
+            translateJsonNodeForExport(root, uidToDisplayName, propertyPathByUid);
+            if (root.isObject()) {
+                ((ObjectNode) root).remove("ontologySpaceId");
+            }
+            return jsonMapper.writeValueAsString(root);
+        } catch (Exception e) {
+            log.warn("实体执行参数无法转换，按原样导出：{}", e.getMessage());
+            return entityJson;
+        }
+    }
+
+    private void translateJsonNodeForExport(JsonNode node,
+                                            Map<String, String> uidToDisplayName,
+                                            Map<String, String> propertyPathByUid) {
+        if (node == null) {
+            return;
+        }
+        if (node.isArray()) {
+            for (var item : node) {
+                translateJsonNodeForExport(item, uidToDisplayName, propertyPathByUid);
+            }
+            return;
+        }
+        if (!node.isObject()) {
+            return;
+        }
+        var object = (ObjectNode) node;
+        var fields = new ArrayList<String>();
+        object.fieldNames().forEachRemaining(fields::add);
+        var renamed = new LinkedHashMap<String, JsonNode>();
+        for (var field : fields) {
+            if ("params".equals(field)) {
+                // 外部入参是用户数据，不做标识替换
+                continue;
+            }
+            var mappedKey = uidToDisplayName.get(field);
+            if (mappedKey == null) {
+                mappedKey = propertyPathByUid.get(field);
+            }
+            if (mappedKey != null && !mappedKey.equals(field) && !object.has(mappedKey)) {
+                renamed.put(mappedKey, object.get(field));
+                object.remove(field);
+            }
+        }
+        renamed.forEach(object::set);
+        fields = new ArrayList<>();
+        object.fieldNames().forEachRemaining(fields::add);
+        for (var field : fields) {
+            if ("params".equals(field)) {
+                continue;
+            }
+            var value = object.get(field);
+            if (value == null) {
+                continue;
+            }
+            if (value.isTextual()) {
+                var text = value.asText();
+                if (ENTITY_OBJECT_REF_FIELDS.contains(field)) {
+                    var displayName = uidToDisplayName.get(text);
+                    if (displayName != null) {
+                        object.put(field, displayName);
+                    }
+                } else if (ENTITY_PROPERTY_REF_FIELDS.contains(field)) {
+                    var path = propertyPathByUid.get(text);
+                    if (path != null) {
+                        object.put(field, path);
+                    }
+                }
+            } else {
+                translateJsonNodeForExport(value, uidToDisplayName, propertyPathByUid);
+            }
+        }
     }
 
     /**
@@ -2945,6 +3203,446 @@ public class OntologySpaceServiceImpl extends ServiceImpl<OntologySpaceMapper, O
 
     private String propertyRefKey(String ontologyUid, String propertyApiName) {
         return (ontologyUid == null ? "" : ontologyUid) + "\u0000" + propertyApiName;
+    }
+
+    /**
+     * 导入行为调度：对象、属性、行为按名称在新空间重新解析，实例主键按导入生成的映射重排，
+     * 规则条件与实体执行参数同步改写。调度一律以停用状态落库（定时调度仍向 xxl-job 注册停用任务，
+     * 便于之后在页面直接启用）；引用解析失败的单条调度跳过并告警。
+     */
+    private void importSpaceSchedulings(Integer spaceId,
+                                       List<OntologySchedulingExportDTO> schedulings,
+                                       Map<String, Map<String, Object>> pkMappingByOntologyName) {
+        if (CollectionUtils.isEmpty(schedulings)) {
+            return;
+        }
+        var metas = metaMapper.selectList(new LambdaQueryWrapper<OntologyMeta>()
+                .eq(OntologyMeta::getOntologySpaceId, spaceId)
+                .eq(OntologyMeta::getStatus, Status.ENABLE.getValue()));
+        var objectUidByName = new HashMap<String, String>();
+        var objectApiByUid = new HashMap<String, String>();
+        for (var meta : metas) {
+            if (meta.getDisplayName() != null && meta.getUniqueIdentifier() != null) {
+                objectUidByName.putIfAbsent(meta.getDisplayName(), meta.getUniqueIdentifier());
+            }
+            if (meta.getApiName() != null && meta.getUniqueIdentifier() != null) {
+                objectApiByUid.putIfAbsent(meta.getUniqueIdentifier(), meta.getApiName());
+            }
+        }
+        var propertyUidByRef = new HashMap<String, String>();
+        var propertyUidByPath = new HashMap<String, String>();
+        if (!objectApiByUid.isEmpty()) {
+            var properties = ontologyPropertyService.list(new LambdaQueryWrapper<OntologyProperty>()
+                    .in(OntologyProperty::getOntologyUniqueIdentifier, objectApiByUid.keySet())
+                    .eq(OntologyProperty::getStatus, Status.ENABLE.getValue()));
+            for (var property : properties) {
+                if (StringUtils.isBlank(property.getApiName())) {
+                    continue;
+                }
+                propertyUidByRef.put(propertyRefKey(property.getOntologyUniqueIdentifier(), property.getApiName()),
+                        property.getUniqueIdentifier());
+                var objectApiName = objectApiByUid.get(property.getOntologyUniqueIdentifier());
+                if (StringUtils.isNotBlank(objectApiName)) {
+                    propertyUidByPath.put(objectApiName + "." + property.getApiName(), property.getUniqueIdentifier());
+                }
+            }
+        }
+        var actionByApi = new HashMap<String, OntologyAction>();
+        var actions = actionMapper.selectList(new LambdaQueryWrapper<OntologyAction>()
+                .eq(OntologyAction::getOntologySpaceId, spaceId));
+        for (var action : actions) {
+            if (StringUtils.isNotBlank(action.getApi())) {
+                actionByApi.put(action.getApi(), action);
+            }
+        }
+        var pkMappingByNewUid = new HashMap<String, Map<String, Object>>();
+        for (var entry : pkMappingByOntologyName.entrySet()) {
+            var newUid = objectUidByName.get(entry.getKey());
+            if (newUid != null && entry.getValue() != null) {
+                pkMappingByNewUid.put(newUid, entry.getValue());
+            }
+        }
+        var refs = new SchedulingImportRefs();
+        refs.spaceId = spaceId;
+        refs.objectUidByName = objectUidByName;
+        refs.propertyUidByRef = propertyUidByRef;
+        refs.propertyUidByPath = propertyUidByPath;
+        refs.pkMappingByOntologyName = pkMappingByOntologyName;
+        refs.pkMappingByNewUid = pkMappingByNewUid;
+        refs.actionApis = actionByApi.keySet();
+
+        for (var dto : schedulings) {
+            if (dto == null || dto.getType() == null || StringUtils.isBlank(dto.getActionApi())) {
+                continue;
+            }
+            try {
+                var action = actionByApi.get(dto.getActionApi());
+                if (action == null) {
+                    log.warn("行为调度 {} 导入跳过：行为 {} 在目标空间不存在", dto.getName(), dto.getActionApi());
+                    continue;
+                }
+                if (dto.getType() == ActionSchedulingTypeEnum.TASK) {
+                    importSchedulingTask(refs, dto, action);
+                } else if (dto.getType() == ActionSchedulingTypeEnum.RULE) {
+                    importSchedulingRule(refs, dto, action);
+                }
+            } catch (Exception e) {
+                log.warn("行为调度 {} 导入失败：{}", dto.getName(), e.getMessage(), e);
+            }
+        }
+    }
+
+    private void importSchedulingTask(SchedulingImportRefs refs, OntologySchedulingExportDTO dto, OntologyAction action) {
+        var taskDto = dto.getTask();
+        if (taskDto == null || StringUtils.isBlank(taskDto.getTaskCronExpression())) {
+            log.warn("定时调度 {} 导入跳过：缺少任务周期表达式", dto.getName());
+            return;
+        }
+        var name = StringUtils.defaultIfBlank(dto.getName(), action.getApi());
+        var exists = taskMapper.selectCount(new LambdaQueryWrapper<ActionHandleTask>()
+                .eq(ActionHandleTask::getOntologySpaceId, refs.spaceId)
+                .eq(ActionHandleTask::getActionApi, action.getApi())
+                .eq(ActionHandleTask::getName, name)
+                .eq(ActionHandleTask::getCron, taskDto.getTaskCronExpression()));
+        if (exists > 0) {
+            log.warn("定时调度 {} 导入跳过：目标空间已存在同名同周期的调度", name);
+            return;
+        }
+        var ontologyIdentifier = resolveSchedulingObject(dto.getOntologyName(), action, refs.objectUidByName);
+        var task = ActionHandleTask.builder()
+                .actionApi(action.getApi())
+                .ontologyIdentifier(ontologyIdentifier)
+                .ontologySpaceId(refs.spaceId)
+                .cron(taskDto.getTaskCronExpression())
+                .periodType(taskDto.getPeriodType())
+                .entityJson(translateEntityJsonForImport(taskDto.getEntityJson(), refs))
+                .name(name)
+                .description(dto.getDescription())
+                .status(ScheduleStatus.STOP)
+                .build();
+        taskMapper.insert(task);
+        try {
+            var jobInfoId = xxlJobClient.createJobInfo(name, taskDto.getTaskCronExpression(),
+                    XxlJobActionExecuteParam.builder()
+                            .actionApi(action.getApi())
+                            .ontologyUniqueIdentifier(ontologyIdentifier)
+                            .scheduleId(task.getId())
+                            .build());
+            taskMapper.updateById(task.setRemark(jobInfoId));
+        } catch (Exception e) {
+            // 本地记录没有 xxl-job 任务 id 就无法启停，注册失败时回滚这条记录
+            taskMapper.deleteById(task.getId());
+            log.warn("定时调度 {} 导入失败：xxl-job 注册任务失败：{}", name, e.getMessage());
+        }
+    }
+
+    private void importSchedulingRule(SchedulingImportRefs refs, OntologySchedulingExportDTO dto, OntologyAction action) {
+        var ruleDto = dto.getRule();
+        if (ruleDto == null || CollectionUtils.isEmpty(ruleDto.getJudgeRules())) {
+            log.warn("规则调度 {} 导入跳过：缺少规则条件", dto.getName());
+            return;
+        }
+        var name = StringUtils.defaultIfBlank(dto.getName(), action.getApi());
+        List<RuleJudgeGroupParam> judgeRules;
+        try {
+            judgeRules = translateJudgeRulesForImport(ruleDto.getJudgeRules(), refs);
+        } catch (BusinessException e) {
+            log.warn("规则调度 {} 导入跳过：{}", name, e.getMessage());
+            return;
+        }
+        for (var group : judgeRules) {
+            if (group == null) {
+                continue;
+            }
+            var branchActionApi = group.getActionParam() == null ? null : group.getActionParam().getActionApi();
+            if (StringUtils.isBlank(branchActionApi) || !refs.actionApis.contains(branchActionApi)) {
+                log.warn("规则调度 {} 导入跳过：规则内执行的行为 {} 在目标空间不存在", name, branchActionApi);
+                return;
+            }
+        }
+        var judgeJson = writeJson(judgeRules);
+        var sameNameRules = ruleMapper.selectList(new LambdaQueryWrapper<ActionHandleRule>()
+                .eq(ActionHandleRule::getOntologySpaceId, refs.spaceId)
+                .eq(ActionHandleRule::getActionApi, action.getApi())
+                .eq(ActionHandleRule::getName, name));
+        if (sameNameRules.stream().anyMatch(r -> judgeJson.equals(r.getJudgeJson()))) {
+            log.warn("规则调度 {} 导入跳过：目标空间已存在同名同条件的调度", name);
+            return;
+        }
+        var ontologyIdentifier = StringUtils.isNotBlank(dto.getOntologyName())
+                ? refs.objectUidByName.get(dto.getOntologyName()) : null;
+        if (StringUtils.isBlank(ontologyIdentifier)) {
+            ontologyIdentifier = firstRuleMonitorObject(judgeRules, null);
+        }
+        if (StringUtils.isBlank(ontologyIdentifier)) {
+            ontologyIdentifier = resolveSchedulingObject(null, action, refs.objectUidByName);
+        }
+        var rule = ActionHandleRule.builder()
+                .actionApi(action.getApi())
+                .ontologyIdentifier(ontologyIdentifier)
+                .ontologySpaceId(refs.spaceId)
+                .name(name)
+                .description(dto.getDescription())
+                .judgeJson(judgeJson)
+                .flowDocument(ruleDto.getFlowDocument())
+                .status(ScheduleStatus.STOP)
+                .build();
+        ruleMapper.insert(rule);
+    }
+
+    private String resolveSchedulingObject(String ontologyName, OntologyAction action,
+                                           Map<String, String> objectUidByName) {
+        if (StringUtils.isNotBlank(ontologyName)) {
+            var uid = objectUidByName.get(ontologyName);
+            if (StringUtils.isNotBlank(uid)) {
+                return uid;
+            }
+            log.warn("调度监控对象 {} 在目标空间不存在，按行为挂载对象回退", ontologyName);
+        }
+        var mounted = action.getOntologyUniqueIdentifier();
+        return mounted != null && mounted.size() == 1 ? mounted.get(0) : null;
+    }
+
+    private List<RuleJudgeGroupParam> translateJudgeRulesForImport(List<RuleJudgeGroupParam> groups,
+                                                                   SchedulingImportRefs refs) {
+        for (var group : groups) {
+            if (group == null) {
+                continue;
+            }
+            if (group.getJudgeParams() != null) {
+                for (var item : group.getJudgeParams()) {
+                    if (item == null) {
+                        continue;
+                    }
+                    translateRuleOperateForImport(item.getLeftOperate(), refs);
+                    translateRuleOperateForImport(item.getRightOperate(), refs);
+                }
+            }
+            var actionParam = group.getActionParam();
+            if (actionParam == null) {
+                continue;
+            }
+            if (StringUtils.isNotBlank(actionParam.getOntologyIdentifier())) {
+                var objectName = actionParam.getOntologyIdentifier();
+                var uid = refs.objectUidByName.get(objectName);
+                if (uid == null) {
+                    log.warn("规则执行目标对象 {} 在目标空间不存在，已置空", objectName);
+                }
+                actionParam.setOntologyIdentifier(uid);
+                if (StringUtils.isNotBlank(actionParam.getEntityIdentifier())) {
+                    var mapped = mapPrimaryKey(refs.pkMappingByOntologyName.get(objectName),
+                            actionParam.getEntityIdentifier());
+                    if (mapped != null) {
+                        actionParam.setEntityIdentifier(String.valueOf(mapped));
+                    }
+                }
+            }
+            if (StringUtils.isNotBlank(actionParam.getEntityJson())) {
+                actionParam.setEntityJson(translateEntityJsonForImport(actionParam.getEntityJson(), refs));
+            }
+        }
+        return groups;
+    }
+
+    private void translateRuleOperateForImport(RuleOperateParam operate, SchedulingImportRefs refs) {
+        if (operate == null || operate.getType() != RuleOperateType.DYNAMIC) {
+            return;
+        }
+        var objectName = operate.getOntologyId();
+        var objectUid = StringUtils.isBlank(objectName) ? null : refs.objectUidByName.get(objectName);
+        if (StringUtils.isBlank(objectUid)) {
+            throw new BusinessException("规则条件引用的对象不存在：" + objectName, HttpStatus.BAD_REQUEST);
+        }
+        operate.setOntologyId(objectUid);
+        var propertyName = operate.getPropertyName();
+        if (StringUtils.isBlank(propertyName)) {
+            throw new BusinessException("规则条件缺少属性 apiName，无法解析到目标空间", HttpStatus.BAD_REQUEST);
+        }
+        var propertyUid = refs.propertyUidByRef.get(propertyRefKey(objectUid, propertyName));
+        if (StringUtils.isBlank(propertyUid)) {
+            throw new BusinessException("规则条件引用的属性不存在：" + objectName + "." + propertyName,
+                    HttpStatus.BAD_REQUEST);
+        }
+        operate.setPropertyId(propertyUid);
+        if (StringUtils.isNotBlank(operate.getEntityId())) {
+            var mapped = mapPrimaryKey(refs.pkMappingByOntologyName.get(objectName), operate.getEntityId());
+            if (mapped != null) {
+                operate.setEntityId(String.valueOf(mapped));
+            }
+        }
+    }
+
+    private String firstRuleMonitorObject(List<RuleJudgeGroupParam> groups, String fallback) {
+        for (var group : groups) {
+            if (group != null && group.getActionParam() != null
+                    && StringUtils.isNotBlank(group.getActionParam().getOntologyIdentifier())) {
+                return group.getActionParam().getOntologyIdentifier();
+            }
+        }
+        for (var group : groups) {
+            if (group == null || group.getJudgeParams() == null) {
+                continue;
+            }
+            for (var item : group.getJudgeParams()) {
+                if (item == null) {
+                    continue;
+                }
+                for (var operate : new RuleOperateParam[]{item.getLeftOperate(), item.getRightOperate()}) {
+                    if (operate != null && operate.getType() == RuleOperateType.DYNAMIC
+                            && StringUtils.isNotBlank(operate.getOntologyId())) {
+                        return operate.getOntologyId();
+                    }
+                }
+            }
+        }
+        return fallback;
+    }
+
+    private Object mapPrimaryKey(Map<String, Object> pkMapping, Object value) {
+        if (pkMapping == null || value == null) {
+            return null;
+        }
+        return pkMapping.get(String.valueOf(value).trim());
+    }
+
+    private String translateEntityJsonForImport(String entityJson, SchedulingImportRefs refs) {
+        if (StringUtils.isBlank(entityJson)) {
+            return entityJson;
+        }
+        try {
+            var root = jsonMapper.readTree(entityJson);
+            if (root == null) {
+                return entityJson;
+            }
+            translateJsonNodeForImport(root, refs);
+            if (root.isObject()) {
+                ((ObjectNode) root).put("ontologySpaceId", refs.spaceId);
+            }
+            return jsonMapper.writeValueAsString(root);
+        } catch (Exception e) {
+            throw new BusinessException("实体执行参数无法转换：" + e.getMessage(), HttpStatus.BAD_REQUEST);
+        }
+    }
+
+    private void translateJsonNodeForImport(JsonNode node, SchedulingImportRefs refs) {
+        if (node == null) {
+            return;
+        }
+        if (node.isArray()) {
+            for (var item : node) {
+                translateJsonNodeForImport(item, refs);
+            }
+            return;
+        }
+        if (!node.isObject()) {
+            return;
+        }
+        var object = (ObjectNode) node;
+        var fields = new ArrayList<String>();
+        object.fieldNames().forEachRemaining(fields::add);
+        var renamed = new LinkedHashMap<String, JsonNode>();
+        for (var field : fields) {
+            if ("params".equals(field)) {
+                continue;
+            }
+            var mappedKey = refs.objectUidByName.get(field);
+            if (mappedKey == null) {
+                mappedKey = refs.propertyUidByPath.get(field);
+            }
+            if (mappedKey != null && !mappedKey.equals(field) && !object.has(mappedKey)) {
+                renamed.put(mappedKey, object.get(field));
+                object.remove(field);
+            }
+        }
+        renamed.forEach(object::set);
+        fields = new ArrayList<>();
+        object.fieldNames().forEachRemaining(fields::add);
+        for (var field : fields) {
+            if ("params".equals(field)) {
+                continue;
+            }
+            var value = object.get(field);
+            if (value == null) {
+                continue;
+            }
+            if (value.isTextual()) {
+                var text = value.asText();
+                if (ENTITY_OBJECT_REF_FIELDS.contains(field)) {
+                    var mapped = refs.objectUidByName.get(text);
+                    if (mapped != null) {
+                        object.put(field, mapped);
+                    }
+                } else if (ENTITY_PROPERTY_REF_FIELDS.contains(field)) {
+                    var mapped = refs.propertyUidByPath.get(text);
+                    if (mapped != null) {
+                        object.put(field, mapped);
+                    }
+                }
+            } else {
+                translateJsonNodeForImport(value, refs);
+            }
+        }
+        // 自身声明了对象的节点（顶层或指定了 ontologyIdentifier 的入/出参位置），按该对象的新旧主键映射重排实例主键
+        var objectUid = object.hasNonNull("ontologyUniqueIdentifier")
+                ? object.get("ontologyUniqueIdentifier").asText() : null;
+        if (StringUtils.isBlank(objectUid) && object.hasNonNull("ontologyIdentifier")) {
+            objectUid = object.get("ontologyIdentifier").asText();
+        }
+        if (StringUtils.isNotBlank(objectUid)) {
+            var pkMapping = refs.pkMappingByNewUid.get(objectUid);
+            if (pkMapping != null && object.has("entityPrimaryKey")) {
+                remapJsonPrimaryKey(object, "entityPrimaryKey", pkMapping);
+            }
+        }
+        var entityPrimaryKeys = object.get("entityPrimaryKeys");
+        if (entityPrimaryKeys instanceof ObjectNode pkObject) {
+            var objectKeys = new ArrayList<String>();
+            pkObject.fieldNames().forEachRemaining(objectKeys::add);
+            for (var objectKey : objectKeys) {
+                var pkMapping = refs.pkMappingByNewUid.get(objectKey);
+                if (pkMapping != null) {
+                    remapJsonPrimaryKey(pkObject, objectKey, pkMapping);
+                }
+            }
+        }
+    }
+
+    private void remapJsonPrimaryKey(ObjectNode object, String field, Map<String, Object> pkMapping) {
+        var value = object.get(field);
+        if (value == null || value.isNull()) {
+            return;
+        }
+        if (value.isArray()) {
+            var array = (ArrayNode) value;
+            for (int i = 0; i < array.size(); i++) {
+                var mapped = mapJsonPrimaryKey(pkMapping, array.get(i));
+                if (mapped != null) {
+                    array.set(i, jsonMapper.valueToTree(mapped));
+                }
+            }
+            return;
+        }
+        var mapped = mapJsonPrimaryKey(pkMapping, value);
+        if (mapped != null) {
+            object.set(field, jsonMapper.valueToTree(mapped));
+        }
+    }
+
+    private Object mapJsonPrimaryKey(Map<String, Object> pkMapping, JsonNode node) {
+        if (node == null || node.isNull() || (!node.isTextual() && !node.isNumber())) {
+            return null;
+        }
+        return pkMapping.get(node.asText().trim());
+    }
+
+    private static class SchedulingImportRefs {
+        private Integer spaceId;
+        private Map<String, String> objectUidByName;
+        private Map<String, String> propertyUidByRef;
+        private Map<String, String> propertyUidByPath;
+        private Map<String, Map<String, Object>> pkMappingByOntologyName;
+        private Map<String, Map<String, Object>> pkMappingByNewUid;
+        private Set<String> actionApis;
     }
 
     /**

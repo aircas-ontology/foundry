@@ -123,7 +123,8 @@ public class OntologyOwlCodec {
         var config = OntologySpaceCreateDTO.builder().ontologySpace(space.getOntologySpace())
                 .ontologyCategory(space.getOntologyCategory()).linkCategory(space.getLinkCategory())
                 .links(space.getLinks()).functions(space.getFunctions())
-                .actionCategory(space.getActionCategory()).actions(space.getActions()).build();
+                .actionCategory(space.getActionCategory()).actions(space.getActions())
+                .schedulings(space.getSchedulings()).build();
         var payload = factory.getOWLAnnotationProperty(SPACE_PAYLOAD);
         manager.addAxiom(ontology, factory.getOWLDeclarationAxiom(payload));
         annotate(ontology, SPACE_RESOURCE, payload, mapper.writeValueAsString(new SpacePayload(config,
