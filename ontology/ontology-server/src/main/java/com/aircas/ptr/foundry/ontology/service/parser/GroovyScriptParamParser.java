@@ -269,11 +269,12 @@ public class GroovyScriptParamParser implements ScriptParamParser {
         // 返回集合（List<OrbitPoint> / OrbitPoint[]）：外层类型名查不到脚本内类，元素类型才是业务结构
         List<ScriptParsedParam> elementFields = expandCollectionElementFields(returnType, FunctionParamCategoryEnum.OUTPUT, ctx);
         if (elementFields != null) {
-            String collectionText = typeNodeText(returnType);
+            String collectionText = genericTypeText(returnType);
             out.add(ScriptParsedParam.builder()
                     .name("result")
                     .type(ScriptParamTypeMapper.map(collectionText))
                     .rawType(collectionText)
+                    .elementType(extractCollectionElementType(returnType))
                     .category(FunctionParamCategoryEnum.OUTPUT)
                     .source("ANNOTATION")
                     .fields(elementFields)
