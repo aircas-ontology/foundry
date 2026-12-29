@@ -54,3 +54,9 @@ CODE_REVIEW_*.md
 
 ### 测试文档（本地留存，不入库）###
 test-docs/
+
+### OSDK 生成器工具与临时产物（可重新生成，不入库）###
+osdk/.tools/
+osdk/.build/
+osdk/python/**/__pycache__/
+osdk/python/*.egg-info/
