@@ -12,6 +12,7 @@ import com.aircas.ptr.foundry.ontology.model.po.*;
 import com.aircas.ptr.foundry.ontology.model.vo.*;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import io.swagger.v3.oas.annotations.media.Schema;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 
@@ -217,47 +218,158 @@ public abstract class OntologyOpenApiBaseService {
                 property.getCategoryId(), property.getMetadata());
     }
 
-    public record MetaSummary(String uniqueIdentifier, Integer spaceId, String displayName,
-                                String apiName, String description) {}
+    @Schema(description = "对象摘要")
+    public record MetaSummary(
+            @Schema(description = "对象唯一标识")
+            String uniqueIdentifier,
+            @Schema(description = "对象空间 ID")
+            Integer spaceId,
+            @Schema(description = "对象显示名称")
+            String displayName,
+            @Schema(description = "对象 api 名称")
+            String apiName,
+            @Schema(description = "对象描述")
+            String description) {}
 
-    public record FunctionSummary(String functionApi, String version, String displayName,
-                                  String description, com.aircas.ptr.foundry.ontology.model.enums.FunctionTypeEnum type,
-                                  Integer publishStatus, Integer spaceId) {}
+    @Schema(description = "函数摘要")
+    public record FunctionSummary(
+            @Schema(description = "函数 api")
+            String functionApi,
+            @Schema(description = "版本号")
+            String version,
+            @Schema(description = "函数显示名称")
+            String displayName,
+            @Schema(description = "函数描述")
+            String description,
+            @Schema(description = "函数类型")
+            com.aircas.ptr.foundry.ontology.model.enums.FunctionTypeEnum type,
+            @Schema(description = "发布状态")
+            Integer publishStatus,
+            @Schema(description = "空间 ID")
+            Integer spaceId) {}
 
-    public record ActionSummary(String actionApi, String displayName, String description,
-                                Integer status, Integer spaceId) {}
+    @Schema(description = "行为摘要")
+    public record ActionSummary(
+            @Schema(description = "行为 api")
+            String actionApi,
+            @Schema(description = "行为显示名称")
+            String displayName,
+            @Schema(description = "行为描述")
+            String description,
+            @Schema(description = "状态：2 草稿，1 已发布")
+            Integer status,
+            @Schema(description = "空间 ID")
+            Integer spaceId) {}
 
-    public record FunctionDetailSummary(String functionApi, String version, String displayName,
-                                        String description,
-                                        com.aircas.ptr.foundry.ontology.model.enums.FunctionTypeEnum type,
-                                        com.aircas.ptr.foundry.ontology.model.enums.FunctionLanguageEnum language,
-                                        com.aircas.ptr.foundry.ontology.model.enums.FunctionModelEnum model,
-                                        Integer publishStatus, Integer spaceId,
-                                        List<FunctionParameterSummary> parameters) {}
+    @Schema(description = "函数详情")
+    public record FunctionDetailSummary(
+            @Schema(description = "函数 api")
+            String functionApi,
+            @Schema(description = "版本号")
+            String version,
+            @Schema(description = "函数显示名称")
+            String displayName,
+            @Schema(description = "函数描述")
+            String description,
+            @Schema(description = "函数类型")
+            com.aircas.ptr.foundry.ontology.model.enums.FunctionTypeEnum type,
+            @Schema(description = "函数语言")
+            com.aircas.ptr.foundry.ontology.model.enums.FunctionLanguageEnum language,
+            @Schema(description = "函数模型")
+            com.aircas.ptr.foundry.ontology.model.enums.FunctionModelEnum model,
+            @Schema(description = "发布状态")
+            Integer publishStatus,
+            @Schema(description = "空间 ID")
+            Integer spaceId,
+            @Schema(description = "函数参数列表")
+            List<FunctionParameterSummary> parameters) {}
 
-    public record FunctionParameterSummary(Long paramId, String paramName, String paramType,
-                                           com.aircas.ptr.foundry.ontology.model.enums.FunctionParamCategoryEnum category,
-                                           Integer paramOrder, String paramSchema, String description,
-                                           List<FunctionParameterSummary> fields) {}
+    @Schema(description = "函数参数")
+    public record FunctionParameterSummary(
+            @Schema(description = "参数 ID")
+            Long paramId,
+            @Schema(description = "参数名")
+            String paramName,
+            @Schema(description = "参数类型")
+            String paramType,
+            @Schema(description = "参数类别（输入参数/输出参数）")
+            com.aircas.ptr.foundry.ontology.model.enums.FunctionParamCategoryEnum category,
+            @Schema(description = "参数顺序")
+            Integer paramOrder,
+            @Schema(description = "参数 schema")
+            String paramSchema,
+            @Schema(description = "参数描述")
+            String description,
+            @Schema(description = "复合参数的字段列表")
+            List<FunctionParameterSummary> fields) {}
 
-    public record ActionDetailSummary(String actionApi, String displayName, String description,
-                                      Integer status,
-                                      com.aircas.ptr.foundry.ontology.model.enums.ActionKindEnum actionKind,
-                                      com.aircas.ptr.foundry.ontology.model.enums.ActionSubjectTypeEnum subjectType,
-                                      com.aircas.ptr.foundry.ontology.model.enums.ActionOperationEnum operation,
-                                      String functionApi, Integer spaceId, List<String> ontologyUniqueIdentifiers,
-                                      List<ActionParameterSummary> parameterMappings) {}
+    @Schema(description = "行为详情")
+    public record ActionDetailSummary(
+            @Schema(description = "行为 api")
+            String actionApi,
+            @Schema(description = "行为显示名称")
+            String displayName,
+            @Schema(description = "行为描述")
+            String description,
+            @Schema(description = "状态：2 草稿，1 已发布")
+            Integer status,
+            @Schema(description = "行为种类")
+            com.aircas.ptr.foundry.ontology.model.enums.ActionKindEnum actionKind,
+            @Schema(description = "行为主体类型（仅基础行为有值）")
+            com.aircas.ptr.foundry.ontology.model.enums.ActionSubjectTypeEnum subjectType,
+            @Schema(description = "行为操作")
+            com.aircas.ptr.foundry.ontology.model.enums.ActionOperationEnum operation,
+            @Schema(description = "绑定的函数 api")
+            String functionApi,
+            @Schema(description = "空间 ID")
+            Integer spaceId,
+            @Schema(description = "挂载对象唯一标识列表")
+            List<String> ontologyUniqueIdentifiers,
+            @Schema(description = "入参/出参映射")
+            List<ActionParameterSummary> parameterMappings) {}
 
-    public record ActionParameterSummary(Long functionParamId, String parameterName, String paramType,
-                                         com.aircas.ptr.foundry.ontology.model.enums.FunctionParamCategoryEnum category,
-                                         ActionParamSourceEnum sourceType, String paramPath,
-                                         String ontologyUniqueIdentifier, String propertyUniqueIdentifier,
-                                         com.aircas.ptr.foundry.ontology.model.enums.ActionOutputModeEnum outputMode) {}
+    @Schema(description = "行为参数映射")
+    public record ActionParameterSummary(
+            @Schema(description = "函数参数 ID")
+            Long functionParamId,
+            @Schema(description = "参数名")
+            String parameterName,
+            @Schema(description = "参数类型")
+            String paramType,
+            @Schema(description = "参数类别（输入参数/输出参数）")
+            com.aircas.ptr.foundry.ontology.model.enums.FunctionParamCategoryEnum category,
+            @Schema(description = "参数取值来源")
+            ActionParamSourceEnum sourceType,
+            @Schema(description = "参数层级路径")
+            String paramPath,
+            @Schema(description = "绑定对象唯一标识")
+            String ontologyUniqueIdentifier,
+            @Schema(description = "绑定属性唯一标识")
+            String propertyUniqueIdentifier,
+            @Schema(description = "出参模式")
+            com.aircas.ptr.foundry.ontology.model.enums.ActionOutputModeEnum outputMode) {}
 
-    public record InstanceDetailSummary(String ontologyUniqueIdentifier, Object entityPrimaryKey,
-                                        List<InstancePropertySummary> properties) {}
+    @Schema(description = "实例详情")
+    public record InstanceDetailSummary(
+            @Schema(description = "对象唯一标识")
+            String ontologyUniqueIdentifier,
+            @Schema(description = "实例主键，类型随对象主键类型变化")
+            Object entityPrimaryKey,
+            @Schema(description = "可见属性列表")
+            List<InstancePropertySummary> properties) {}
 
-    public record InstancePropertySummary(String propertyUniqueIdentifier, String propertyApiName,
-                                          String propertyDisplayName, List<Object> propertyValues,
-                                          Integer categoryId, String metadata) {}
+    @Schema(description = "实例属性")
+    public record InstancePropertySummary(
+            @Schema(description = "属性唯一标识")
+            String propertyUniqueIdentifier,
+            @Schema(description = "属性 api 名称")
+            String propertyApiName,
+            @Schema(description = "属性显示名称")
+            String propertyDisplayName,
+            @Schema(description = "属性值列表，值形状随属性类型变化")
+            List<Object> propertyValues,
+            @Schema(description = "属性分类 ID")
+            Integer categoryId,
+            @Schema(description = "属性元数据 JSON 字符串")
+            String metadata) {}
 }

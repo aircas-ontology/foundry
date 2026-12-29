@@ -21,27 +21,27 @@ import org.springframework.stereotype.Service;
 
 @Service
 public class OntologyOpenApiActionService extends OntologyOpenApiBaseService {
-    public RestResult<?> createAction(ActionCreateOrUpdateParam param) {
+    public RestResult<Void> createAction(ActionCreateOrUpdateParam param) {
         requireWrite(param.getOntologySpaceId(), AuthorizationService.ResourceType.ACTION);
         requireActionObjectsInSpace(param);
         ontologyActionService.createAction(param);
         return RestResult.success();
     }
 
-    public RestResult<?> updateAction(ActionCreateOrUpdateParam param) {
+    public RestResult<Void> updateAction(ActionCreateOrUpdateParam param) {
         requireWrite(param.getOntologySpaceId(), AuthorizationService.ResourceType.ACTION);
         requireActionObjectsInSpace(param);
         ontologyActionService.updateAction(param);
         return RestResult.success();
     }
 
-    public RestResult<?> deleteAction(Integer spaceId, String actionApi) {
+    public RestResult<Void> deleteAction(Integer spaceId, String actionApi) {
         requireWrite(spaceId, AuthorizationService.ResourceType.ACTION);
         OntologyAction action = requireExistingAction(spaceId, actionApi);
         ontologyActionService.deleteActionByApi(action.getOntologySpaceId(), action.getApi());
         return RestResult.success();
     }
-    public RestResult<?> executeAction(OpenApiActionExecuteParam param) {
+    public RestResult<String> executeAction(OpenApiActionExecuteParam param) {
         requireWrite(param.getSpaceId(), AuthorizationService.ResourceType.ACTION);
         requireExistingMetaInSpace(param.getSpaceId(), param.getOntologyUniqueIdentifier());
         OntologyActionExecuteParam internal = OntologyActionExecuteParam.builder()
@@ -54,7 +54,7 @@ public class OntologyOpenApiActionService extends OntologyOpenApiBaseService {
         return RestResult.ofData(ontologyActionService.executeAction(internal));
     }
 
-    public RestResult<?> listActions(OpenApiSpaceQueryParam param, String api, Integer pageNum, Integer pageSize) {
+    public RestResult<PageResult<ActionSummary>> listActions(OpenApiSpaceQueryParam param, String api, Integer pageNum, Integer pageSize) {
         Integer spaceId = param.getSpaceId();
         requireRead(spaceId, AuthorizationService.ResourceType.ACTION);
         var actions = ontologyActionService.page(new Page<>(pageNum, pageSize), new LambdaQueryWrapper<OntologyAction>()
@@ -64,12 +64,12 @@ public class OntologyOpenApiActionService extends OntologyOpenApiBaseService {
                         OntologyAction::getDescription, OntologyAction::getStatus,
                         OntologyAction::getOntologySpaceId)
                 .orderByAsc(OntologyAction::getId));
-        return RestResult.ofData(actions.convert(action -> new ActionSummary(
+        return RestResult.ofData(PageResult.of(actions.convert(action -> new ActionSummary(
                 action.getApi(), action.getDisplayName(), action.getDescription(),
-                action.getStatus(), action.getOntologySpaceId())));
+                action.getStatus(), action.getOntologySpaceId()))));
     }
 
-    public RestResult<?> actionDetail(Integer spaceId, String actionApi) {
+    public RestResult<ActionDetailSummary> actionDetail(Integer spaceId, String actionApi) {
         requireRead(spaceId, AuthorizationService.ResourceType.ACTION);
         OntologyAction action = ontologyActionService.getOne(new LambdaQueryWrapper<OntologyAction>()
                 .eq(OntologyAction::getOntologySpaceId, spaceId)
@@ -85,10 +85,10 @@ public class OntologyOpenApiActionService extends OntologyOpenApiBaseService {
                         .map(this::toActionParameterSummary).toList()));
     }
 
-    public RestResult<?> list(OpenApiSpaceQueryParam p, String api, Integer page, Integer size) { return listActions(p, api, page, size); }
-    public RestResult<?> detail(Integer spaceId, String api) { return actionDetail(spaceId, api); }
-    public RestResult<?> create(ActionCreateOrUpdateParam p) { return createAction(p); }
-    public RestResult<?> update(ActionCreateOrUpdateParam p) { return updateAction(p); }
-    public RestResult<?> delete(Integer spaceId, String api) { return deleteAction(spaceId, api); }
-    public RestResult<?> execute(OpenApiActionExecuteParam p) { return executeAction(p); }
+    public RestResult<PageResult<ActionSummary>> list(OpenApiSpaceQueryParam p, String api, Integer page, Integer size) { return listActions(p, api, page, size); }
+    public RestResult<ActionDetailSummary> detail(Integer spaceId, String api) { return actionDetail(spaceId, api); }
+    public RestResult<Void> create(ActionCreateOrUpdateParam p) { return createAction(p); }
+    public RestResult<Void> update(ActionCreateOrUpdateParam p) { return updateAction(p); }
+    public RestResult<Void> delete(Integer spaceId, String api) { return deleteAction(spaceId, api); }
+    public RestResult<String> execute(OpenApiActionExecuteParam p) { return executeAction(p); }
 }

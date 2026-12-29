@@ -21,33 +21,33 @@ import org.springframework.stereotype.Service;
 
 @Service
 public class OntologyOpenApiPropertyService extends OntologyOpenApiBaseService {
-    public RestResult<?> listProperties(Integer spaceId, String ontologyUniqueIdentifier) {
+    public RestResult<List<OntologyPropertyInfoVO>> listProperties(Integer spaceId, String ontologyUniqueIdentifier) {
         requireRead(spaceId, AuthorizationService.ResourceType.OBJECT);
         requireMetaInSpace(spaceId, ontologyUniqueIdentifier);
         return RestResult.ofData(propertyService.getPropertyInfoByOntologyId(ontologyUniqueIdentifier));
     }
 
-    public RestResult<?> propertyDetailsByObject(Integer spaceId, String ontologyUniqueIdentifier) {
+    public RestResult<List<OntologyPropertyDetailVO>> propertyDetailsByObject(Integer spaceId, String ontologyUniqueIdentifier) {
         requireRead(spaceId, AuthorizationService.ResourceType.OBJECT);
         requireMetaInSpace(spaceId, ontologyUniqueIdentifier);
         return RestResult.ofData(propertyService.getPropertyDetailByOntologyId(ontologyUniqueIdentifier));
     }
 
-    public RestResult<?> getProperty(Integer spaceId, String uniqueIdentifier) {
+    public RestResult<OntologyPropertyDetailVO> getProperty(Integer spaceId, String uniqueIdentifier) {
         requireRead(spaceId, AuthorizationService.ResourceType.OBJECT);
         OntologyProperty property = requireExistingProperty(uniqueIdentifier);
         requireMetaInSpace(spaceId, property.getOntologyUniqueIdentifier());
         return RestResult.ofData(propertyService.getPropertyDetailById(uniqueIdentifier));
     }
 
-    public RestResult<?> createProperty(OntologyPropertyCreateParam param) {
+    public RestResult<Void> createProperty(OntologyPropertyCreateParam param) {
         Integer spaceId = metaSpaceId(param.getOntologyIdentifier());
         requireWrite(spaceId, AuthorizationService.ResourceType.OBJECT);
         propertyService.createProperty(param);
         return RestResult.success();
     }
 
-    public RestResult<?> updateProperty(OntologyPropertyUpdateParam param) {
+    public RestResult<Void> updateProperty(OntologyPropertyUpdateParam param) {
         OntologyProperty property = requireExistingProperty(param.getUniqueIdentifier());
         Integer spaceId = metaSpaceId(property.getOntologyUniqueIdentifier());
         requireWrite(spaceId, AuthorizationService.ResourceType.OBJECT);
@@ -55,14 +55,14 @@ public class OntologyOpenApiPropertyService extends OntologyOpenApiBaseService {
         return RestResult.success();
     }
 
-    public RestResult<?> deleteProperty(Integer spaceId, String uniqueIdentifier) {
+    public RestResult<Void> deleteProperty(Integer spaceId, String uniqueIdentifier) {
         requireWrite(spaceId, AuthorizationService.ResourceType.OBJECT);
         OntologyProperty property = requireExistingProperty(uniqueIdentifier);
         requireMetaInSpace(spaceId, property.getOntologyUniqueIdentifier());
         propertyService.deleteProperty(uniqueIdentifier);
         return RestResult.success();
     }
-    public RestResult<?> properties(Integer spaceId,
+    public RestResult<List<OntologyPropertyInfoVO>> properties(Integer spaceId,
                                     String ontologyUniqueIdentifier) {
         requireRead(spaceId, AuthorizationService.ResourceType.OBJECT);
         requireMetaInSpace(spaceId, ontologyUniqueIdentifier);
@@ -73,7 +73,7 @@ public class OntologyOpenApiPropertyService extends OntologyOpenApiBaseService {
                 .stream().map(DataConverter::convertToPropertyInfoVO).toList());
     }
 
-    public RestResult<?> propertyDetail(Integer spaceId,
+    public RestResult<OntologyPropertyInfoVO> propertyDetail(Integer spaceId,
                                         String uniqueIdentifier) {
         requireRead(spaceId, AuthorizationService.ResourceType.OBJECT);
         OntologyProperty property = propertyService.getOne(new LambdaQueryWrapper<OntologyProperty>()
@@ -84,10 +84,10 @@ public class OntologyOpenApiPropertyService extends OntologyOpenApiBaseService {
         return RestResult.ofData(DataConverter.convertToPropertyInfoVO(property));
     }
 
-    public RestResult<?> list(Integer spaceId, String object) { return listProperties(spaceId, object); }
-    public RestResult<?> detailsByObject(Integer spaceId, String object) { return propertyDetailsByObject(spaceId, object); }
-    public RestResult<?> detail(Integer spaceId, String identifier) { return getProperty(spaceId, identifier); }
-    public RestResult<?> create(OntologyPropertyCreateParam param) { return createProperty(param); }
-    public RestResult<?> update(OntologyPropertyUpdateParam param) { return updateProperty(param); }
-    public RestResult<?> delete(Integer spaceId, String identifier) { return deleteProperty(spaceId, identifier); }
+    public RestResult<List<OntologyPropertyInfoVO>> list(Integer spaceId, String object) { return listProperties(spaceId, object); }
+    public RestResult<List<OntologyPropertyDetailVO>> detailsByObject(Integer spaceId, String object) { return propertyDetailsByObject(spaceId, object); }
+    public RestResult<OntologyPropertyDetailVO> detail(Integer spaceId, String identifier) { return getProperty(spaceId, identifier); }
+    public RestResult<Void> create(OntologyPropertyCreateParam param) { return createProperty(param); }
+    public RestResult<Void> update(OntologyPropertyUpdateParam param) { return updateProperty(param); }
+    public RestResult<Void> delete(Integer spaceId, String identifier) { return deleteProperty(spaceId, identifier); }
 }

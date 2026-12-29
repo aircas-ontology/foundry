@@ -21,7 +21,7 @@ import org.springframework.stereotype.Service;
 
 @Service
 public class OntologyOpenApiMetaService extends OntologyOpenApiBaseService {
-    public RestResult<?> createMeta(OpenApiMetaCreateParam param) {
+    public RestResult<IdentifierVO> createMeta(OpenApiMetaCreateParam param) {
         requireWrite(param.getSpaceId(), AuthorizationService.ResourceType.OBJECT);
         OntologyMetaCreateParam internal = OntologyMetaCreateParam.builder()
                 .spaceId(param.getSpaceId())
@@ -38,21 +38,21 @@ public class OntologyOpenApiMetaService extends OntologyOpenApiBaseService {
                 .build());
     }
 
-    public RestResult<?> deleteMeta(Integer spaceId, String uniqueIdentifier) {
+    public RestResult<Void> deleteMeta(Integer spaceId, String uniqueIdentifier) {
         requireWrite(spaceId, AuthorizationService.ResourceType.OBJECT);
         requireExistingMetaInSpace(spaceId, uniqueIdentifier);
         metaService.deleteOntology(uniqueIdentifier);
         return RestResult.success();
     }
 
-    public RestResult<?> updateMeta(OntologyUpdateParam param) {
+    public RestResult<Void> updateMeta(OntologyUpdateParam param) {
         OntologyMeta meta = requireExistingMeta(param.getOntologyIdentifier());
         requireWrite(meta.getOntologySpaceId(), AuthorizationService.ResourceType.OBJECT);
         metaService.updateMeta(param);
         return RestResult.success();
     }
 
-    public RestResult<?> updateMeta(OpenApiMetaUpdateParam param) {
+    public RestResult<Void> updateMeta(OpenApiMetaUpdateParam param) {
         OntologyMeta meta = requireExistingMeta(param.getUniqueIdentifier());
         requireWrite(meta.getOntologySpaceId(), AuthorizationService.ResourceType.OBJECT);
         OntologyUpdateParam internal = OntologyUpdateParam.builder()
@@ -67,7 +67,7 @@ public class OntologyOpenApiMetaService extends OntologyOpenApiBaseService {
         metaService.updateMeta(internal);
         return RestResult.success();
     }
-    public RestResult<?> listMeta(OpenApiSpaceQueryParam param, Integer pageNum, Integer pageSize) {
+    public RestResult<PageResult<MetaSummary>> listMeta(OpenApiSpaceQueryParam param, Integer pageNum, Integer pageSize) {
         Integer spaceId = param.getSpaceId();
         requireRead(spaceId, AuthorizationService.ResourceType.OBJECT);
         var metas = metaService.page(new Page<>(pageNum, pageSize), new LambdaQueryWrapper<OntologyMeta>()
@@ -76,12 +76,12 @@ public class OntologyOpenApiMetaService extends OntologyOpenApiBaseService {
                 .select(OntologyMeta::getUniqueIdentifier, OntologyMeta::getOntologySpaceId,
                         OntologyMeta::getDisplayName, OntologyMeta::getApiName, OntologyMeta::getDescription)
                 .orderByAsc(OntologyMeta::getId));
-        return RestResult.ofData(metas.convert(meta -> new MetaSummary(
+        return RestResult.ofData(PageResult.of(metas.convert(meta -> new MetaSummary(
                 meta.getUniqueIdentifier(), meta.getOntologySpaceId(), meta.getDisplayName(),
-                meta.getApiName(), meta.getDescription())));
+                meta.getApiName(), meta.getDescription()))));
     }
 
-    public RestResult<?> getMeta(Integer spaceId, String uniqueIdentifier) {
+    public RestResult<OntologyMeta> getMeta(Integer spaceId, String uniqueIdentifier) {
         requireRead(spaceId, AuthorizationService.ResourceType.OBJECT);
         OntologyMeta meta = metaService.getOne(new LambdaQueryWrapper<OntologyMeta>()
                 .eq(OntologyMeta::getUniqueIdentifier, uniqueIdentifier)
@@ -90,7 +90,7 @@ public class OntologyOpenApiMetaService extends OntologyOpenApiBaseService {
         PreconditionUtils.checkArgument(meta != null, "对象不存在或不属于指定空间", HttpStatus.NOT_FOUND);
         return RestResult.ofData(meta);
     }
-    public RestResult<?> spaces(Integer type,
+    public RestResult<List<OntologySpaceVO>> spaces(Integer type,
                                 String name) {
         requireOpenApiKey();
         var spaces = spaceService.querySpace(type == null ? SpaceTypeEnum.SPACE.getValue() : type).stream()
@@ -101,17 +101,17 @@ public class OntologyOpenApiMetaService extends OntologyOpenApiBaseService {
         return RestResult.ofData(spaces);
     }
 
-    public RestResult<?> groups(Integer spaceId) {
+    public RestResult<List<OntologyGroupInfoVO>> groups(Integer spaceId) {
         requireRead(spaceId, AuthorizationService.ResourceType.OBJECT);
         return RestResult.ofData(groupService.getGroupBySpaceId(spaceId));
     }
 
-    public RestResult<?> categories(Integer spaceId) {
+    public RestResult<OntologyCategoryVO> categories(Integer spaceId) {
         requireRead(spaceId, AuthorizationService.ResourceType.OBJECT);
         return RestResult.ofData(categoryService.getCategoryTree(spaceId));
     }
 
-    public RestResult<?> searchMeta(Integer spaceId,
+    public RestResult<PageResult<MetaSummary>> searchMeta(Integer spaceId,
                                        String keyword,
                                        Integer pageNum,
                                        Integer pageSize) {
@@ -129,12 +129,12 @@ public class OntologyOpenApiMetaService extends OntologyOpenApiBaseService {
                     .or().like(OntologyMeta::getApiName, search)
                     .or().like(OntologyMeta::getDescription, search));
         }
-        return RestResult.ofData(metaService.page(new Page<>(pageNum, pageSize), query)
+        return RestResult.ofData(PageResult.of(metaService.page(new Page<>(pageNum, pageSize), query)
                 .convert(item -> new MetaSummary(item.getUniqueIdentifier(), item.getOntologySpaceId(),
-                        item.getDisplayName(), item.getApiName(), item.getDescription())));
+                        item.getDisplayName(), item.getApiName(), item.getDescription()))));
     }
 
-    public RestResult<?> instances(Integer spaceId,
+    public RestResult<PageResult<EntityInfoVO>> instances(Integer spaceId,
                                    String ontologyUniqueIdentifier,
                                    String propertyName,
                                    String propertyValue,
@@ -142,12 +142,12 @@ public class OntologyOpenApiMetaService extends OntologyOpenApiBaseService {
                                    Integer pageSize) {
         requireRead(spaceId, AuthorizationService.ResourceType.OBJECT);
         requireMetaInSpace(spaceId, ontologyUniqueIdentifier);
-        return RestResult.ofData(entityService.getEntities(ontologyUniqueIdentifier,
+        return RestResult.ofData(PageResult.of(entityService.getEntities(ontologyUniqueIdentifier,
                 propertyName, propertyValue == null || propertyValue.isEmpty() ? null : propertyValue,
-                pageNum, pageSize, true));
+                pageNum, pageSize, true)));
     }
 
-    public RestResult<?> instanceDetail(Integer spaceId, String ontologyUniqueIdentifier,
+    public RestResult<InstanceDetailSummary> instanceDetail(Integer spaceId, String ontologyUniqueIdentifier,
                                         String entityPrimaryKey) {
         requireRead(spaceId, AuthorizationService.ResourceType.OBJECT);
         requireMetaInSpace(spaceId, ontologyUniqueIdentifier);
@@ -165,17 +165,17 @@ public class OntologyOpenApiMetaService extends OntologyOpenApiBaseService {
                         .filter(detail -> visibleProperties.contains(detail.getPropertyUniqIdentifier()))
                         .map(this::toInstancePropertySummary).toList()));
     }
-    public RestResult<?> globalSearch(String keyword,
+    public RestResult<List<GlobalSearchHitVO>> globalSearch(String keyword,
                                       Integer searchType,
                                       Integer size) {
         requireOpenApiKey();
         return RestResult.ofData(globalSearchService.search(new GlobalSearchParam(keyword, searchType, size)));
     }
 
-    public RestResult<?> list(OpenApiSpaceQueryParam param, Integer pageNum, Integer pageSize) { return listMeta(param, pageNum, pageSize); }
-    public RestResult<?> detail(Integer spaceId, String identifier) { return getMeta(spaceId, identifier); }
-    public RestResult<?> create(OpenApiMetaCreateParam param) { return createMeta(param); }
-    public RestResult<?> update(OpenApiMetaUpdateParam param) { return updateMeta(param); }
-    public RestResult<?> delete(Integer spaceId, String identifier) { return deleteMeta(spaceId, identifier); }
-    public RestResult<?> search(Integer spaceId, String keyword, Integer pageNum, Integer pageSize) { return searchMeta(spaceId, keyword, pageNum, pageSize); }
+    public RestResult<PageResult<MetaSummary>> list(OpenApiSpaceQueryParam param, Integer pageNum, Integer pageSize) { return listMeta(param, pageNum, pageSize); }
+    public RestResult<OntologyMeta> detail(Integer spaceId, String identifier) { return getMeta(spaceId, identifier); }
+    public RestResult<IdentifierVO> create(OpenApiMetaCreateParam param) { return createMeta(param); }
+    public RestResult<Void> update(OpenApiMetaUpdateParam param) { return updateMeta(param); }
+    public RestResult<Void> delete(Integer spaceId, String identifier) { return deleteMeta(spaceId, identifier); }
+    public RestResult<PageResult<MetaSummary>> search(Integer spaceId, String keyword, Integer pageNum, Integer pageSize) { return searchMeta(spaceId, keyword, pageNum, pageSize); }
 }

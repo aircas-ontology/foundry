@@ -21,12 +21,12 @@ import org.springframework.stereotype.Service;
 
 @Service
 public class OntologyOpenApiRelationService extends OntologyOpenApiBaseService {
-    public RestResult<?> listLinks(Integer spaceId, String relationName, Integer pageNum, Integer pageSize) {
+    public RestResult<PageResult<OntologyLinkObjectsVO>> listLinks(Integer spaceId, String relationName, Integer pageNum, Integer pageSize) {
         requireRead(spaceId, AuthorizationService.ResourceType.RELATION);
-        return RestResult.ofData(linkService.pageGetLinkObjects(spaceId, relationName, pageNum, pageSize));
+        return RestResult.ofData(PageResult.of(linkService.pageGetLinkObjects(spaceId, relationName, pageNum, pageSize)));
     }
 
-    public RestResult<?> getLink(Integer spaceId, String uniqueIdentifier) {
+    public RestResult<OntologyLinkInfoVO> getLink(Integer spaceId, String uniqueIdentifier) {
         requireRead(spaceId, AuthorizationService.ResourceType.RELATION);
         OntologyLinkGroup link = requireExistingLink(uniqueIdentifier);
         PreconditionUtils.checkArgument(spaceId.equals(link.getOntologySpaceId()),
@@ -34,7 +34,7 @@ public class OntologyOpenApiRelationService extends OntologyOpenApiBaseService {
         return RestResult.ofData(linkService.getLinkByUniqueIdentifier(uniqueIdentifier));
     }
 
-    public RestResult<?> createLink(OntologyLinkCreateParam param) {
+    public RestResult<IdentifierVO> createLink(OntologyLinkCreateParam param) {
         requireWrite(param.getSpaceId(), AuthorizationService.ResourceType.RELATION);
         requireMetaInSpace(param.getSpaceId(), param.getOntologyUniqueIdentifierFrom());
         requireMetaInSpace(param.getSpaceId(), param.getOntologyUniqueIdentifierTo());
@@ -42,14 +42,14 @@ public class OntologyOpenApiRelationService extends OntologyOpenApiBaseService {
                 .uniqueIdentifier(linkService.createLink(param)).build());
     }
 
-    public RestResult<?> updateLink(OntologyLinkUpdateParam param) {
+    public RestResult<Void> updateLink(OntologyLinkUpdateParam param) {
         OntologyLinkGroup link = requireExistingLink(param.getUniqueIdentifier());
         requireWrite(link.getOntologySpaceId(), AuthorizationService.ResourceType.RELATION);
         linkService.updateLink(param);
         return RestResult.success();
     }
 
-    public RestResult<?> deleteLink(Integer spaceId, String uniqueIdentifier) {
+    public RestResult<Void> deleteLink(Integer spaceId, String uniqueIdentifier) {
         requireWrite(spaceId, AuthorizationService.ResourceType.RELATION);
         OntologyLinkGroup link = requireExistingLink(uniqueIdentifier);
         PreconditionUtils.checkArgument(spaceId.equals(link.getOntologySpaceId()),
@@ -57,7 +57,7 @@ public class OntologyOpenApiRelationService extends OntologyOpenApiBaseService {
         linkService.deleteLinkByLinkUniqueIdentifier(uniqueIdentifier);
         return RestResult.success();
     }
-    public RestResult<?> links(Integer spaceId,
+    public RestResult<List<OntologyLinkInfoVO>> links(Integer spaceId,
                                String ontologyUniqueIdentifier,
                                String direction) {
         requireRead(spaceId, AuthorizationService.ResourceType.RELATION);
@@ -85,7 +85,7 @@ public class OntologyOpenApiRelationService extends OntologyOpenApiBaseService {
                 .filter(link -> allowed.contains(link.getUniqueIdentifier())).toList());
     }
 
-    public RestResult<?> linkDetail(Integer spaceId, String uniqueIdentifier) {
+    public RestResult<OntologyLinkInfoVO> linkDetail(Integer spaceId, String uniqueIdentifier) {
         requireRead(spaceId, AuthorizationService.ResourceType.RELATION);
         OntologyLinkGroup link = linkService.getOne(new LambdaQueryWrapper<OntologyLinkGroup>()
                 .eq(OntologyLinkGroup::getOntologySpaceId, spaceId)
@@ -95,15 +95,15 @@ public class OntologyOpenApiRelationService extends OntologyOpenApiBaseService {
         return RestResult.ofData(linkService.getLinkByUniqueIdentifier(uniqueIdentifier));
     }
 
-    public RestResult<?> pageLinks(Integer spaceId, String relationName, Integer pageNum, Integer pageSize) {
+    public RestResult<PageResult<OntologyLinkObjectsVO>> pageLinks(Integer spaceId, String relationName, Integer pageNum, Integer pageSize) {
         requireRead(spaceId, AuthorizationService.ResourceType.RELATION);
-        return RestResult.ofData(linkService.pageGetLinkObjects(spaceId, relationName, pageNum, pageSize));
+        return RestResult.ofData(PageResult.of(linkService.pageGetLinkObjects(spaceId, relationName, pageNum, pageSize)));
     }
 
-    public RestResult<?> byObject(Integer spaceId, String object, String direction) { return links(spaceId, object, direction); }
-    public RestResult<?> detail(Integer spaceId, String identifier) { return getLink(spaceId, identifier); }
-    public RestResult<?> page(Integer spaceId, String name, Integer pageNum, Integer pageSize) { return pageLinks(spaceId, name, pageNum, pageSize); }
-    public RestResult<?> create(OntologyLinkCreateParam param) { return createLink(param); }
-    public RestResult<?> update(OntologyLinkUpdateParam param) { return updateLink(param); }
-    public RestResult<?> delete(Integer spaceId, String identifier) { return deleteLink(spaceId, identifier); }
+    public RestResult<List<OntologyLinkInfoVO>> byObject(Integer spaceId, String object, String direction) { return links(spaceId, object, direction); }
+    public RestResult<OntologyLinkInfoVO> detail(Integer spaceId, String identifier) { return getLink(spaceId, identifier); }
+    public RestResult<PageResult<OntologyLinkObjectsVO>> page(Integer spaceId, String name, Integer pageNum, Integer pageSize) { return pageLinks(spaceId, name, pageNum, pageSize); }
+    public RestResult<IdentifierVO> create(OntologyLinkCreateParam param) { return createLink(param); }
+    public RestResult<Void> update(OntologyLinkUpdateParam param) { return updateLink(param); }
+    public RestResult<Void> delete(Integer spaceId, String identifier) { return deleteLink(spaceId, identifier); }
 }
