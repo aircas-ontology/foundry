@@ -53,7 +53,8 @@ public class RoleServiceImpl extends ServiceImpl<SysRoleMapper, SysRole> impleme
             PreconditionUtils.checkArgument(managedSpaceIds != null && !managedSpaceIds.isEmpty(),
                     "只有平台管理员或空间管理员可以查看角色", HttpStatus.FORBIDDEN);
         }
-        List<SysPermission> allPermissions = admin ? loadAllPermissions() : List.of();
+        // 空间管理员也需要看到权限定义及当前角色的 selected 状态，供角色选择页完整展示。
+        List<SysPermission> allPermissions = loadAllPermissions();
         String normalizedRoleType = roleType == null || roleType.isBlank() ? null : roleType.trim().toUpperCase();
         if (!admin && normalizedRoleType != null && !"USER".equals(normalizedRoleType)) {
             return List.of();
