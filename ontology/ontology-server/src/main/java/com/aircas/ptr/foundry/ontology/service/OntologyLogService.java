@@ -6,6 +6,11 @@ import com.aircas.ptr.foundry.common.util.PreconditionUtils;
 import com.aircas.ptr.foundry.ontology.context.OntologyLogContext;
 import com.aircas.ptr.foundry.ontology.model.dto.UserContextDTO;
 import com.aircas.ptr.foundry.ontology.model.po.OntologyLog;
+import com.aircas.ptr.foundry.ontology.model.po.OntologySpace;
+import com.aircas.ptr.foundry.ontology.model.po.SysRole;
+import com.aircas.ptr.foundry.ontology.repository.mainMapper.OntologySpaceMapper;
+import com.aircas.ptr.foundry.ontology.repository.mainMapper.SysRoleMapper;
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.baomidou.mybatisplus.core.metadata.IPage;
@@ -35,6 +40,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
@@ -47,6 +54,8 @@ public class OntologyLogService {
     private final ElasticsearchOperations elasticsearchOperations;
     private final ObjectMapper objectMapper;
     private final AuthorizationService authorizationService;
+    private final OntologySpaceMapper ontologySpaceMapper;
+    private final SysRoleMapper sysRoleMapper;
 
     public IPage<OntologyLog> page(String sourceType, String resourceType, String operationName,
                                    Integer userId, String username, Integer spaceId, String status,
@@ -79,7 +88,8 @@ public class OntologyLogService {
                         bool.filter(f -> f.term(t -> t.field("space_id").value(spaceId.longValue())));
                     }
                     if (StringUtils.hasText(status)) {
-                        bool.filter(f -> f.term(t -> t.field("status").value(trim(status))));
+                        String normalizedStatus = trim(status).toUpperCase(Locale.ROOT);
+                        bool.filter(f -> f.match(m -> m.field("status").query(normalizedStatus)));
                     }
                     if (startTime != null || endTime != null) {
                         bool.filter(f -> f.range(r -> r.date(d -> {
@@ -101,7 +111,9 @@ public class OntologyLogService {
 
         var hits = elasticsearchOperations.search(query, OntologyLog.class);
         Page<OntologyLog> result = new Page<>(current, size, hits.getTotalHits());
-        result.setRecords(hits.getSearchHits().stream().map(SearchHit::getContent).toList());
+        var records = hits.getSearchHits().stream().map(SearchHit::getContent).toList();
+        enrichDisplayFields(records);
+        result.setRecords(records);
         return result;
     }
 
@@ -109,7 +121,63 @@ public class OntologyLogService {
         authorizationService.requireAdmin();
         OntologyLog record = elasticsearchOperations.get(id, OntologyLog.class);
         PreconditionUtils.checkNotNull(record, "操作日志不存在", HttpStatus.NOT_FOUND);
+        enrichDisplayFields(List.of(record));
         return record;
+    }
+
+    private void enrichDisplayFields(List<OntologyLog> records) {
+        enrichSpaceNames(records);
+        enrichOperatorRoleNames(records);
+    }
+
+    private void enrichSpaceNames(List<OntologyLog> records) {
+        Set<Integer> spaceIds = records.stream()
+                .map(OntologyLog::getSpaceId)
+                .filter(id -> id != null)
+                .collect(Collectors.toSet());
+        if (spaceIds.isEmpty()) {
+            return;
+        }
+        Map<Integer, String> spaceNames = ontologySpaceMapper.selectBatchIds(spaceIds).stream()
+                .collect(Collectors.toMap(OntologySpace::getId, OntologySpace::getDisplayName,
+                        (first, ignored) -> first, java.util.LinkedHashMap::new));
+        records.forEach(record -> record.setSpaceName(spaceNames.get(record.getSpaceId())));
+    }
+
+    private void enrichOperatorRoleNames(List<OntologyLog> records) {
+        Set<String> roleCodes = records.stream()
+                .map(OntologyLog::getOperatorRole)
+                .filter(StringUtils::hasText)
+                .collect(Collectors.toSet());
+        if (roleCodes.isEmpty()) {
+            return;
+        }
+        Map<String, String> roleNames = sysRoleMapper.selectList(new LambdaQueryWrapper<SysRole>()
+                        .in(SysRole::getRoleCode, roleCodes))
+                .stream()
+                .filter(role -> StringUtils.hasText(role.getRoleCode()) && StringUtils.hasText(role.getRoleName()))
+                .collect(Collectors.toMap(SysRole::getRoleCode, SysRole::getRoleName,
+                        (first, ignored) -> first, java.util.LinkedHashMap::new));
+        records.forEach(record -> {
+            String roleCode = record.getOperatorRole();
+            if (StringUtils.hasText(roleCode)) {
+                record.setOperatorRole(roleNames.getOrDefault(roleCode, defaultRoleName(roleCode)));
+            }
+        });
+    }
+
+    private String defaultRoleName(String roleCode) {
+        return switch (roleCode) {
+            case "PLATFORM_ADMIN" -> "平台管理员";
+            case "SPACE_ADMIN" -> "空间管理员";
+            case "SPACE_VIEWER" -> "空间读角色";
+            case "SPACE_EDITOR" -> "空间写角色";
+            case "NO_PERMISSION" -> "无";
+            case "SPACE_ALL_READ" -> "OpenAPI 空间读角色";
+            case "SPACE_ALL_WRITE" -> "OpenAPI 空间写角色";
+            case "OPENAPI_USER" -> "OpenAPI 用户";
+            default -> roleCode;
+        };
     }
 
     private String trim(String value) {

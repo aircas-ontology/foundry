@@ -181,7 +181,6 @@ public class EntityChangePushServiceImpl implements EntityChangePushService {
         String topic = TOPIC_PREFIX + spaceApi + TOPIC_SUFFIX;
         try {
             var properties = kafkaProperties.buildAdminProperties();
-            properties.put(AdminClientConfig.DEFAULT_API_TIMEOUT_MS_CONFIG, 10000);
             try (AdminClient adminClient = AdminClient.create(properties)) {
                 var newTopic = new NewTopic(topic, Optional.empty(), Optional.empty());
                 adminClient.createTopics(List.of(newTopic)).all().get(10, TimeUnit.SECONDS);
@@ -212,7 +211,6 @@ public class EntityChangePushServiceImpl implements EntityChangePushService {
 
         try {
             var properties = kafkaProperties.buildAdminProperties();
-            properties.put(AdminClientConfig.DEFAULT_API_TIMEOUT_MS_CONFIG, 10000);
             try (AdminClient adminClient = AdminClient.create(properties)) {
                 var knownTopics = adminClient.listTopics().names().get(10, TimeUnit.SECONDS);
                 var missing = new ArrayList<NewTopic>();
