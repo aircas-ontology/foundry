@@ -15,6 +15,7 @@ import com.aircas.ptr.foundry.ontology.model.param.OntologySpaceUpdateParam;
 import com.aircas.ptr.foundry.ontology.model.vo.OntologySpaceCanvasCreateVO;
 import com.aircas.ptr.foundry.ontology.model.vo.OntologySpaceStatisticVO;
 import com.aircas.ptr.foundry.ontology.model.vo.OntologySpaceVO;
+import com.aircas.ptr.foundry.ontology.model.vo.SpacePushTopicBackfillVO;
 import com.aircas.ptr.foundry.ontology.model.vo.OntologyTopicStatisticVO;
 import com.aircas.ptr.foundry.ontology.model.param.OntologySubspaceCreateParam;
 import com.aircas.ptr.foundry.ontology.model.vo.OntologySubspaceCreateVO;
@@ -85,6 +86,12 @@ public class OntologySpaceController {
         DownloadUtil.writeJsonAttachment(response, objectMapper, fileName + ".json", dto);
     }
 
+
+    @PostMapping("/push_topics/backfill")
+    @Operation(summary = "补建所有空间和主题缺失的数据推送 Kafka Topic（管理员）")
+    public RestResult<SpacePushTopicBackfillVO> backfillPushTopics() {
+        return RestResult.ofData(ontologySpaceService.backfillPushTopics());
+    }
 
     @PostMapping("/import")
     @Operation(summary = "对象空间导入创建")

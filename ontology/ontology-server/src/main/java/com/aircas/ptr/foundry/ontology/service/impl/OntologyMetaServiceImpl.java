@@ -741,11 +741,19 @@ public class OntologyMetaServiceImpl extends ServiceImpl<OntologyMetaMapper, Ont
                 .eq(OntologyMeta::getUniqueIdentifier, updateParam.getOntologyIdentifier()));
         PreconditionUtils.checkNotNull(meta, "对象不存在:" + updateParam.getOntologyIdentifier(), HttpStatus.BAD_REQUEST);
         var groupIds = updateParam.getGroupIds();
-        PreconditionUtils.checkArgument(CollectionUtils.isNotEmpty(groupIds), "groupIds 不能为空", HttpStatus.BAD_REQUEST);
-        var groups = groupService.list(new LambdaQueryWrapper<OntologyGroup>()
-                .eq(OntologyGroup::getOntologySpaceId, meta.getOntologySpaceId())
-                .in(OntologyGroup::getGroupId, groupIds));
-        PreconditionUtils.checkArgument(groups.size() == groupIds.size(), "存在不属于对象空间的分组ID", HttpStatus.BAD_REQUEST);
+        PreconditionUtils.checkNotNull(groupIds, "groupIds 不能为空", HttpStatus.BAD_REQUEST);
+        // 兼容客户端以 [null] 表示不分组。
+        if (groupIds.size() == 1 && groupIds.getFirst() == null) {
+            groupIds = List.of();
+        }
+        if (!groupIds.isEmpty()) {
+            PreconditionUtils.checkArgument(groupIds.stream().noneMatch(StringUtils::isBlank),
+                    "分组ID不能为空", HttpStatus.BAD_REQUEST);
+            var groups = groupService.list(new LambdaQueryWrapper<OntologyGroup>()
+                    .eq(OntologyGroup::getOntologySpaceId, meta.getOntologySpaceId())
+                    .in(OntologyGroup::getGroupId, groupIds));
+            PreconditionUtils.checkArgument(groups.size() == groupIds.size(), "存在不属于对象空间的分组ID", HttpStatus.BAD_REQUEST);
+        }
         if (updateParam.getCategoryId() != null) {
             var category = categoryService.getOne(new LambdaQueryWrapper<OntologyCategory>()
                     .eq(OntologyCategory::getId, updateParam.getCategoryId())
@@ -753,7 +761,7 @@ public class OntologyMetaServiceImpl extends ServiceImpl<OntologyMetaMapper, Ont
             PreconditionUtils.checkArgument(category != null, "对象分类不存在或不属于指定空间", HttpStatus.BAD_REQUEST);
         }
         var updateWrapper = new LambdaUpdateWrapper<OntologyMeta>().eq(OntologyMeta::getUniqueIdentifier, updateParam.getOntologyIdentifier())
-                .set(OntologyMeta::getMetaGroupId, String.join(",", updateParam.getGroupIds()))
+                .set(OntologyMeta::getMetaGroupId, groupIds.isEmpty() ? null : String.join(",", groupIds))
                 .set(OntologyMeta::getIcon, updateParam.getIcon())
                 .set(OntologyMeta::getDescription, updateParam.getDescription())
                 .set(OntologyMeta::getDisplayName, updateParam.getDisplayName())

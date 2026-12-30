@@ -2,6 +2,8 @@ package com.aircas.ptr.foundry.ontology.service.impl;
 
 import com.aircas.ptr.foundry.ontology.model.document.EntityRelation;
 import com.aircas.ptr.foundry.ontology.model.enums.Status;
+import com.aircas.ptr.foundry.common.exception.BusinessException;
+import com.aircas.ptr.foundry.ontology.model.vo.SpacePushTopicBackfillVO;
 import com.aircas.ptr.foundry.ontology.model.po.OntologyMeta;
 import com.aircas.ptr.foundry.ontology.model.po.OntologyProperty;
 import com.aircas.ptr.foundry.ontology.model.po.OntologySpace;
@@ -20,10 +22,13 @@ import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.kafka.clients.admin.AdminClient;
 import org.apache.kafka.clients.admin.AdminClientConfig;
+import org.apache.kafka.clients.admin.NewTopic;
 import org.apache.kafka.clients.producer.ProducerRecord;
+import org.apache.kafka.common.errors.TopicExistsException;
 import org.apache.kafka.common.header.internals.RecordHeader;
 import org.springframework.boot.kafka.autoconfigure.KafkaProperties;
 import org.springframework.kafka.core.KafkaTemplate;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 
 import java.nio.charset.StandardCharsets;
@@ -33,6 +38,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 
 @Slf4j
@@ -164,6 +171,83 @@ public class EntityChangePushServiceImpl implements EntityChangePushService {
         Map<String, String> headers = commonHeaders(space, fromMeta, "RELATION", externalOp(op));
         headers.put("linkUniqueIdentifier", link.getUniqueIdentifier());
         send(space.getApiName(), fromMeta.getApiName() + "|" + fromPk, headers, body);
+    }
+
+    @Override
+    public void createSpaceTopic(String spaceApi) {
+        if (StringUtils.isBlank(spaceApi)) {
+            return;
+        }
+        String topic = TOPIC_PREFIX + spaceApi + TOPIC_SUFFIX;
+        try {
+            var properties = kafkaProperties.buildAdminProperties();
+            properties.put(AdminClientConfig.DEFAULT_API_TIMEOUT_MS_CONFIG, 10000);
+            try (AdminClient adminClient = AdminClient.create(properties)) {
+                var newTopic = new NewTopic(topic, Optional.empty(), Optional.empty());
+                adminClient.createTopics(List.of(newTopic)).all().get(10, TimeUnit.SECONDS);
+                log.info("空间数据推送 topic 已创建，topic={}", topic);
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            log.warn("创建空间数据推送 topic 被中断，topic={}", topic, e);
+        } catch (ExecutionException e) {
+            if (!(e.getCause() instanceof TopicExistsException)) {
+                log.warn("创建空间数据推送 topic 失败，topic={}", topic, e);
+            }
+        } catch (Exception e) {
+            log.warn("创建空间数据推送 topic 失败，topic={}", topic, e);
+        }
+    }
+
+    @Override
+    public SpacePushTopicBackfillVO backfillSpaceTopics(List<String> spaceApis) {
+        var topics = spaceApis.stream().filter(StringUtils::isNotBlank)
+                .map(api -> TOPIC_PREFIX + api + TOPIC_SUFFIX).distinct().sorted().toList();
+        var created = new ArrayList<String>();
+        var existing = new ArrayList<String>();
+        var failed = new LinkedHashMap<String, String>();
+        if (topics.isEmpty()) {
+            return new SpacePushTopicBackfillVO(created, existing, failed);
+        }
+
+        try {
+            var properties = kafkaProperties.buildAdminProperties();
+            properties.put(AdminClientConfig.DEFAULT_API_TIMEOUT_MS_CONFIG, 10000);
+            try (AdminClient adminClient = AdminClient.create(properties)) {
+                var knownTopics = adminClient.listTopics().names().get(10, TimeUnit.SECONDS);
+                var missing = new ArrayList<NewTopic>();
+                for (var topic : topics) {
+                    if (knownTopics.contains(topic)) {
+                        existing.add(topic);
+                    } else {
+                        missing.add(new NewTopic(topic, Optional.empty(), Optional.empty()));
+                    }
+                }
+                if (!missing.isEmpty()) {
+                    var results = adminClient.createTopics(missing).values();
+                    for (var topic : missing) {
+                        try {
+                            results.get(topic.name()).get();
+                            created.add(topic.name());
+                        } catch (ExecutionException e) {
+                            if (e.getCause() instanceof TopicExistsException) {
+                                existing.add(topic.name());
+                            } else {
+                                failed.put(topic.name(), e.getCause().getMessage());
+                                log.warn("补建空间数据推送 topic 失败，topic={}", topic.name(), e);
+                            }
+                        }
+                    }
+                }
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new BusinessException("补建 Kafka Topic 操作被中断", HttpStatus.SERVICE_UNAVAILABLE);
+        } catch (Exception e) {
+            log.warn("无法补建空间数据推送 topic", e);
+            throw new BusinessException("无法查询或创建 Kafka Topic，请查看服务日志", HttpStatus.SERVICE_UNAVAILABLE);
+        }
+        return new SpacePushTopicBackfillVO(created, existing, failed);
     }
 
     @Override

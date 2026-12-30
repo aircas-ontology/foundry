@@ -9,7 +9,6 @@ import lombok.experimental.Accessors;
 import lombok.experimental.SuperBuilder;
 
 import jakarta.validation.constraints.NotBlank;
-import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
 import java.util.List;
 
@@ -47,11 +46,8 @@ public class OntologyUpdateParam extends OntologyIdentifierParam {
     @Schema(name = "description", description = "对象描述", example = "这是一架我方战斗机")
     private String description;
 
-    /**
-     * 对象描述
-     */
-    @Schema(name = "groupIds", description = "分组ids", example = "[123,456]")
-    @NotEmpty(message = "groupIds is empty")
+    @Schema(name = "groupIds", description = "分组 ID 列表，空数组表示取消分组", example = "[\"123\",\"456\"]")
+    @NotNull(message = "groupIds is null")
     private List<String> groupIds;
 
 

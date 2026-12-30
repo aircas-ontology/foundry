@@ -10,6 +10,7 @@ import com.aircas.ptr.foundry.ontology.model.po.OntologySpace;
 import com.aircas.ptr.foundry.ontology.model.vo.OntologySpaceCanvasCreateVO;
 import com.aircas.ptr.foundry.ontology.model.vo.OntologySpaceStatisticVO;
 import com.aircas.ptr.foundry.ontology.model.vo.OntologySpaceVO;
+import com.aircas.ptr.foundry.ontology.model.vo.SpacePushTopicBackfillVO;
 import com.aircas.ptr.foundry.ontology.model.vo.OntologyTopicStatisticVO;
 import com.aircas.ptr.foundry.ontology.model.vo.OntologySubspaceCreateVO;
 import com.baomidou.mybatisplus.spring.service.IService;
@@ -18,6 +19,8 @@ import org.springframework.web.multipart.MultipartFile;
 import java.util.List;
 
 public interface OntologySpaceService extends IService<OntologySpace> {
+
+    SpacePushTopicBackfillVO backfillPushTopics();
 
     Integer createSpace(OntologySpaceCreateParam param);
 

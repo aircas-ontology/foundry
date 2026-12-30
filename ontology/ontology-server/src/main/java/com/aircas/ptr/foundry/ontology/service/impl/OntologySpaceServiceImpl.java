@@ -64,6 +64,7 @@ import com.aircas.ptr.foundry.ontology.model.view.SpaceStatisticsCountView;
 import com.aircas.ptr.foundry.ontology.model.vo.OntologySpaceCanvasCreateVO;
 import com.aircas.ptr.foundry.ontology.model.vo.OntologySpaceStatisticVO;
 import com.aircas.ptr.foundry.ontology.model.vo.OntologySpaceVO;
+import com.aircas.ptr.foundry.ontology.model.vo.SpacePushTopicBackfillVO;
 import com.aircas.ptr.foundry.ontology.model.vo.OntologyTopicStatisticVO;
 import com.aircas.ptr.foundry.ontology.repository.mainMapper.*;
 import com.aircas.ptr.foundry.ontology.service.OntologyCategoryService;
@@ -98,6 +99,8 @@ import org.springframework.context.annotation.Lazy;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.multipart.MultipartFile;
 
 import jakarta.annotation.Resource;
@@ -266,7 +269,30 @@ public class OntologySpaceServiceImpl extends ServiceImpl<OntologySpaceMapper, O
         createDefaultLinkCategoryRoot(ontologySpace.getId());
         // 默认创建行为分类树根节点：行为分类是创建行为的必填项，没有根节点则本空间无法创建任何行为
         createDefaultActionCategoryRoot(ontologySpace.getId());
+        ensurePushTopicAfterCommit(ontologySpace.getApiName());
         return ontologySpace.getId();
+    }
+
+    @Override
+    public SpacePushTopicBackfillVO backfillPushTopics() {
+        authorizationService.requireAdmin();
+        var spaceApis = spaceMapper.selectList(new LambdaQueryWrapper<OntologySpace>()
+                        .select(OntologySpace::getApiName))
+                .stream().map(OntologySpace::getApiName).toList();
+        return entityChangePushService.backfillSpaceTopics(spaceApis);
+    }
+
+    private void ensurePushTopicAfterCommit(String spaceApi) {
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            entityChangePushService.createSpaceTopic(spaceApi);
+            return;
+        }
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                entityChangePushService.createSpaceTopic(spaceApi);
+            }
+        });
     }
 
     private void grantCreatorAsOwner(Integer spaceId) {
@@ -1947,6 +1973,7 @@ public class OntologySpaceServiceImpl extends ServiceImpl<OntologySpaceMapper, O
         if (targetSpace == null) {
             throw new BusinessException("目标空间不存在：" + targetSpaceId, HttpStatus.BAD_REQUEST);
         }
+        ensurePushTopicAfterCommit(targetSpace.getApiName());
         
         // 导入分类树（替换目标空间的分类结构）
         var category = spaceCreateDTO.getOntologyCategory();
