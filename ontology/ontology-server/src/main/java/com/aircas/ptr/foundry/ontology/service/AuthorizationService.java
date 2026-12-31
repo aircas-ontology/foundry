@@ -771,21 +771,6 @@ public class AuthorizationService {
         }
     }
 
-    /** 返回当前用户可进入业务空间选择器的空间 ID；平台管理员返回 null 表示全部。 */
-    public List<Integer> visibleSpaceIds() {
-        User user = currentUser();
-        if (isAdmin(user.getId())) {
-            return null;
-        }
-        return userSpaceRoleMapper.selectList(new LambdaQueryWrapper<UserSpaceRole>()
-                        .eq(UserSpaceRole::getUserId, user.getId())
-                        .isNotNull(UserSpaceRole::getSpaceId))
-                .stream()
-                .map(UserSpaceRole::getSpaceId)
-                .distinct()
-                .collect(java.util.stream.Collectors.toList());
-    }
-
     /** 返回指定资源可读的空间 ID；平台管理员返回 null 表示全部。写权限同时具有读取能力。 */
     public List<Integer> readableSpaceIds(ResourceType resourceType) {
         User user = currentUser();

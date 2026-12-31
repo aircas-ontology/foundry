@@ -187,12 +187,11 @@ public class OntologyMetaController {
     }
 
 
-    @RequireSpacePermission(value = AuthorizationService.ResourceType.OBJECT, operation = AuthorizationService.Operation.READ)
     @GetMapping("/search")
     @Operation(summary = "搜索对象")
     public RestResult<List<OntologyMetaInfoVO>> searchByKeyword(
             @RequestParam(name = "keyword", required = false) @Parameter(description = "搜索关键词") String keyword,
-            @RequestParam(name = "spaceId", required = false) @Parameter(description = "空间 ID，用于过滤") Integer spaceId) {
+            @RequestParam(name = "spaceId", required = false) @Parameter(description = "空间 ID，可选；不传则搜索当前用户有对象读权限的全部空间") Integer spaceId) {
         return RestResult.ofData(ontologyMetaService.searchByKeyword(keyword, spaceId));
     }
 

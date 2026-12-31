@@ -59,8 +59,8 @@ public class OverviewServiceImpl implements OverviewService {
     public OverviewCountVO getCount(Integer type) {
         // spaceCount 按类型统计：0=空间，1=主题/子空间
         var spaceType = SpaceTypeEnum.normalize(type);
-        List<Integer> visibleSpaceIds = authorizationService.visibleSpaceIds();
-        if (visibleSpaceIds != null && visibleSpaceIds.isEmpty()) {
+        List<Integer> readableSpaceIds = authorizationService.readableSpaceIds(AuthorizationService.ResourceType.SPACE);
+        if (readableSpaceIds != null && readableSpaceIds.isEmpty()) {
             return OverviewCountVO.builder()
                     .spaceCount(0)
                     .actionCount(0)
@@ -72,7 +72,7 @@ public class OverviewServiceImpl implements OverviewService {
                     .ontologyCount(0)
                     .build();
         }
-        boolean scoped = visibleSpaceIds != null;
+        boolean scoped = readableSpaceIds != null;
         int propertyCount;
         if (!scoped) {
             propertyCount = Math.toIntExact(propertyMapper.selectCount(
@@ -80,7 +80,7 @@ public class OverviewServiceImpl implements OverviewService {
         } else {
             List<String> metaIds = ontologyMetaMapper.selectList(new LambdaQueryWrapper<OntologyMeta>()
                             .select(OntologyMeta::getUniqueIdentifier)
-                            .in(OntologyMeta::getOntologySpaceId, visibleSpaceIds))
+                            .in(OntologyMeta::getOntologySpaceId, readableSpaceIds))
                     .stream()
                     .map(OntologyMeta::getUniqueIdentifier)
                     .filter(Objects::nonNull)
@@ -93,30 +93,30 @@ public class OverviewServiceImpl implements OverviewService {
         return OverviewCountVO.builder()
                 .spaceCount(Math.toIntExact(spaceMapper.selectCount(new LambdaQueryWrapper<OntologySpace>()
                         .eq(OntologySpace::getType, spaceType)
-                        .in(scoped, OntologySpace::getId, visibleSpaceIds))))
+                        .in(scoped, OntologySpace::getId, readableSpaceIds))))
                 // 行为总数只算已发布的行为、不含行为树（同表存放）；类别为空的历史行为要保留，所以只排 TREE
                 .actionCount(Math.toIntExact(ontologyActionMapper.selectCount(new LambdaQueryWrapper<OntologyAction>()
                         .eq(OntologyAction::getStatus, ActionStatusEnum.PUBLISHED.getValue())
                         .and(w -> w.isNull(OntologyAction::getActionKind)
                                 .or().ne(OntologyAction::getActionKind, ActionKindEnum.TREE))
-                        .in(scoped, OntologyAction::getOntologySpaceId, visibleSpaceIds))))
+                        .in(scoped, OntologyAction::getOntologySpaceId, readableSpaceIds))))
                 .linkCount(Math.toIntExact(ontologyLinkGroupMapper.selectCount(new LambdaQueryWrapper<OntologyLinkGroup>()
                         .eq(OntologyLinkGroup::getStatus, Status.ENABLE.getValue())
-                        .in(scoped, OntologyLinkGroup::getOntologySpaceId, visibleSpaceIds))))
+                        .in(scoped, OntologyLinkGroup::getOntologySpaceId, readableSpaceIds))))
                 .propertyCount(propertyCount)
                 .groupCount(Math.toIntExact(groupMapper.selectCount(new LambdaQueryWrapper<OntologyGroup>()
-                        .in(scoped, OntologyGroup::getOntologySpaceId, visibleSpaceIds))))
+                        .in(scoped, OntologyGroup::getOntologySpaceId, readableSpaceIds))))
                 .actionSchedulingCount(Math.toIntExact(
                         ruleMapper.selectCount(new LambdaQueryWrapper<ActionHandleRule>()
-                                .in(scoped, ActionHandleRule::getOntologySpaceId, visibleSpaceIds))
+                                .in(scoped, ActionHandleRule::getOntologySpaceId, readableSpaceIds))
                                 + taskMapper.selectCount(new LambdaQueryWrapper<ActionHandleTask>()
-                                .in(scoped, ActionHandleTask::getOntologySpaceId, visibleSpaceIds))))
+                                .in(scoped, ActionHandleTask::getOntologySpaceId, readableSpaceIds))))
                 .functionCount(Math.toIntExact(functionMapper.selectCount(new LambdaQueryWrapper<Function>()
                         .eq(Function::getStatus, Status.ENABLE.getValue())
-                        .in(scoped, Function::getOntologySpaceId, visibleSpaceIds))))
+                        .in(scoped, Function::getOntologySpaceId, readableSpaceIds))))
                 .ontologyCount(Math.toIntExact(ontologyMetaMapper.selectCount(new LambdaQueryWrapper<OntologyMeta>()
                         .eq(OntologyMeta::getStatus, Status.ENABLE.getValue())
-                        .in(scoped, OntologyMeta::getOntologySpaceId, visibleSpaceIds))))
+                        .in(scoped, OntologyMeta::getOntologySpaceId, readableSpaceIds))))
                 .build();
     }
 }

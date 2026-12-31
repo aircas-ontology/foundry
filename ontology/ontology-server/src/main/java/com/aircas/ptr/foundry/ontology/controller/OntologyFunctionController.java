@@ -158,7 +158,6 @@ public class OntologyFunctionController {
     }
 
 
-    @RequireSpacePermission(value = AuthorizationService.ResourceType.FUNCTION, operation = AuthorizationService.Operation.READ)
     @GetMapping("/callback_result")
     @Operation(summary = "根据taskId查询异步函数执行结果")
     public RestResult<FunctionExecuteResultVO> getExecuteResult(@RequestParam(required = true, name = "taskId") @Parameter(description = "任务id") @NotBlank(message = "taskId is empty") String taskId) {

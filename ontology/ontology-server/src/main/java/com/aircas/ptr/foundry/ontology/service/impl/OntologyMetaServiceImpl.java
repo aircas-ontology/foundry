@@ -935,12 +935,12 @@ public class OntologyMetaServiceImpl extends ServiceImpl<OntologyMetaMapper, Ont
 
     @Override
     public List<OntologyMetaInfoVO> searchByKeyword(String keyword, Integer spaceId) {
-        List<Integer> visibleSpaceIds = authorizationService.visibleSpaceIds();
-        if (visibleSpaceIds != null) {
-            if (spaceId != null && !visibleSpaceIds.contains(spaceId)) {
+        List<Integer> readableSpaceIds = authorizationService.readableSpaceIds(AuthorizationService.ResourceType.OBJECT);
+        if (readableSpaceIds != null) {
+            if (spaceId != null && !readableSpaceIds.contains(spaceId)) {
                 return Lists.newArrayList();
             }
-            if (spaceId == null && visibleSpaceIds.isEmpty()) {
+            if (spaceId == null && readableSpaceIds.isEmpty()) {
                 return Lists.newArrayList();
             }
         }
@@ -954,8 +954,8 @@ public class OntologyMetaServiceImpl extends ServiceImpl<OntologyMetaMapper, Ont
                 );
         if (spaceId != null) {
             queryWrapper.eq(OntologyMeta::getOntologySpaceId, spaceId);
-        } else if (visibleSpaceIds != null) {
-            queryWrapper.in(OntologyMeta::getOntologySpaceId, visibleSpaceIds);
+        } else if (readableSpaceIds != null) {
+            queryWrapper.in(OntologyMeta::getOntologySpaceId, readableSpaceIds);
         }
         var metaList = list(queryWrapper)
                 .stream().map(DataConverter::convert).collect(Collectors.toList());
@@ -1016,7 +1016,7 @@ public class OntologyMetaServiceImpl extends ServiceImpl<OntologyMetaMapper, Ont
         if (StringUtils.isEmpty(spaceName) || StringUtils.isEmpty(objectName)) {
             return Lists.newArrayList();
         }
-        List<Integer> visibleSpaceIds = authorizationService.visibleSpaceIds();
+        List<Integer> visibleSpaceIds = authorizationService.readableSpaceIds(AuthorizationService.ResourceType.OBJECT);
         if (visibleSpaceIds != null && visibleSpaceIds.isEmpty()) {
             return Lists.newArrayList();
         }

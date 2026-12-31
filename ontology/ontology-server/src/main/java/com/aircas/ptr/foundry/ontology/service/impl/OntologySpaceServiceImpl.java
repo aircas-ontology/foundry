@@ -1619,7 +1619,7 @@ public class OntologySpaceServiceImpl extends ServiceImpl<OntologySpaceMapper, O
         if (StringUtils.isEmpty(name)) {
             return Lists.newArrayList();
         }
-        var visibleSpaceIds = authorizationService.visibleSpaceIds();
+        var visibleSpaceIds = authorizationService.readableSpaceIds(AuthorizationService.ResourceType.SPACE);
         if (visibleSpaceIds != null && visibleSpaceIds.isEmpty()) {
             return Lists.newArrayList();
         }
@@ -1688,7 +1688,7 @@ public class OntologySpaceServiceImpl extends ServiceImpl<OntologySpaceMapper, O
     }
 
     private List<OntologySpace> listVisibleSpaces(Integer type) {
-        var visibleSpaceIds = authorizationService.visibleSpaceIds();
+        var visibleSpaceIds = authorizationService.readableSpaceIds(AuthorizationService.ResourceType.SPACE);
         var wrapper = new LambdaQueryWrapper<OntologySpace>();
         if (type != null) {
             wrapper.eq(OntologySpace::getType, SpaceTypeEnum.normalize(type));

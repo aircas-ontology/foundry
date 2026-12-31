@@ -246,7 +246,7 @@ public class SpaceAccessGuard {
             throw new BusinessException("MCP 工具调用缺少用户身份",
                     ResultCode.UNAUTHORIZED, HttpStatus.UNAUTHORIZED);
         }
-        List<Integer> visibleSpaceIds = authorizationService.visibleSpaceIds();
+        List<Integer> visibleSpaceIds = authorizationService.readableSpaceIds(AuthorizationService.ResourceType.SPACE);
         return visibleSpaceIds == null ? null : new HashSet<>(visibleSpaceIds);
     }
 

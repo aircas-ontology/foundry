@@ -1,6 +1,7 @@
 package com.aircas.ptr.foundry.ontology.service.impl;
 
 
+import com.aircas.ptr.foundry.common.base.ResultCode;
 import com.aircas.ptr.foundry.common.constant.FunctionParamTypeEnum;
 import com.aircas.ptr.foundry.common.exception.BusinessException;
 import com.aircas.ptr.foundry.common.util.PreconditionUtils;
@@ -69,6 +70,7 @@ import com.aircas.ptr.foundry.ontology.repository.mainMapper.FunctionContainerIn
 import com.aircas.ptr.foundry.ontology.repository.mainMapper.FunctionMapper;
 import com.aircas.ptr.foundry.ontology.repository.mainMapper.OntologyActionMapper;
 import com.aircas.ptr.foundry.ontology.repository.mainMapper.OntologyPropertyMapper;
+import com.aircas.ptr.foundry.ontology.service.AuthorizationService;
 import com.aircas.ptr.foundry.ontology.service.ContainerFunctionService;
 import com.aircas.ptr.foundry.ontology.service.FunctionParamService;
 import com.aircas.ptr.foundry.ontology.service.FunctionRateLimitTemplateService;
@@ -151,6 +153,9 @@ public class FunctionServiceImpl extends ServiceImpl<FunctionMapper, Function> i
 
     @Resource
     private FunctionExecuteResultMapper executeResultMapper;
+
+    @Resource
+    private AuthorizationService authorizationService;
 
     @Resource
     private FunctionParamService functionParamService;
@@ -899,6 +904,7 @@ public class FunctionServiceImpl extends ServiceImpl<FunctionMapper, Function> i
         if (executeResult == null) {
             return null;
         }
+        requireExecuteResultReadable(executeResult.getFunctionApi());
         return FunctionExecuteResultVO.builder()
                 .result(StringUtils.isEmpty(executeResult.getResult()) ? null : objectMapper.readValue(executeResult.getResult(), new TypeReference<FunctionResultVO>() {
                 }))
@@ -908,6 +914,23 @@ public class FunctionServiceImpl extends ServiceImpl<FunctionMapper, Function> i
                 .functionParam(executeResult.getFunctionParam())
                 .taskStatus(executeResult.getTaskStatus())
                 .build();
+    }
+
+    /** 执行结果行无空间列，按 functionApi 反查函数所属空间，任一空间有函数读权限即可。 */
+    private void requireExecuteResultReadable(String functionApi) {
+        List<Integer> readableSpaceIds = authorizationService.readableSpaceIds(AuthorizationService.ResourceType.FUNCTION);
+        if (readableSpaceIds == null) {
+            return;
+        }
+        boolean readable = StringUtils.isNotEmpty(functionApi) && readableSpaceIds.size() > 0 && list(
+                new LambdaQueryWrapper<Function>()
+                        .eq(Function::getApi, functionApi)
+                        .in(Function::getOntologySpaceId, readableSpaceIds))
+                .size() > 0;
+        if (!readable) {
+            throw new BusinessException("无权访问该异步任务结果",
+                    ResultCode.NO_PERMISSION, HttpStatus.FORBIDDEN);
+        }
     }
 
     @SneakyThrows
